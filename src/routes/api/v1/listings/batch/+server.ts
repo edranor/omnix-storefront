@@ -6,7 +6,7 @@ import { verifyBearerToken } from '$lib/server/auth/apiAuth';
 import { getDb } from '$lib/server/db';
 import { listings, syncEvents } from '$lib/server/db/schema';
 import { createUlid } from '$lib/server/utils/ulid';
-import { slugify } from '$lib/utils/slug';
+import { slugify, deriveListingSlug } from '$lib/utils/slug';
 
 export const POST: RequestHandler = async ({ request, platform }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -63,6 +63,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 
 	const validOps: ValidOp[] = [];
 	const errors: Array<{ inventoryItemId?: string; error: string }> = [];
+	const assignedSlugs = new Set<string>();
 
 	for (const payload of batchItems) {
 		if (!payload.inventoryItemId || !payload.pricing || !payload.item?.title) {
@@ -122,12 +123,23 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			continue;
 		}
 
-		const baseSlug = payload.slug || slugify(payload.item.title) || storefrontListingId;
+		const baseSlug = payload.slug || deriveListingSlug(payload.item) || slugify(payload.item.title) || storefrontListingId;
 		let uniqueSlug = baseSlug;
 		const slugConflict = db.select().from(listings).where(eq(listings.slug, uniqueSlug)).get();
-		if (slugConflict && slugConflict.id !== storefrontListingId) {
+		if ((slugConflict && slugConflict.id !== storefrontListingId) || assignedSlugs.has(uniqueSlug)) {
 			uniqueSlug = `${baseSlug}-${storefrontListingId.slice(-6).toLowerCase()}`;
 		}
+		let counter = 1;
+		while (
+			assignedSlugs.has(uniqueSlug) ||
+			(() => {
+				const c = db.select().from(listings).where(eq(listings.slug, uniqueSlug)).get();
+				return Boolean(c && c.id !== storefrontListingId);
+			})()
+		) {
+			uniqueSlug = `${baseSlug}-${storefrontListingId.slice(-6).toLowerCase()}-${counter++}`;
+		}
+		assignedSlugs.add(uniqueSlug);
 
 		const listingStatus = (payload.status as 'ACTIVE' | 'SOLD' | 'ENDED') || 'ACTIVE';
 

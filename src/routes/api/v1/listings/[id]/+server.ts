@@ -5,7 +5,7 @@ import type { ListingPayload } from '$lib/server/adapters/StoreAdapter';
 import { verifyBearerToken } from '$lib/server/auth/apiAuth';
 import { getDb } from '$lib/server/db';
 import { listings } from '$lib/server/db/schema';
-import { slugify } from '$lib/utils/slug';
+import { slugify, deriveListingSlug } from '$lib/utils/slug';
 
 function findListingByIdOrInventoryId(idParam: string) {
 	const db = getDb();
@@ -102,7 +102,7 @@ export const PUT: RequestHandler = async ({ request, platform, params }) => {
 	const now = new Date().toISOString();
 	const db = getDb();
 	const baseSlug =
-		body.slug || (body.item?.title ? slugify(body.item.title) : existing.slug) || existing.id;
+		body.slug || (body.item ? deriveListingSlug(body.item) : existing.slug) || (body.item?.title ? slugify(body.item.title) : existing.slug) || existing.id;
 	let uniqueSlug = baseSlug;
 	const slugConflict = db.select().from(listings).where(eq(listings.slug, uniqueSlug)).get();
 	if (slugConflict && slugConflict.id !== existing.id) {

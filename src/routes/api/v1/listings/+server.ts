@@ -6,7 +6,7 @@ import { verifyBearerToken } from '$lib/server/auth/apiAuth';
 import { getDb } from '$lib/server/db';
 import { listings, syncEvents } from '$lib/server/db/schema';
 import { createUlid } from '$lib/server/utils/ulid';
-import { slugify } from '$lib/utils/slug';
+import { slugify, deriveListingSlug } from '$lib/utils/slug';
 
 export const GET: RequestHandler = async ({ request, platform, url }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -120,7 +120,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	}
 
 	const now = new Date().toISOString();
-	const baseSlug = payload.slug || slugify(payload.item.title) || storefrontListingId;
+	const baseSlug = payload.slug || deriveListingSlug(payload.item) || slugify(payload.item.title) || storefrontListingId;
 	let uniqueSlug = baseSlug;
 	const slugConflict = db.select().from(listings).where(eq(listings.slug, uniqueSlug)).get();
 	if (slugConflict && slugConflict.id !== storefrontListingId) {

@@ -328,6 +328,12 @@
 						</dd>
 					</div>
 				{/if}
+				{#if item.title && item.title !== derivedTitle}
+					<div class="flex justify-between py-2">
+						<dt class="text-stone-500">Detail Header Text</dt>
+						<dd class="font-medium text-stone-800">{item.title}</dd>
+					</div>
+				{/if}
 				{#if item.attributes}
 					{@const hiddenKeys = new Set(['images', 'image', 'original_filename', 'filename', 'grade', 'condition', 'condition_grade', 'raw_condition_grade', 'drupal_nid', 'sku', 'source', 'price'])}
 					{#each Object.entries(item.attributes) as [key, value]}

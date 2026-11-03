@@ -183,7 +183,7 @@ describe('Omnix Storefront Core Specifications', () => {
 			await expect(colnect.publishListing(invalidPayload)).rejects.toThrow(/requires item.dataSource/);
 		});
 
-		it('publishes direct showcase inquiry listing with canonical title slug', async () => {
+		it('publishes direct showcase inquiry listing with canonical derived slug', async () => {
 			const showcase = new ShowcaseAdapter();
 			const result = await showcase.publishListing({
 				...sampleCoinPayload,
@@ -191,7 +191,7 @@ describe('Omnix Storefront Core Specifications', () => {
 			});
 			expect(result.channel).toBe('showcase');
 			expect(result.externalUrl).toContain(
-				'/item/1902-great-britain-edward-vii-gold-sovereign-matte-proof'
+				'/item/great-britain-1-sovereign-1902'
 			);
 		});
 	});

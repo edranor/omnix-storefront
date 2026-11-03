@@ -1,7 +1,7 @@
 import { getDb } from '../db';
 import { syncEvents } from '../db/schema';
 import { createUlid } from '../utils/ulid';
-import { slugify } from '../../utils/slug';
+import { slugify, deriveListingSlug } from '../../utils/slug';
 import type {
 	ChannelListingResult,
 	ListingPayload,
@@ -44,7 +44,7 @@ export class ShowcaseAdapter implements StoreAdapter {
 			/\/$/,
 			''
 		);
-		const slug = payload.slug || slugify(payload.item.title);
+		const slug = payload.slug || deriveListingSlug(payload.item) || slugify(payload.item.title);
 		return {
 			channel: 'showcase',
 			externalListingId: listingId,
@@ -61,7 +61,7 @@ export class ShowcaseAdapter implements StoreAdapter {
 			/\/$/,
 			''
 		);
-		const slug = payload.slug || slugify(payload.item.title);
+		const slug = payload.slug || deriveListingSlug(payload.item) || slugify(payload.item.title);
 		return {
 			channel: 'showcase',
 			externalListingId: listingId,
