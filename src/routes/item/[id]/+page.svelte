@@ -15,6 +15,15 @@
 		return `${sym}${amount.toFixed(2)}`;
 	}
 
+	const derivedTitle = $derived.by(() => {
+		const parts = [
+			item.countryName || item.countryCode,
+			item.faceValueInscription || item.faceValue,
+			item.issueYear ? String(item.issueYear) : null
+		].filter(Boolean);
+		return parts.length > 0 ? parts.join(' ') : item.title;
+	});
+
 	function handleBack(e: MouseEvent) {
 		if (typeof window !== 'undefined' && window.history.length > 1 && document.referrer.includes(window.location.host)) {
 			e.preventDefault();
@@ -26,10 +35,10 @@
 		const schemaObj = {
 			'@context': 'https://schema.org',
 			'@type': 'Product',
-			name: item.title,
+			name: derivedTitle,
 			sku: listing.inventoryItemId,
 			category: item.categoryCode,
-			description: item.sellerNotes || item.title,
+			description: item.sellerNotes || derivedTitle,
 			image: (item.imageHashes || []).map((img) => `/api/v1/images/${img.hash}`),
 			offers: {
 				'@type': 'Offer',
@@ -47,8 +56,8 @@
 </script>
 
 <svelte:head>
-	<title>{item.title} — {data.storefront.branding.storeName}</title>
-	<meta name="description" content={item.sellerNotes || item.title} />
+	<title>{derivedTitle} — {data.storefront.branding.storeName}</title>
+	<meta name="description" content={item.sellerNotes || derivedTitle} />
 	{@html jsonLdScript}
 </svelte:head>
 
@@ -78,14 +87,14 @@
 			<span>{item.section || item.attributes?.section}</span>
 		{/if}
 		<span class="mx-1.5 text-stone-300">/</span>
-		<span class="text-stone-800 font-medium truncate max-w-xs sm:max-w-md">{item.title}</span>
+		<span class="text-stone-800 font-medium truncate max-w-xs sm:max-w-md">{derivedTitle}</span>
 	</nav>
 </div>
 
 <div class="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
 	<!-- Left Column: Specimen Image Carousel & Notes -->
 	<div class="space-y-6 lg:col-span-5">
-		<CoinViewer images={item.imageHashes || []} title={item.title} />
+		<CoinViewer images={item.imageHashes || []} title={derivedTitle} />
 
 		<!-- Seller Notes -->
 		{#if item.sellerNotes}
@@ -126,6 +135,11 @@
 						Grade: {item.conditionCode || item.conditionName}
 					</span>
 				{/if}
+				{#if item.additionalText}
+					<span class="rounded-md border border-amber-200/80 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 shadow-2xs" title={item.additionalText}>
+						{item.additionalText}
+					</span>
+				{/if}
 
 				{#if listing.status === 'SOLD'}
 					<span class="rounded-md bg-red-600 px-3 py-0.5 text-xs font-medium tracking-wider text-white uppercase shadow-2xs">
@@ -135,7 +149,7 @@
 			</div>
 
 			<h1 class="mt-3 text-lg font-medium text-stone-900 sm:text-xl">
-				{item.title}
+				{derivedTitle}
 			</h1>
 
 			<div class="mt-4 flex items-baseline gap-3 border-y border-stone-200/60 py-3.5">
