@@ -162,8 +162,8 @@
 						<span class="text-[10px] opacity-70">↗</span>
 					</span>
 				{:else}
-					<span class="inline-flex items-center gap-0.5 text-[11px] font-semibold leading-none text-[#1976D2] group-hover:underline" title="Direct purchase / inquiry">
-						<span>Inquire</span>
+					<span class="inline-flex items-center gap-0.5 text-[11px] font-semibold leading-none text-[#1976D2] group-hover:underline" title="Direct purchase / enquiry">
+						<span>Enquire</span>
 						<span>→</span>
 					</span>
 				{/if}
@@ -303,8 +303,8 @@
 					<span class="text-[11px] opacity-80">↗</span>
 				</span>
 			{:else}
-				<span class="inline-flex items-center gap-1.5 rounded-lg bg-[#1976D2] px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition group-hover:bg-[#1565C0]" title="Direct purchase / inquiry">
-					<span>Inquire</span>
+				<span class="inline-flex items-center gap-1.5 rounded-lg bg-[#1976D2] px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition group-hover:bg-[#1565C0]" title="Direct purchase / enquiry">
+					<span>Enquire</span>
 					<span class="text-xs">→</span>
 				</span>
 			{/if}

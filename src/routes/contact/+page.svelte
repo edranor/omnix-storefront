@@ -88,7 +88,7 @@
 	{#if contact.enableGeneralInquiryForm}
 		<div class="rounded-2xl border border-stone-200/90 bg-white p-6 shadow-2xs sm:p-8 lg:col-span-6">
 			<h2 class="text-base font-medium text-stone-900">
-				General Collector &amp; Want-List Inquiry
+				General Collector &amp; Want-List Enquiry
 			</h2>
 			<p class="mt-1 text-xs text-stone-600">
 				Messages are queued directly into the seller's Omnix Desktop catalog via the 24/7 Storefront Sentinel.
@@ -179,7 +179,7 @@
 						disabled={submitting}
 						class="w-full rounded-xl bg-[#1976D2] px-5 py-3 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1565C0] disabled:opacity-50"
 					>
-						{submitting ? 'Sending...' : 'Send Collector Inquiry'}
+						{submitting ? 'Sending...' : 'Send Collector Enquiry'}
 					</button>
 				</form>
 			{/if}
