@@ -55,6 +55,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			externalListingId?: string;
 			externalUrl?: string;
 		};
+		sku: string | null;
 		askingPrice: number;
 		currency: string;
 		pricingJson: string;
@@ -80,6 +81,11 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			if (inferred && inferred !== payload.item.title) {
 				payload.item.faceValueInscription = inferred;
 			}
+		}
+
+		const sku = payload.sku || payload.item.sku || null;
+		if (sku && !payload.item.sku) {
+			payload.item.sku = sku;
 		}
 
 		const targetChannel = (payload.targetChannel || 'showcase').toLowerCase();
@@ -158,6 +164,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			listingStatus,
 			targetChannel,
 			channelResult,
+			sku,
 			askingPrice: Number(payload.pricing.askingPrice),
 			currency: payload.pricing.currency || 'GBP',
 			pricingJson: JSON.stringify(payload.pricing),
@@ -173,6 +180,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 				tx.update(listings)
 					.set({
 						slug: op.uniqueSlug,
+						sku: op.sku,
 						status: op.listingStatus,
 						targetChannel: op.targetChannel,
 						externalListingId: op.channelResult.externalListingId,
@@ -191,6 +199,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 						id: op.storefrontListingId,
 						inventoryItemId: op.inventoryItemId,
 						slug: op.uniqueSlug,
+						sku: op.sku,
 						status: op.listingStatus,
 						targetChannel: op.targetChannel,
 						externalListingId: op.channelResult.externalListingId,

@@ -29,6 +29,7 @@ export const listings = sqliteTable('listings', {
 	id: text('id').primaryKey(),
 	inventoryItemId: text('inventory_item_id').notNull().unique(),
 	slug: text('slug').unique(),
+	sku: text('sku'),
 	status: text('status').notNull().default('ACTIVE'), // ACTIVE | SOLD | ENDED
 	targetChannel: text('target_channel').notNull().default('showcase'), // ebay | colnect | showcase
 	externalListingId: text('external_listing_id'),

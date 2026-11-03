@@ -77,6 +77,11 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		}
 	}
 
+	const sku = payload.sku || payload.item.sku || null;
+	if (sku && !payload.item.sku) {
+		payload.item.sku = sku;
+	}
+
 	const targetChannel = (payload.targetChannel || 'showcase').toLowerCase();
 	const adapter = AdapterRegistry.getAdapter(targetChannel);
 	if (!adapter) {
@@ -141,6 +146,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		db.update(listings)
 			.set({
 				slug: uniqueSlug,
+				sku,
 				status: listingStatus,
 				targetChannel,
 				externalListingId: channelResult.externalListingId,
@@ -159,6 +165,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 				id: storefrontListingId,
 				inventoryItemId: payload.inventoryItemId,
 				slug: uniqueSlug,
+				sku,
 				status: listingStatus,
 				targetChannel,
 				externalListingId: channelResult.externalListingId,

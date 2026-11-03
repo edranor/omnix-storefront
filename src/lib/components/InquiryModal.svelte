@@ -3,11 +3,12 @@
 		open: boolean;
 		inventoryItemId: string;
 		itemTitle: string;
+		sku?: string;
 		requireTermsAck: boolean;
 		onClose: () => void;
 	}
 
-	let { open, inventoryItemId, itemTitle, requireTermsAck, onClose }: Props = $props();
+	let { open, inventoryItemId, itemTitle, sku, requireTermsAck, onClose }: Props = $props();
 
 	let senderName = $state('');
 	let senderEmail = $state('');
@@ -72,7 +73,12 @@
 					<h2 id="inquiry-modal-title" class="text-base font-medium text-stone-900">
 						Contact Seller
 					</h2>
-					<p class="mt-0.5 text-xs text-stone-500">{itemTitle}</p>
+					<p class="mt-0.5 text-xs text-stone-500">
+						{itemTitle}
+						{#if sku}
+							<span class="ml-1 font-mono font-semibold text-stone-700">({sku})</span>
+						{/if}
+					</p>
 				</div>
 				<button
 					type="button"
@@ -145,7 +151,7 @@
 							rows="4"
 							required
 							bind:value={message}
-							placeholder="I am interested in purchasing this item. Can you provide further details or arrange a PayPal invoice / postal terms?"
+							placeholder={sku ? `I am interested in purchasing ${itemTitle} (${sku}). Can you provide further details or arrange payment?` : 'I am interested in purchasing this item. Can you provide further details or arrange a PayPal invoice / postal terms?'}
 							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
 						></textarea>
 					</div>

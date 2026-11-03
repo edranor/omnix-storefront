@@ -80,6 +80,7 @@ export interface ListingItemDetails {
 	attributes?: Record<string, string | number | boolean | null | undefined>;
 	sellerNotes?: string;
 	imageHashes?: ListingImageRef[];
+	sku?: string;
 }
 
 export interface ListingPayload {
@@ -90,6 +91,7 @@ export interface ListingPayload {
 	storefrontListingId?: string;
 	slug?: string;
 	status?: 'ACTIVE' | 'SOLD' | 'ENDED' | string;
+	sku?: string;
 }
 
 export interface ChannelListingResult {

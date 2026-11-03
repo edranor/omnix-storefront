@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS listings (
 	id TEXT PRIMARY KEY,
 	inventory_item_id TEXT NOT NULL UNIQUE,
 	slug TEXT UNIQUE,
+	sku TEXT,
 	status TEXT NOT NULL DEFAULT 'ACTIVE',
 	target_channel TEXT NOT NULL DEFAULT 'showcase',
 	external_listing_id TEXT,
@@ -170,6 +171,12 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
 	try {
 		sqliteInstance.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_listings_slug ON listings(slug)');
 	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE listings ADD COLUMN sku TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('CREATE INDEX IF NOT EXISTS idx_listings_sku ON listings(sku)');
+	} catch {}
 
 	dbInstance = drizzle(sqliteInstance, { schema });
 	ensureListingSlugs(dbInstance);
@@ -202,6 +209,12 @@ export function resetDbForTesting(): BetterSQLite3Database<typeof schema> {
 	} catch {}
 	try {
 		sqliteInstance.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_listings_slug ON listings(slug)');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE listings ADD COLUMN sku TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('CREATE INDEX IF NOT EXISTS idx_listings_sku ON listings(sku)');
 	} catch {}
 	dbInstance = drizzle(sqliteInstance, { schema });
 	ensureListingSlugs(dbInstance);

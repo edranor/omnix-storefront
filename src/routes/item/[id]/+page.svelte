@@ -153,6 +153,12 @@
 					</span>
 				{/if}
 
+				{#if listing.sku || item.sku}
+					<span class="rounded-md border border-stone-300 bg-stone-100 px-2.5 py-0.5 font-mono text-xs font-semibold text-stone-700 shadow-2xs">
+						SKU: {listing.sku || item.sku}
+					</span>
+				{/if}
+
 				{#if listing.status === 'SOLD'}
 					<span class="rounded-md bg-red-600 px-3 py-0.5 text-xs font-medium tracking-wider text-white uppercase shadow-2xs">
 						SOLD
@@ -168,6 +174,12 @@
 				<span class="text-2xl font-semibold text-stone-900 {listing.status === 'SOLD' ? 'line-through opacity-60' : ''}">
 					{formatPrice(listing.askingPrice, listing.currency)}
 				</span>
+				{#if listing.sku || item.sku}
+					<span class="rounded-md border border-stone-300 bg-stone-100 px-2.5 py-0.5 font-mono text-xs font-semibold text-stone-700 shadow-2xs">
+						SKU: {listing.sku || item.sku}
+					</span>
+				{/if}
+
 				{#if listing.status === 'SOLD'}
 					<span class="text-xs font-medium text-red-700">Sold</span>
 				{:else if listing.pricing.bestOffer?.enabled}
@@ -274,6 +286,12 @@
 		>
 			<h2 class="text-xs font-medium tracking-wide text-stone-500 uppercase">Details</h2>
 			<dl class="mt-3 divide-y divide-stone-200/60 text-sm">
+				{#if listing.sku || item.sku}
+					<div class="flex justify-between py-2">
+						<dt class="text-stone-500">Stock Keeping Unit (SKU)</dt>
+						<dd class="font-mono font-semibold text-stone-900">{listing.sku || item.sku}</dd>
+					</div>
+				{/if}
 				<div class="flex justify-between py-2">
 					<dt class="text-stone-500">Country</dt>
 					<dd class="font-medium text-stone-800">{item.countryName || item.countryCode}</dd>
@@ -360,6 +378,7 @@
 	open={inquiryModalOpen}
 	inventoryItemId={listing.inventoryItemId}
 	itemTitle={derivedTitle}
+	sku={listing.sku || item.sku}
 	requireTermsAck={termsConfig.requireTermsAcknowledgementOnInquiry}
 	onClose={() => (inquiryModalOpen = false)}
 />
