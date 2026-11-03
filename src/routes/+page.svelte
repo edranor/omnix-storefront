@@ -785,9 +785,9 @@
 				</div>
 			</div>
 		{:else if layoutMode === 'grid'}
-			<!-- Omnix Desktop Catalog Gallery View (Adaptive ~120px Columns matching GridCells.Adaptive) -->
+			<!-- Omnix Desktop Catalog Gallery View (Generous ~160px Columns) -->
 			<div
-				class="mt-4 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(120px,1fr))]"
+				class="mt-4 grid gap-3.5 [grid-template-columns:repeat(auto-fill,minmax(160px,1fr))]"
 			>
 				{#each paginatedListings as entry (entry.id)}
 					<ListingCard

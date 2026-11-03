@@ -116,13 +116,6 @@
 						{item.issueYear}
 					</div>
 				{/if}
-
-				<!-- Additional Text / Commemorative Theme / Section -->
-				{#if item.additionalText}
-					<div class="mt-1 line-clamp-1 text-[10px] font-medium text-amber-800/90 bg-amber-50 rounded px-1.5 py-0.5 inline-block max-w-full truncate" title={item.additionalText}>
-						{item.additionalText}
-					</div>
-				{/if}
 			</div>
 
 			<!-- Caption 2: Section or Catalog Reference (quiet metadata) -->
@@ -135,6 +128,15 @@
 						{#if item.section || item.attributes?.section}<span>•</span>{/if}
 						<span class="font-mono">{item.catalogReferences.map((r) => `${r.publisher} ${r.code}`).join(', ')}</span>
 					{/if}
+				</div>
+			{/if}
+
+			<!-- Additional Text / Commemorative Theme / Section (Always at bottom of upper body) -->
+			{#if item.additionalText}
+				<div class="mt-2 flex justify-center">
+					<span class="line-clamp-1 max-w-full rounded bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800/90 truncate border border-amber-200/60" title={item.additionalText}>
+						{item.additionalText}
+					</span>
 				</div>
 			{/if}
 		</div>
@@ -229,6 +231,11 @@
 							<span class="inline-flex items-center">{item.conditionCode || item.conditionName}</span>
 						</span>
 					{/if}
+					{#if item.additionalText}
+						<span class="inline-flex h-5 items-center justify-center rounded border border-amber-200/80 bg-amber-50 px-1.5 text-[10px] font-semibold text-amber-800" title={item.additionalText}>
+							<span class="inline-flex items-center">{item.additionalText}</span>
+						</span>
+					{/if}
 					{#if status === 'SOLD'}
 						<span class="inline-flex h-5 items-center justify-center rounded bg-red-600 px-1.5 text-[9px] font-bold text-white uppercase">
 							<span class="inline-flex items-center">SOLD</span>
@@ -236,8 +243,8 @@
 					{/if}
 				</div>
 
-				<!-- Structured 3-Line Title in List View -->
-				<div class="mt-1 flex flex-wrap items-baseline gap-2">
+				<!-- Structured Numismatic Info in List View: Country, Face Value, Year, Section, Catalogs -->
+				<div class="mt-1.5 flex flex-wrap items-baseline gap-2">
 					<span class="text-xs font-semibold uppercase tracking-wider text-stone-500">
 						{item.countryName || item.countryCode}
 					</span>
@@ -245,25 +252,18 @@
 						{item.faceValueInscription || item.faceValue || item.title}
 					</span>
 					{#if item.issueYear}
-						<span class="text-xs font-medium text-stone-600">
+						<span class="text-xs font-semibold text-stone-600">
 							{item.issueYear}
 						</span>
 					{/if}
-					{#if item.additionalText}
-						<span class="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800" title={item.additionalText}>
-							{item.additionalText}
+					{#if item.section || item.attributes?.section}
+						<span class="text-xs font-medium text-stone-400">
+							• {item.section || item.attributes?.section}
 						</span>
 					{/if}
-				</div>
-
-				<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-stone-500">
-					{#if item.section || item.attributes?.section}
-						<span>{item.section || item.attributes?.section}</span>
-					{/if}
 					{#if item.catalogReferences && item.catalogReferences.length > 0}
-						{#if item.section || item.attributes?.section}<span>•</span>{/if}
-						<span class="font-mono text-[11px] text-stone-600">
-							{item.catalogReferences.map((r) => `${r.publisher} ${r.code}`).join(', ')}
+						<span class="font-mono text-[11px] text-stone-400">
+							• {item.catalogReferences.map((r) => `${r.publisher} ${r.code}`).join(', ')}
 						</span>
 					{/if}
 				</div>
