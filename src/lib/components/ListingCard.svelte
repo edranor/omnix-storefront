@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
+	import { getDisplayFaceValue } from '$lib/utils/numismatics';
 
 	interface Props {
 		id: string;
@@ -107,7 +108,7 @@
 
 				<!-- Line 2: Face Value Inscription / Face Value -->
 				<div class="mt-0.5 text-xs font-bold text-stone-900 transition group-hover:text-[#1976D2]">
-					{item.faceValueInscription || item.faceValue || item.title}
+					{getDisplayFaceValue(item)}
 				</div>
 
 				<!-- Line 3: Year -->
@@ -252,7 +253,7 @@
 						{item.countryName || item.countryCode}
 					</span>
 					<span class="text-sm font-bold text-stone-900 transition group-hover:text-[#1976D2]">
-						{item.faceValueInscription || item.faceValue || item.title}
+						{getDisplayFaceValue(item)}
 					</span>
 					{#if item.issueYear}
 						<span class="text-xs font-semibold text-stone-600">

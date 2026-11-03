@@ -1,4 +1,5 @@
 import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
+import { getDisplayFaceValue } from './numismatics';
 
 /**
  * Converts a string into a URL-friendly slug.
@@ -31,7 +32,7 @@ export function deriveListingSlug(item?: Partial<ListingItemDetails> | null): st
 	if (hasSpecifics) {
 		const parts = [
 			item.countryName || item.countryCode,
-			item.faceValueInscription || item.faceValue,
+			getDisplayFaceValue(item),
 			item.issueYear ? String(item.issueYear) : null,
 			item.additionalText
 		].filter(Boolean);

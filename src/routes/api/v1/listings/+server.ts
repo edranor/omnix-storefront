@@ -7,6 +7,7 @@ import { getDb } from '$lib/server/db';
 import { listings, syncEvents } from '$lib/server/db/schema';
 import { createUlid } from '$lib/server/utils/ulid';
 import { slugify, deriveListingSlug } from '$lib/utils/slug';
+import { getDisplayFaceValue } from '$lib/utils/numismatics';
 
 export const GET: RequestHandler = async ({ request, platform, url }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -67,6 +68,13 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			},
 			{ status: 400 }
 		);
+	}
+
+	if (!payload.item.faceValueInscription) {
+		const inferred = getDisplayFaceValue(payload.item);
+		if (inferred && inferred !== payload.item.title) {
+			payload.item.faceValueInscription = inferred;
+		}
 	}
 
 	const targetChannel = (payload.targetChannel || 'showcase').toLowerCase();

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
+	import { getDisplayFaceValue } from '$lib/utils/numismatics';
 
 	interface Props {
 		open: boolean;
@@ -34,7 +35,7 @@
 		if (!item) return '';
 		const parts = [
 			item.countryName || item.countryCode,
-			item.faceValueInscription || item.faceValue,
+			getDisplayFaceValue(item),
 			item.issueYear ? String(item.issueYear) : null
 		].filter(Boolean);
 		return parts.length > 0 ? parts.join(' ') : item.title;

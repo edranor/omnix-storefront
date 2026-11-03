@@ -2,6 +2,7 @@
 	import CoinViewer from '$lib/components/CoinViewer.svelte';
 	import CoinLightboxModal from '$lib/components/CoinLightboxModal.svelte';
 	import InquiryModal from '$lib/components/InquiryModal.svelte';
+	import { getDisplayFaceValue } from '$lib/utils/numismatics';
 
 	let { data } = $props();
 	const listing = $derived(data.listing);
@@ -20,7 +21,7 @@
 	const derivedTitle = $derived.by(() => {
 		const parts = [
 			item.countryName || item.countryCode,
-			item.faceValueInscription || item.faceValue,
+			getDisplayFaceValue(item),
 			item.issueYear ? String(item.issueYear) : null
 		].filter(Boolean);
 		return parts.length > 0 ? parts.join(' ') : item.title;
