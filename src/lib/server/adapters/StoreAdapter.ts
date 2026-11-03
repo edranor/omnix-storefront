@@ -67,6 +67,8 @@ export interface ListingItemDetails {
 	theme?: string;
 	issueYear?: number;
 	faceValue?: string;
+	faceValueInscription?: string;
+	additionalText?: string;
 	conditionCode?: string;
 	conditionName?: string;
 	certification?: ListingItemCertification;

@@ -98,14 +98,36 @@
 				{/if}
 			</div>
 
-			<!-- Caption 1: Title in clean medium weight (less bold) -->
-			<h3 class="mt-1.5 line-clamp-2 text-center text-xs font-medium text-stone-800 transition group-hover:text-[#1976D2]">
-				{item.title}
-			</h3>
+			<!-- Structured 3-Line Numismatic Typography -->
+			<div class="mt-2 text-center">
+				<!-- Line 1: Country -->
+				<div class="text-[11px] font-semibold tracking-wider text-stone-500 uppercase">
+					{item.countryName || item.countryCode}
+				</div>
 
-			<!-- Caption 2: Section or Catalog Reference (quiet metadata without duplicating Country & Year from title) -->
+				<!-- Line 2: Face Value Inscription / Face Value -->
+				<div class="mt-0.5 text-xs font-bold text-stone-900 transition group-hover:text-[#1976D2]">
+					{item.faceValueInscription || item.faceValue || item.title}
+				</div>
+
+				<!-- Line 3: Year -->
+				{#if item.issueYear}
+					<div class="text-[11px] font-medium text-stone-600">
+						{item.issueYear}
+					</div>
+				{/if}
+
+				<!-- Additional Text / Commemorative Theme / Section -->
+				{#if item.additionalText}
+					<div class="mt-1 line-clamp-1 text-[10px] font-medium text-amber-800/90 bg-amber-50 rounded px-1.5 py-0.5 inline-block max-w-full truncate" title={item.additionalText}>
+						{item.additionalText}
+					</div>
+				{/if}
+			</div>
+
+			<!-- Caption 2: Section or Catalog Reference (quiet metadata) -->
 			{#if item.section || item.attributes?.section || (item.catalogReferences && item.catalogReferences.length > 0)}
-				<div class="mt-1 line-clamp-1 text-center text-[10px] font-medium tracking-wide text-stone-500">
+				<div class="mt-1 line-clamp-1 text-center text-[10px] font-medium tracking-wide text-stone-400">
 					{#if item.section || item.attributes?.section}
 						<span class="uppercase">{item.section || item.attributes?.section}</span>
 					{/if}
@@ -214,9 +236,25 @@
 					{/if}
 				</div>
 
-				<h3 class="mt-1 text-sm font-medium text-stone-900 transition group-hover:text-[#1976D2]">
-					{item.title}
-				</h3>
+				<!-- Structured 3-Line Title in List View -->
+				<div class="mt-1 flex flex-wrap items-baseline gap-2">
+					<span class="text-xs font-semibold uppercase tracking-wider text-stone-500">
+						{item.countryName || item.countryCode}
+					</span>
+					<span class="text-sm font-bold text-stone-900 transition group-hover:text-[#1976D2]">
+						{item.faceValueInscription || item.faceValue || item.title}
+					</span>
+					{#if item.issueYear}
+						<span class="text-xs font-medium text-stone-600">
+							{item.issueYear}
+						</span>
+					{/if}
+					{#if item.additionalText}
+						<span class="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800" title={item.additionalText}>
+							{item.additionalText}
+						</span>
+					{/if}
+				</div>
 
 				<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-stone-500">
 					{#if item.section || item.attributes?.section}
