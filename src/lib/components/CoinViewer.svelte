@@ -58,17 +58,6 @@
 				alt="{title} - {activeImage.caption || `Image ${activeIndex + 1}`}"
 				class="max-h-full max-w-full object-contain transition-transform duration-200 group-hover/stage:scale-105"
 			/>
-			
-			<!-- Amazon-style "Click to open expanded view" hover overlay banner -->
-			<div class="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-full bg-stone-900/80 px-3 py-1 text-xs font-medium text-white shadow-md backdrop-blur-xs transition opacity-0 group-hover/stage:opacity-100 pointer-events-none">
-				<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-					<circle cx="11" cy="11" r="8"></circle>
-					<line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-					<line x1="11" y1="8" x2="11" y2="14"></line>
-					<line x1="8" y1="11" x2="14" y2="11"></line>
-				</svg>
-				<span>Click to see full view</span>
-			</div>
 		{:else}
 			<div class="text-xs text-stone-400">No specimen image available</div>
 		{/if}
@@ -126,6 +115,25 @@
 					aria-label="Jump to image {idx + 1}"
 				></button>
 			{/each}
+		</div>
+	{/if}
+
+	<!-- Clear Persistent Caption Below Image Container -->
+	{#if activeImage}
+		<div class="mt-2 flex items-center justify-center">
+			<button
+				type="button"
+				onclick={handleClick}
+				class="inline-flex items-center gap-1.5 text-xs font-medium text-stone-500 hover:text-[#1976D2] transition"
+			>
+				<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+					<circle cx="11" cy="11" r="8"></circle>
+					<line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+					<line x1="11" y1="8" x2="11" y2="14"></line>
+					<line x1="8" y1="11" x2="14" y2="11"></line>
+				</svg>
+				<span>Click to see full view</span>
+			</button>
 		</div>
 	{/if}
 </div>
