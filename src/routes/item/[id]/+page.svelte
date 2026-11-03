@@ -1,5 +1,6 @@
 <script lang="ts">
 	import CoinViewer from '$lib/components/CoinViewer.svelte';
+	import CoinLightboxModal from '$lib/components/CoinLightboxModal.svelte';
 	import InquiryModal from '$lib/components/InquiryModal.svelte';
 
 	let { data } = $props();
@@ -8,6 +9,7 @@
 	const termsConfig = $derived(data.storefront.termsPage);
 
 	let inquiryModalOpen = $state(false);
+	let lightboxOpen = $state(false);
 
 	function formatPrice(amount: number, curr: string): string {
 		const symbols: Record<string, string> = { GBP: '£', USD: '$', EUR: '€' };
@@ -94,7 +96,11 @@
 <div class="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
 	<!-- Left Column: Specimen Image Carousel & Notes -->
 	<div class="space-y-6 lg:col-span-5">
-		<CoinViewer images={item.imageHashes || []} title={derivedTitle} />
+		<CoinViewer
+			images={item.imageHashes || []}
+			title={derivedTitle}
+			onImageClick={() => (lightboxOpen = true)}
+		/>
 
 		<!-- Seller Notes -->
 		{#if item.sellerNotes}
@@ -341,7 +347,17 @@
 <InquiryModal
 	open={inquiryModalOpen}
 	inventoryItemId={listing.inventoryItemId}
-	itemTitle={item.title}
+	itemTitle={derivedTitle}
 	requireTermsAck={termsConfig.requireTermsAcknowledgementOnInquiry}
 	onClose={() => (inquiryModalOpen = false)}
+/>
+
+<CoinLightboxModal
+	open={lightboxOpen}
+	item={item}
+	askingPrice={listing.askingPrice}
+	currency={listing.currency}
+	status={listing.status}
+	slug={listing.slug || listing.id}
+	onClose={() => (lightboxOpen = false)}
 />
