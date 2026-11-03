@@ -56,7 +56,7 @@
 			<img
 				src="/api/v1/images/{activeImage.hash}"
 				alt="{title} - {activeImage.caption || `Image ${activeIndex + 1}`}"
-				class="max-h-full max-w-full object-contain transition-transform duration-200 group-hover/stage:scale-105"
+				class="h-full w-full object-contain transition-transform duration-200 group-hover/stage:scale-105"
 			/>
 		{:else}
 			<div class="text-xs text-stone-400">No specimen image available</div>

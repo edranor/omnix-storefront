@@ -30,6 +30,20 @@
 	const images = $derived(item?.imageHashes || []);
 	const activeImage = $derived(images[activeIndex] || images[0] || null);
 
+	const derivedTitle = $derived.by(() => {
+		if (!item) return '';
+		const parts = [
+			item.countryName || item.countryCode,
+			item.faceValueInscription || item.faceValue,
+			item.issueYear ? String(item.issueYear) : null
+		].filter(Boolean);
+		return parts.length > 0 ? parts.join(' ') : item.title;
+	});
+
+	const isAlreadyOnListingPage = $derived(
+		typeof window !== 'undefined' && window.location.pathname.startsWith('/item/')
+	);
+
 	function prevImage() {
 		if (images.length <= 1) return;
 		activeIndex = (activeIndex - 1 + images.length) % images.length;
@@ -94,7 +108,7 @@
 	>
 		<!-- Modal Container -->
 		<div
-			class="relative flex flex-col max-h-[92vh] w-full max-w-4xl overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl"
+			class="relative flex flex-col h-[90vh] w-[95vw] max-w-5xl overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl"
 			onclick={(e) => e.stopPropagation()}
 		>
 			<!-- Top Header -->
@@ -104,7 +118,7 @@
 						{item.categoryCode || 'COINS'}
 					</span>
 					<span class="text-xs font-medium text-stone-600 truncate max-w-md sm:max-w-xl">
-						{item.title}
+						{derivedTitle}
 					</span>
 				</div>
 
@@ -130,15 +144,15 @@
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
-				class="relative flex h-[50vh] sm:h-[60vh] w-full items-center justify-center overflow-hidden bg-white p-4 select-none {zoomLevel > 1 ? 'cursor-zoom-out' : 'cursor-zoom-in'}"
+				class="relative flex flex-1 min-h-0 w-full items-center justify-center overflow-hidden bg-white p-4 sm:p-6 select-none {zoomLevel > 1 ? 'cursor-zoom-out' : 'cursor-zoom-in'}"
 				onclick={toggleZoom}
 				onmousemove={handlePointerMove}
 			>
 				{#if activeImage}
 					<img
 						src="/api/v1/images/{activeImage.hash}"
-						alt="{item.title} - Specimen Photo"
-						class="max-h-full max-w-full object-contain transition-transform duration-150"
+						alt="{derivedTitle} - Specimen Photo"
+						class="h-full w-full object-contain transition-transform duration-150"
 						style="transform: scale({zoomLevel}); transform-origin: {panX}% {panY}%;"
 					/>
 				{:else}
@@ -235,15 +249,17 @@
 					</div>
 				</div>
 
-				<div class="flex items-center gap-2">
-					<a
-						href="/item/{slug || ''}"
-						class="inline-flex items-center gap-1.5 rounded-xl bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-[#1565C0]"
-					>
-						<span>View Full Listing &amp; Details</span>
-						<span>→</span>
-					</a>
-				</div>
+				{#if !isAlreadyOnListingPage}
+					<div class="flex items-center gap-2">
+						<a
+							href="/item/{slug || ''}"
+							class="inline-flex items-center gap-1.5 rounded-xl bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-[#1565C0]"
+						>
+							<span>View Full Listing &amp; Details</span>
+							<span>→</span>
+						</a>
+					</div>
+				{/if}
 			</div>
 		</div>
 	</div>

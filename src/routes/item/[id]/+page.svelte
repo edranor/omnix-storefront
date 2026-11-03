@@ -26,6 +26,11 @@
 		return parts.length > 0 ? parts.join(' ') : item.title;
 	});
 
+	const displayNotes = $derived.by(() => {
+		const raw = item.sellerNotes || item.attributes?.Notes || item.attributes?.notes;
+		return raw ? String(raw) : null;
+	});
+
 	function handleBack(e: MouseEvent) {
 		if (typeof window !== 'undefined' && window.history.length > 1 && document.referrer.includes(window.location.host)) {
 			e.preventDefault();
@@ -40,7 +45,7 @@
 			name: derivedTitle,
 			sku: listing.inventoryItemId,
 			category: item.categoryCode,
-			description: item.sellerNotes || derivedTitle,
+			description: displayNotes || derivedTitle,
 			image: (item.imageHashes || []).map((img) => `/api/v1/images/${img.hash}`),
 			offers: {
 				'@type': 'Offer',
@@ -59,7 +64,7 @@
 
 <svelte:head>
 	<title>{derivedTitle} — {data.storefront.branding.storeName}</title>
-	<meta name="description" content={item.sellerNotes || derivedTitle} />
+	<meta name="description" content={displayNotes || derivedTitle} />
 	{@html jsonLdScript}
 </svelte:head>
 
@@ -102,14 +107,14 @@
 			onImageClick={() => (lightboxOpen = true)}
 		/>
 
-		<!-- Seller Notes -->
-		{#if item.sellerNotes}
+		<!-- Notes -->
+		{#if displayNotes}
 			<div
 				class="rounded-2xl border border-stone-200/90 bg-[#FAFAFA] p-5 shadow-xs"
 				style="background-color: var(--store-card-bg, #FAFAFA);"
 			>
 				<h2 class="text-xs font-medium tracking-wide text-stone-500 uppercase">Notes</h2>
-				<p class="mt-2 text-sm leading-relaxed text-stone-700">{item.sellerNotes}</p>
+				<p class="mt-2 text-sm leading-relaxed text-stone-700">{displayNotes}</p>
 			</div>
 		{/if}
 	</div>
@@ -335,7 +340,7 @@
 					</div>
 				{/if}
 				{#if item.attributes}
-					{@const hiddenKeys = new Set(['images', 'image', 'original_filename', 'filename', 'grade', 'condition', 'condition_grade', 'raw_condition_grade', 'drupal_nid', 'sku', 'source', 'price'])}
+					{@const hiddenKeys = new Set(['images', 'image', 'original_filename', 'filename', 'grade', 'condition', 'condition_grade', 'raw_condition_grade', 'drupal_nid', 'sku', 'source', 'price', ...(displayNotes ? ['notes'] : [])])}
 					{#each Object.entries(item.attributes) as [key, value]}
 						{#if value !== null && value !== undefined && value !== '' && !hiddenKeys.has(key.trim().toLowerCase())}
 							<div class="flex justify-between py-2">
