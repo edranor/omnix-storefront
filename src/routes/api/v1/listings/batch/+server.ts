@@ -1,0 +1,209 @@
+import { json, type RequestHandler } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
+import { AdapterRegistry } from '$lib/server/adapters/AdapterRegistry';
+import type { ListingPayload } from '$lib/server/adapters/StoreAdapter';
+import { verifyBearerToken } from '$lib/server/auth/apiAuth';
+import { getDb } from '$lib/server/db';
+import { listings, syncEvents } from '$lib/server/db/schema';
+import { createUlid } from '$lib/server/utils/ulid';
+import { slugify } from '$lib/utils/slug';
+
+export const POST: RequestHandler = async ({ request, platform }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	let rawBody: unknown;
+	try {
+		rawBody = await request.json();
+	} catch {
+		return json({ error: 'Bad Request', message: 'Invalid JSON body' }, { status: 400 });
+	}
+
+	const parsed = rawBody as { listings?: ListingPayload[] } | ListingPayload[];
+	const batchItems: ListingPayload[] | null = Array.isArray(parsed)
+		? parsed
+		: Array.isArray(parsed?.listings)
+			? parsed.listings
+			: null;
+
+	if (!batchItems) {
+		return json(
+			{
+				error: 'Bad Request',
+				message: 'Expected a JSON array of listing payloads or an object with a "listings" array'
+			},
+			{ status: 400 }
+		);
+	}
+
+	const db = getDb();
+	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
+		/\/$/,
+		''
+	);
+	const now = new Date().toISOString();
+
+	interface ValidOp {
+		storefrontListingId: string;
+		inventoryItemId: string;
+		uniqueSlug: string;
+		listingStatus: 'ACTIVE' | 'SOLD' | 'ENDED';
+		targetChannel: string;
+		channelResult: {
+			channel: string;
+			externalListingId?: string;
+			externalUrl?: string;
+		};
+		askingPrice: number;
+		currency: string;
+		pricingJson: string;
+		itemJson: string;
+		isUpdate: boolean;
+	}
+
+	const validOps: ValidOp[] = [];
+	const errors: Array<{ inventoryItemId?: string; error: string }> = [];
+
+	for (const payload of batchItems) {
+		if (!payload.inventoryItemId || !payload.pricing || !payload.item?.title) {
+			errors.push({
+				inventoryItemId: payload.inventoryItemId,
+				error: 'Missing required fields: inventoryItemId, pricing, item.title'
+			});
+			continue;
+		}
+
+		const targetChannel = (payload.targetChannel || 'showcase').toLowerCase();
+		const adapter = AdapterRegistry.getAdapter(targetChannel);
+		if (!adapter) {
+			errors.push({
+				inventoryItemId: payload.inventoryItemId,
+				error: `Unknown targetChannel "${payload.targetChannel}". Supported: ebay, colnect, showcase`
+			});
+			continue;
+		}
+
+		const existing = db
+			.select()
+			.from(listings)
+			.where(eq(listings.inventoryItemId, payload.inventoryItemId))
+			.get();
+
+		const storefrontListingId = existing?.id || createUlid('lst_');
+		payload.storefrontListingId = storefrontListingId;
+
+		let channelResult;
+		try {
+			if (existing && existing.externalListingId && existing.targetChannel === targetChannel) {
+				channelResult = await adapter.updateListing(existing.externalListingId, payload);
+			} else {
+				channelResult = await adapter.publishListing(payload);
+			}
+		} catch (err) {
+			const errMsg = err instanceof Error ? err.message : 'Adapter publication error';
+			errors.push({
+				inventoryItemId: payload.inventoryItemId,
+				error: errMsg
+			});
+			db.insert(syncEvents)
+				.values({
+					eventId: createUlid('evt_'),
+					timestamp: now,
+					type: 'LISTING_ERROR',
+					inventoryItemId: payload.inventoryItemId,
+					channel: targetChannel,
+					externalListingId: null,
+					payloadJson: JSON.stringify({
+						errorDetails: { code: 'ADAPTER_PUBLISH_FAILED', message: errMsg }
+					}),
+					acknowledgedAt: null
+				})
+				.run();
+			continue;
+		}
+
+		const baseSlug = payload.slug || slugify(payload.item.title) || storefrontListingId;
+		let uniqueSlug = baseSlug;
+		const slugConflict = db.select().from(listings).where(eq(listings.slug, uniqueSlug)).get();
+		if (slugConflict && slugConflict.id !== storefrontListingId) {
+			uniqueSlug = `${baseSlug}-${storefrontListingId.slice(-6).toLowerCase()}`;
+		}
+
+		const listingStatus = (payload.status as 'ACTIVE' | 'SOLD' | 'ENDED') || 'ACTIVE';
+
+		validOps.push({
+			storefrontListingId,
+			inventoryItemId: payload.inventoryItemId,
+			uniqueSlug,
+			listingStatus,
+			targetChannel,
+			channelResult,
+			askingPrice: Number(payload.pricing.askingPrice),
+			currency: payload.pricing.currency || 'GBP',
+			pricingJson: JSON.stringify(payload.pricing),
+			itemJson: JSON.stringify(payload.item),
+			isUpdate: Boolean(existing)
+		});
+	}
+
+	// Atomic SQLite Transaction for all valid listings in the batch
+	db.transaction((tx) => {
+		for (const op of validOps) {
+			if (op.isUpdate) {
+				tx.update(listings)
+					.set({
+						slug: op.uniqueSlug,
+						status: op.listingStatus,
+						targetChannel: op.targetChannel,
+						externalListingId: op.channelResult.externalListingId,
+						externalUrl: op.channelResult.externalUrl,
+						askingPrice: op.askingPrice,
+						currency: op.currency,
+						pricingJson: op.pricingJson,
+						itemJson: op.itemJson,
+						updatedAt: now
+					})
+					.where(eq(listings.id, op.storefrontListingId))
+					.run();
+			} else {
+				tx.insert(listings)
+					.values({
+						id: op.storefrontListingId,
+						inventoryItemId: op.inventoryItemId,
+						slug: op.uniqueSlug,
+						status: op.listingStatus,
+						targetChannel: op.targetChannel,
+						externalListingId: op.channelResult.externalListingId,
+						externalUrl: op.channelResult.externalUrl,
+						askingPrice: op.askingPrice,
+						currency: op.currency,
+						pricingJson: op.pricingJson,
+						itemJson: op.itemJson,
+						createdAt: now,
+						updatedAt: now
+					})
+					.run();
+			}
+		}
+	});
+
+	const results = validOps.map((op) => ({
+		storefrontListingId: op.storefrontListingId,
+		inventoryItemId: op.inventoryItemId,
+		slug: op.uniqueSlug,
+		status: op.listingStatus,
+		showcaseUrl: `${baseUrl}/item/${op.uniqueSlug}`,
+		channelResult: op.channelResult
+	}));
+
+	return json(
+		{
+			total: batchItems.length,
+			successful: results.length,
+			failed: errors.length,
+			results,
+			errors
+		},
+		{ status: 200 }
+	);
+};

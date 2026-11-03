@@ -1,0 +1,184 @@
+import { json, type RequestHandler } from '@sveltejs/kit';
+import { desc, eq } from 'drizzle-orm';
+import { AdapterRegistry } from '$lib/server/adapters/AdapterRegistry';
+import type { ListingPayload } from '$lib/server/adapters/StoreAdapter';
+import { verifyBearerToken } from '$lib/server/auth/apiAuth';
+import { getDb } from '$lib/server/db';
+import { listings, syncEvents } from '$lib/server/db/schema';
+import { createUlid } from '$lib/server/utils/ulid';
+import { slugify } from '$lib/utils/slug';
+
+export const GET: RequestHandler = async ({ request, platform, url }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	const db = getDb();
+	const statusParam = url.searchParams.get('status')?.toUpperCase();
+	const rows = statusParam
+		? db
+				.select()
+				.from(listings)
+				.where(eq(listings.status, statusParam))
+				.orderBy(desc(listings.updatedAt))
+				.all()
+		: db.select().from(listings).orderBy(desc(listings.updatedAt)).all();
+
+	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
+		/\/$/,
+		''
+	);
+
+	return json({
+		listings: rows.map((r) => ({
+			storefrontListingId: r.id,
+			inventoryItemId: r.inventoryItemId,
+			status: r.status,
+			targetChannel: r.targetChannel,
+			showcaseUrl: `${baseUrl}/item/${r.slug || r.id}`,
+			channelResult: {
+				channel: r.targetChannel,
+				externalListingId: r.externalListingId,
+				externalUrl: r.externalUrl
+			},
+			pricing: JSON.parse(r.pricingJson),
+			item: JSON.parse(r.itemJson),
+			createdAt: r.createdAt,
+			updatedAt: r.updatedAt
+		}))
+	});
+};
+
+export const POST: RequestHandler = async ({ request, platform }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	let payload: ListingPayload;
+	try {
+		payload = await request.json();
+	} catch {
+		return json({ error: 'Bad Request', message: 'Invalid JSON body' }, { status: 400 });
+	}
+
+	if (!payload.inventoryItemId || !payload.pricing || !payload.item?.title) {
+		return json(
+			{
+				error: 'Bad Request',
+				message: 'Missing required fields: inventoryItemId, pricing, item.title'
+			},
+			{ status: 400 }
+		);
+	}
+
+	const targetChannel = (payload.targetChannel || 'showcase').toLowerCase();
+	const adapter = AdapterRegistry.getAdapter(targetChannel);
+	if (!adapter) {
+		return json(
+			{
+				error: 'Bad Request',
+				message: `Unknown targetChannel "${payload.targetChannel}". Supported channels: ebay, colnect, showcase`
+			},
+			{ status: 400 }
+		);
+	}
+
+	const db = getDb();
+	const existing = db
+		.select()
+		.from(listings)
+		.where(eq(listings.inventoryItemId, payload.inventoryItemId))
+		.get();
+
+	const storefrontListingId = existing?.id || createUlid('lst_');
+	payload.storefrontListingId = storefrontListingId;
+
+	let channelResult;
+	try {
+		if (existing && existing.externalListingId && existing.targetChannel === targetChannel) {
+			channelResult = await adapter.updateListing(existing.externalListingId, payload);
+		} else {
+			channelResult = await adapter.publishListing(payload);
+		}
+	} catch (err) {
+		const errMsg = err instanceof Error ? err.message : 'Adapter publication error';
+		const now = new Date().toISOString();
+		db.insert(syncEvents)
+			.values({
+				eventId: createUlid('evt_'),
+				timestamp: now,
+				type: 'LISTING_ERROR',
+				inventoryItemId: payload.inventoryItemId,
+				channel: targetChannel,
+				externalListingId: null,
+				payloadJson: JSON.stringify({
+					errorDetails: { code: 'ADAPTER_PUBLISH_FAILED', message: errMsg }
+				}),
+				acknowledgedAt: null
+			})
+			.run();
+
+		return json({ error: 'Unprocessable Entity', message: errMsg }, { status: 422 });
+	}
+
+	const now = new Date().toISOString();
+	const baseSlug = payload.slug || slugify(payload.item.title) || storefrontListingId;
+	let uniqueSlug = baseSlug;
+	const slugConflict = db.select().from(listings).where(eq(listings.slug, uniqueSlug)).get();
+	if (slugConflict && slugConflict.id !== storefrontListingId) {
+		uniqueSlug = `${baseSlug}-${storefrontListingId.slice(-6).toLowerCase()}`;
+	}
+
+	const listingStatus = (payload.status as 'ACTIVE' | 'SOLD' | 'ENDED') || 'ACTIVE';
+
+	if (existing) {
+		db.update(listings)
+			.set({
+				slug: uniqueSlug,
+				status: listingStatus,
+				targetChannel,
+				externalListingId: channelResult.externalListingId,
+				externalUrl: channelResult.externalUrl,
+				askingPrice: Number(payload.pricing.askingPrice),
+				currency: payload.pricing.currency || 'GBP',
+				pricingJson: JSON.stringify(payload.pricing),
+				itemJson: JSON.stringify(payload.item),
+				updatedAt: now
+			})
+			.where(eq(listings.id, storefrontListingId))
+			.run();
+	} else {
+		db.insert(listings)
+			.values({
+				id: storefrontListingId,
+				inventoryItemId: payload.inventoryItemId,
+				slug: uniqueSlug,
+				status: listingStatus,
+				targetChannel,
+				externalListingId: channelResult.externalListingId,
+				externalUrl: channelResult.externalUrl,
+				askingPrice: Number(payload.pricing.askingPrice),
+				currency: payload.pricing.currency || 'GBP',
+				pricingJson: JSON.stringify(payload.pricing),
+				itemJson: JSON.stringify(payload.item),
+				createdAt: now,
+				updatedAt: now
+			})
+			.run();
+	}
+
+	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
+		/\/$/,
+		''
+	);
+
+	return json(
+		{
+			storefrontListingId,
+			inventoryItemId: payload.inventoryItemId,
+			slug: uniqueSlug,
+			status: listingStatus,
+			showcaseUrl: `${baseUrl}/item/${uniqueSlug}`,
+			channelResult
+		},
+		{ status: 201 }
+	);
+};

@@ -1,0 +1,179 @@
+import { json, type RequestHandler } from '@sveltejs/kit';
+import { eq, or } from 'drizzle-orm';
+import { AdapterRegistry } from '$lib/server/adapters/AdapterRegistry';
+import type { ListingPayload } from '$lib/server/adapters/StoreAdapter';
+import { verifyBearerToken } from '$lib/server/auth/apiAuth';
+import { getDb } from '$lib/server/db';
+import { listings } from '$lib/server/db/schema';
+import { slugify } from '$lib/utils/slug';
+
+function findListingByIdOrInventoryId(idParam: string) {
+	const db = getDb();
+	return db
+		.select()
+		.from(listings)
+		.where(
+			or(
+				eq(listings.id, idParam),
+				eq(listings.inventoryItemId, idParam),
+				eq(listings.slug, idParam)
+			)
+		)
+		.get();
+}
+
+export const GET: RequestHandler = async ({ request, platform, params }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	const row = findListingByIdOrInventoryId(params.id || '');
+	if (!row) {
+		return json({ error: 'Not Found', message: 'Listing not found' }, { status: 404 });
+	}
+
+	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
+		/\/$/,
+		''
+	);
+
+	return json({
+		storefrontListingId: row.id,
+		inventoryItemId: row.inventoryItemId,
+		slug: row.slug || row.id,
+		status: row.status,
+		showcaseUrl: `${baseUrl}/item/${row.slug || row.id}`,
+		channelResult: {
+			channel: row.targetChannel,
+			externalListingId: row.externalListingId,
+			externalUrl: row.externalUrl
+		},
+		pricing: JSON.parse(row.pricingJson),
+		item: JSON.parse(row.itemJson),
+		createdAt: row.createdAt,
+		updatedAt: row.updatedAt
+	});
+};
+
+export const PUT: RequestHandler = async ({ request, platform, params }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	const existing = findListingByIdOrInventoryId(params.id || '');
+	if (!existing) {
+		return json({ error: 'Not Found', message: 'Listing not found' }, { status: 404 });
+	}
+
+	let body: Partial<ListingPayload> & { status?: 'ACTIVE' | 'SOLD' | 'ENDED' };
+	try {
+		body = await request.json();
+	} catch {
+		return json({ error: 'Bad Request', message: 'Invalid JSON body' }, { status: 400 });
+	}
+
+	const currentPricing = JSON.parse(existing.pricingJson);
+	const currentItem = JSON.parse(existing.itemJson);
+
+	const nextPricing = body.pricing ? { ...currentPricing, ...body.pricing } : currentPricing;
+	const nextItem = body.item ? { ...currentItem, ...body.item } : currentItem;
+	const nextChannel = (body.targetChannel || existing.targetChannel).toLowerCase();
+	const nextStatus = body.status || existing.status;
+
+	const adapter = AdapterRegistry.getAdapter(nextChannel);
+	if (!adapter) {
+		return json(
+			{ error: 'Bad Request', message: `Unsupported targetChannel "${nextChannel}"` },
+			{ status: 400 }
+		);
+	}
+
+	const fullPayload: ListingPayload = {
+		inventoryItemId: existing.inventoryItemId,
+		targetChannel: nextChannel,
+		pricing: nextPricing,
+		item: nextItem,
+		storefrontListingId: existing.id
+	};
+
+	const channelResult = await adapter.updateListing(
+		existing.externalListingId || existing.id,
+		fullPayload
+	);
+
+	const now = new Date().toISOString();
+	const db = getDb();
+	const baseSlug =
+		body.slug || (body.item?.title ? slugify(body.item.title) : existing.slug) || existing.id;
+	let uniqueSlug = baseSlug;
+	const slugConflict = db.select().from(listings).where(eq(listings.slug, uniqueSlug)).get();
+	if (slugConflict && slugConflict.id !== existing.id) {
+		uniqueSlug = `${baseSlug}-${existing.id.slice(-6).toLowerCase()}`;
+	}
+
+	db.update(listings)
+		.set({
+			slug: uniqueSlug,
+			status: nextStatus,
+			targetChannel: nextChannel,
+			externalListingId: channelResult.externalListingId,
+			externalUrl: channelResult.externalUrl,
+			askingPrice: Number(nextPricing.askingPrice),
+			currency: nextPricing.currency || existing.currency,
+			pricingJson: JSON.stringify(nextPricing),
+			itemJson: JSON.stringify(nextItem),
+			updatedAt: now
+		})
+		.where(eq(listings.id, existing.id))
+		.run();
+
+	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
+		/\/$/,
+		''
+	);
+
+	return json({
+		storefrontListingId: existing.id,
+		inventoryItemId: existing.inventoryItemId,
+		slug: uniqueSlug,
+		status: nextStatus,
+		showcaseUrl: `${baseUrl}/item/${uniqueSlug}`,
+		channelResult
+	});
+};
+
+export const DELETE: RequestHandler = async ({ request, platform, params, url }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	const existing = findListingByIdOrInventoryId(params.id || '');
+	if (!existing) {
+		return json({ error: 'Not Found', message: 'Listing not found' }, { status: 404 });
+	}
+
+	const adapter = AdapterRegistry.getAdapter(existing.targetChannel);
+	if (adapter && existing.externalListingId) {
+		await adapter.endListing(existing.externalListingId, 'WITHDRAWN');
+	}
+
+	const now = new Date().toISOString();
+	const db = getDb();
+	const purge = url.searchParams.get('purge') === 'true';
+
+	if (purge) {
+		db.delete(listings).where(eq(listings.id, existing.id)).run();
+	} else {
+		db.update(listings)
+			.set({
+				status: 'ENDED',
+				updatedAt: now
+			})
+			.where(eq(listings.id, existing.id))
+			.run();
+	}
+
+	return json({
+		storefrontListingId: existing.id,
+		inventoryItemId: existing.inventoryItemId,
+		status: purge ? 'DELETED' : 'ENDED',
+		withdrawnAt: now
+	});
+};

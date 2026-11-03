@@ -1,0 +1,96 @@
+import { json, type RequestHandler } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
+import { verifyBearerToken } from '$lib/server/auth/apiAuth';
+import {
+	ensureDefaultStorefrontConfig,
+	getDb,
+	getStorefrontConfigPayload,
+	type StorefrontConfigPayload
+} from '$lib/server/db';
+import { storefrontConfig } from '$lib/server/db/schema';
+
+export const GET: RequestHandler = async ({ request, platform }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	const payload = getStorefrontConfigPayload();
+	return json({
+		...payload,
+		coBranding: {
+			poweredBy: 'Omnix Storefront'
+		}
+	});
+};
+
+export const PUT: RequestHandler = async ({ request, platform }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	let body: Partial<StorefrontConfigPayload>;
+	try {
+		body = await request.json();
+	} catch {
+		return json({ error: 'Bad Request', message: 'Invalid JSON body' }, { status: 400 });
+	}
+
+	const db = getDb();
+	ensureDefaultStorefrontConfig(db);
+	const current = getStorefrontConfigPayload(db);
+
+	const nextBranding = {
+		...current.branding,
+		...(body.branding || {})
+	};
+	const nextContact = {
+		...current.contactPage,
+		...(body.contactPage || {})
+	};
+	const nextTerms = {
+		...current.termsPage,
+		...(body.termsPage || {})
+	};
+	const nextAbout = {
+		...current.aboutPage,
+		...(body.aboutPage || {})
+	};
+	const nextPriceBandsJson = body.priceBands !== undefined
+		? (body.priceBands ? JSON.stringify(body.priceBands) : null)
+		: undefined;
+
+	const now = new Date().toISOString();
+	const updateValues: Record<string, any> = {
+		storeName: nextBranding.storeName,
+		tagline: nextBranding.tagline,
+		logoImageHash: nextBranding.logoImageHash ?? null,
+		heroBannerImageHash: nextBranding.heroBannerImageHash ?? null,
+		themePreset: nextBranding.themePreset,
+		accentColorHex: nextBranding.accentColorHex,
+		contactHeadline: nextContact.headline,
+		contactMarkdown: nextContact.bodyMarkdown,
+		publicEmail: nextContact.publicEmail,
+		locationSummary: nextContact.locationSummary,
+		enableGeneralInquiryForm: Boolean(nextContact.enableGeneralInquiryForm),
+		termsHeadline: nextTerms.headline,
+		termsMarkdown: nextTerms.termsMarkdown,
+		shippingReturnsMarkdown: nextTerms.shippingAndReturnsMarkdown,
+		requireTermsAck: Boolean(nextTerms.requireTermsAcknowledgementOnInquiry),
+		aboutHeadline: nextAbout.headline,
+		aboutMarkdown: nextAbout.bodyMarkdown,
+		updatedAt: now
+	};
+	if (nextPriceBandsJson !== undefined) {
+		updateValues.priceBandsJson = nextPriceBandsJson;
+	}
+
+	db.update(storefrontConfig)
+		.set(updateValues)
+		.where(eq(storefrontConfig.id, 1))
+		.run();
+
+	return json({
+		...getStorefrontConfigPayload(db),
+		coBranding: {
+			poweredBy: 'Omnix Storefront'
+		}
+	});
+};

@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+:root {
+	--store-accent: #1976D2;
+	--store-accent-dark: #004BA0;
+	--store-teal: #009688;
+	--store-container: #F4F6F9;
+	--store-card-bg: #FAFAFA;
+	--store-header-start: #D8E6FD;
+	--store-header-end: #EBF2FD;
+	--store-header-border: rgba(4, 30, 73, 0.04);
+	--store-header-text: #041E49;
+	--store-header-subtext: #415F85;
+	--store-chip-active-bg: #CCE8E4;
+	--store-chip-active-text: #003730;
+	--store-chip-active-border: #A3D4CC;
+	--store-badge-major-bg: #E8F2FF;
+	--store-badge-major-text: #003355;
+	--store-badge-minor-bg: #EAF8F0;
+	--store-badge-minor-text: #1B402D;
+	--store-badge-ovp-bg: #FDF7EB;
+	--store-badge-ovp-text: #5A4A29;
+}
+
+[data-theme="OMNIX_CLASSIC"] {
+	--store-accent: #1976D2;
+	--store-accent-dark: #004BA0;
+	--store-teal: #009688;
+	--store-container: #F4F6F9;
+	--store-card-bg: #FAFAFA;
+	--store-header-start: #D8E6FD;
+	--store-header-end: #EBF2FD;
+	--store-header-border: rgba(4, 30, 73, 0.04);
+	--store-header-text: #041E49;
+	--store-header-subtext: #415F85;
+	--store-chip-active-bg: #CCE8E4;
+	--store-chip-active-text: #003730;
+	--store-chip-active-border: #A3D4CC;
+}
+
+[data-theme="HERITAGE_GOLD"] {
+	--store-accent: #B45309;
+	--store-accent-dark: #78350F;
+	--store-teal: #009688;
+	--store-container: #FDFBF7;
+	--store-header-start: #FEF3C7;
+	--store-header-end: #FDF8E8;
+	--store-header-border: rgba(120, 53, 15, 0.04);
+	--store-header-text: #78350F;
+	--store-header-subtext: #92400E;
+	--store-chip-active-bg: #FEF3C7;
+	--store-chip-active-text: #78350F;
+	--store-chip-active-border: #FDE68A;
+}
+
+[data-theme="ROYAL_NAVY"] {
+	--store-accent: #1D4ED8;
+	--store-accent-dark: #1E3A8A;
+	--store-teal: #0D9488;
+	--store-container: #F8FAFC;
+	--store-header-start: #DBEAFE;
+	--store-header-end: #EDF4FE;
+	--store-header-border: rgba(30, 58, 138, 0.04);
+	--store-header-text: #1E3A8A;
+	--store-header-subtext: #2563EB;
+	--store-chip-active-bg: #DBEAFE;
+	--store-chip-active-text: #1E3A8A;
+	--store-chip-active-border: #BFDBFE;
+}
+
+[data-theme="PHILATELIC_CRIMSON"] {
+	--store-accent: #9F1239;
+	--store-accent-dark: #4C0519;
+	--store-teal: #0F766E;
+	--store-container: #FFF1F2;
+	--store-header-start: #FFE4E6;
+	--store-header-end: #FFF1F3;
+	--store-header-border: rgba(136, 19, 55, 0.04);
+	--store-header-text: #881337;
+	--store-header-subtext: #9F1239;
+	--store-chip-active-bg: #FFE4E6;
+	--store-chip-active-text: #881337;
+	--store-chip-active-border: #FECDD3;
+}
+
+[data-theme="MODERN_SLATE"] {
+	--store-accent: #334155;
+	--store-accent-dark: #0F172A;
+	--store-teal: #0D9488;
+	--store-container: #F1F5F9;
+	--store-header-start: #E2E8F0;
+	--store-header-end: #F1F5F9;
+	--store-header-border: rgba(30, 41, 59, 0.04);
+	--store-header-text: #1E293B;
+	--store-header-subtext: #475569;
+	--store-chip-active-bg: #E2E8F0;
+	--store-chip-active-text: #1E293B;
+	--store-chip-active-border: #CBD5E1;
+}
