@@ -98,7 +98,7 @@
 				{/if}
 			</div>
 
-			<!-- Structured 3-Line Numismatic Typography -->
+			<!-- Structured Numismatic Hierarchy -->
 			<div class="mt-2 text-center">
 				<!-- Line 1: Country -->
 				<div class="text-[11px] font-semibold tracking-wider text-stone-500 uppercase">
@@ -112,58 +112,61 @@
 
 				<!-- Line 3: Year -->
 				{#if item.issueYear}
-					<div class="text-[11px] font-medium text-stone-600">
+					<div class="mt-0.5 text-[11px] font-medium text-stone-600">
 						{item.issueYear}
 					</div>
 				{/if}
+
+				<!-- Line 4: Section Name (after Year) -->
+				{#if item.section || item.attributes?.section}
+					<div class="mt-0.5 text-[10px] font-medium tracking-wide text-stone-500 uppercase">
+						{item.section || item.attributes?.section}
+					</div>
+				{/if}
+
+				<!-- Catalog References (quiet metadata) -->
+				{#if item.catalogReferences && item.catalogReferences.length > 0}
+					<div class="mt-0.5 line-clamp-1 text-[10px] font-mono text-stone-400">
+						{item.catalogReferences.map((r) => `${r.publisher} ${r.code}`).join(', ')}
+					</div>
+				{/if}
 			</div>
+		</div>
 
-			<!-- Caption 2: Section or Catalog Reference (quiet metadata) -->
-			{#if item.section || item.attributes?.section || (item.catalogReferences && item.catalogReferences.length > 0)}
-				<div class="mt-1 line-clamp-1 text-center text-[10px] font-medium tracking-wide text-stone-400">
-					{#if item.section || item.attributes?.section}
-						<span class="uppercase">{item.section || item.attributes?.section}</span>
-					{/if}
-					{#if item.catalogReferences && item.catalogReferences.length > 0}
-						{#if item.section || item.attributes?.section}<span>•</span>{/if}
-						<span class="font-mono">{item.catalogReferences.map((r) => `${r.publisher} ${r.code}`).join(', ')}</span>
-					{/if}
-				</div>
-			{/if}
-
-			<!-- Additional Text / Commemorative Theme / Section (Always at bottom of upper body) -->
+		<!-- Bottom of Gallery Card: additionalText Pill followed by Price Footer -->
+		<div class="mt-3">
 			{#if item.additionalText}
-				<div class="mt-2 flex justify-center">
-					<span class="line-clamp-1 max-w-full rounded bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800/90 truncate border border-amber-200/60" title={item.additionalText}>
-						{item.additionalText}
+				<div class="mb-2 flex justify-center">
+					<span class="inline-flex h-5 items-center justify-center rounded border border-amber-200/80 bg-amber-50 px-2 text-[10px] font-semibold text-amber-800 shadow-2xs max-w-full truncate" title={item.additionalText}>
+						<span class="truncate">{item.additionalText}</span>
 					</span>
 				</div>
 			{/if}
-		</div>
 
-		<!-- Footer / Price & Buy Action (vertically aligned) -->
-		<div class="mt-3 flex items-center justify-between border-t border-stone-200/60 pt-2 text-xs">
-			<span class="font-bold leading-none text-stone-900 {status === 'SOLD' ? 'line-through opacity-60' : ''}">
-				{formatPrice(askingPrice, currency)}
-			</span>
-			{#if status === 'SOLD'}
-				<span class="text-[10px] font-semibold text-stone-400 leading-none">Archived</span>
-			{:else if targetChannel === 'ebay'}
-				<span class="inline-flex items-center gap-0.5 text-[11px] font-semibold leading-none text-stone-700 group-hover:text-[#1976D2]" title="Listed on eBay">
-					<span>eBay</span>
-					<span class="text-[10px] text-stone-400">↗</span>
+			<!-- Footer / Price & Buy Action -->
+			<div class="flex items-center justify-between border-t border-stone-200/60 pt-2 text-xs">
+				<span class="font-bold leading-none text-stone-900 {status === 'SOLD' ? 'line-through opacity-60' : ''}">
+					{formatPrice(askingPrice, currency)}
 				</span>
-			{:else if targetChannel === 'colnect'}
-				<span class="inline-flex items-center gap-0.5 text-[11px] font-semibold leading-none text-blue-700 group-hover:text-blue-900" title="Listed on Colnect">
-					<span>Colnect</span>
-					<span class="text-[10px] opacity-70">↗</span>
-				</span>
-			{:else}
-				<span class="inline-flex items-center gap-0.5 text-[11px] font-semibold leading-none text-[#1976D2] group-hover:underline" title="Direct purchase / inquiry">
-					<span>Inquire</span>
-					<span>→</span>
-				</span>
-			{/if}
+				{#if status === 'SOLD'}
+					<span class="text-[10px] font-semibold text-stone-400 leading-none">Archived</span>
+				{:else if targetChannel === 'ebay'}
+					<span class="inline-flex items-center gap-0.5 text-[11px] font-semibold leading-none text-stone-700 group-hover:text-[#1976D2]" title="Listed on eBay">
+						<span>eBay</span>
+						<span class="text-[10px] text-stone-400">↗</span>
+					</span>
+				{:else if targetChannel === 'colnect'}
+					<span class="inline-flex items-center gap-0.5 text-[11px] font-semibold leading-none text-blue-700 group-hover:text-blue-900" title="Listed on Colnect">
+						<span>Colnect</span>
+						<span class="text-[10px] opacity-70">↗</span>
+					</span>
+				{:else}
+					<span class="inline-flex items-center gap-0.5 text-[11px] font-semibold leading-none text-[#1976D2] group-hover:underline" title="Direct purchase / inquiry">
+						<span>Inquire</span>
+						<span>→</span>
+					</span>
+				{/if}
+			</div>
 		</div>
 	</a>
 {:else}
@@ -243,7 +246,7 @@
 					{/if}
 				</div>
 
-				<!-- Structured Numismatic Info in List View: Country, Face Value, Year, Section, Catalogs -->
+				<!-- Structured Numismatic Info in List View: Line 1 = Country, Face Value, Year; Line 2 = Section, Catalogs -->
 				<div class="mt-1.5 flex flex-wrap items-baseline gap-2">
 					<span class="text-xs font-semibold uppercase tracking-wider text-stone-500">
 						{item.countryName || item.countryCode}
@@ -256,17 +259,23 @@
 							{item.issueYear}
 						</span>
 					{/if}
-					{#if item.section || item.attributes?.section}
-						<span class="text-xs font-medium text-stone-400">
-							• {item.section || item.attributes?.section}
-						</span>
-					{/if}
-					{#if item.catalogReferences && item.catalogReferences.length > 0}
-						<span class="font-mono text-[11px] text-stone-400">
-							• {item.catalogReferences.map((r) => `${r.publisher} ${r.code}`).join(', ')}
-						</span>
-					{/if}
 				</div>
+
+				{#if item.section || item.attributes?.section || (item.catalogReferences && item.catalogReferences.length > 0)}
+					<div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-stone-400">
+						{#if item.section || item.attributes?.section}
+							<span class="font-medium text-stone-500">
+								{item.section || item.attributes?.section}
+							</span>
+						{/if}
+						{#if item.catalogReferences && item.catalogReferences.length > 0}
+							{#if item.section || item.attributes?.section}<span>•</span>{/if}
+							<span class="font-mono text-[11px] text-stone-400">
+								{item.catalogReferences.map((r) => `${r.publisher} ${r.code}`).join(', ')}
+							</span>
+						{/if}
+					</div>
+				{/if}
 			</div>
 		</div>
 
