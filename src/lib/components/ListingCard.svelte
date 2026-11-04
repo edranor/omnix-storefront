@@ -72,6 +72,10 @@
 					<span class="absolute top-1 right-1 rounded bg-red-600 px-1.5 py-0.2 text-[9px] font-bold text-white uppercase shadow-2xs">
 						SOLD
 					</span>
+				{:else if status === 'RESERVED'}
+					<span class="absolute top-1 right-1 rounded bg-amber-600 px-1.5 py-0.2 text-[9px] font-bold text-white uppercase shadow-2xs">
+						ON HOLD
+					</span>
 				{/if}
 			</div>
 
@@ -151,6 +155,8 @@
 				</span>
 				{#if status === 'SOLD'}
 					<span class="text-[10px] font-semibold text-stone-400 leading-none">Archived</span>
+				{:else if status === 'RESERVED'}
+					<span class="text-[10px] font-semibold text-amber-600 leading-none">On Hold</span>
 				{:else if targetChannel === 'ebay'}
 					<span class="inline-flex items-center gap-0.5 text-[11px] font-semibold leading-none text-stone-700 group-hover:text-[#1976D2]" title="Listed on eBay">
 						<span>eBay</span>
@@ -244,6 +250,10 @@
 						<span class="inline-flex h-5 items-center justify-center rounded bg-red-600 px-1.5 text-[9px] font-bold text-white uppercase">
 							<span class="inline-flex items-center">SOLD</span>
 						</span>
+					{:else if status === 'RESERVED'}
+						<span class="inline-flex h-5 items-center justify-center rounded bg-amber-600 px-1.5 text-[9px] font-bold text-white uppercase">
+							<span class="inline-flex items-center">ON HOLD</span>
+						</span>
 					{/if}
 				</div>
 
@@ -291,6 +301,10 @@
 			{#if status === 'SOLD'}
 				<span class="rounded-lg bg-stone-100 px-3.5 py-1.5 text-xs font-semibold text-stone-500">
 					Sold
+				</span>
+			{:else if status === 'RESERVED'}
+				<span class="rounded-lg bg-amber-50 border border-amber-200 px-3.5 py-1.5 text-xs font-semibold text-amber-800">
+					On Hold
 				</span>
 			{:else if targetChannel === 'ebay'}
 				<span class="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition group-hover:bg-stone-800" title="Listed on eBay">

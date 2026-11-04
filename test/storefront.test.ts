@@ -194,6 +194,17 @@ describe('Omnix Storefront Core Specifications', () => {
 				'/item/great-britain-1-sovereign-1902'
 			);
 		});
+
+		it('supports updating listing to RESERVED status', async () => {
+			const showcase = new ShowcaseAdapter();
+			const result = await showcase.updateListing('lst_test123', {
+				...sampleCoinPayload,
+				targetChannel: 'showcase',
+				status: 'RESERVED'
+			});
+			expect(result.channel).toBe('showcase');
+			expect(result.externalUrl).toContain('/item/great-britain-1-sovereign-1902');
+		});
 	});
 
 	describe('24/7 Sentinel Queue & Webhook Order Processing', () => {

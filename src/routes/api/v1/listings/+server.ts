@@ -15,7 +15,7 @@ export const GET: RequestHandler = async ({ request, platform, url }) => {
 
 	const db = getDb();
 	const statusParam = url.searchParams.get('status')?.toUpperCase();
-	const rows = statusParam
+	const rows = (statusParam && statusParam !== 'ALL')
 		? db
 				.select()
 				.from(listings)

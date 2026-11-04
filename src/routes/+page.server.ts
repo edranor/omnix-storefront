@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, or } from 'drizzle-orm';
 import type { PageServerLoad } from './$types';
 import type { ListingItemDetails, ListingPricing } from '$lib/server/adapters/StoreAdapter';
 import { getDb } from '$lib/server/db';
@@ -6,11 +6,11 @@ import { listings } from '$lib/server/db/schema';
 
 export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	// Always enforce that only active (available) inventory is visible to storefront buyers
+	// Always display active and reserved (on hold) specimen inventory to storefront buyers
 	const rows = db
 		.select()
 		.from(listings)
-		.where(eq(listings.status, 'ACTIVE'))
+		.where(or(eq(listings.status, 'ACTIVE'), eq(listings.status, 'RESERVED')))
 		.orderBy(desc(listings.updatedAt))
 		.all();
 

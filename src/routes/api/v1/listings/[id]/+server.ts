@@ -63,7 +63,7 @@ export const PUT: RequestHandler = async ({ request, platform, params }) => {
 		return json({ error: 'Not Found', message: 'Listing not found' }, { status: 404 });
 	}
 
-	let body: Partial<ListingPayload> & { status?: 'ACTIVE' | 'SOLD' | 'ENDED' };
+	let body: Partial<ListingPayload> & { status?: 'ACTIVE' | 'SOLD' | 'ENDED' | 'RESERVED' };
 	try {
 		body = await request.json();
 	} catch {

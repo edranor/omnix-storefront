@@ -55,7 +55,9 @@
 				availability:
 					listing.status === 'ACTIVE'
 						? 'https://schema.org/InStock'
-						: 'https://schema.org/SoldOut',
+						: listing.status === 'RESERVED'
+							? 'https://schema.org/PreOrder'
+							: 'https://schema.org/SoldOut',
 				url: listing.externalUrl || `/item/${listing.slug || listing.id}`
 			}
 		};
@@ -163,6 +165,10 @@
 					<span class="rounded-md bg-red-600 px-3 py-0.5 text-xs font-medium tracking-wider text-white uppercase shadow-2xs">
 						SOLD
 					</span>
+				{:else if listing.status === 'RESERVED'}
+					<span class="rounded-md bg-amber-600 px-3 py-0.5 text-xs font-medium tracking-wider text-white uppercase shadow-2xs">
+						ON HOLD
+					</span>
 				{/if}
 			</div>
 
@@ -182,6 +188,8 @@
 
 				{#if listing.status === 'SOLD'}
 					<span class="text-xs font-medium text-red-700">Sold</span>
+				{:else if listing.status === 'RESERVED'}
+					<span class="text-xs font-medium text-amber-700">Reserved / On Hold</span>
 				{:else if listing.pricing.bestOffer?.enabled}
 					<span class="rounded-full bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
 						Best Offer Considered
@@ -194,6 +202,13 @@
 				<div class="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-900">
 					<div class="font-medium">Item Sold</div>
 					<div class="mt-1 text-red-700">This 1-of-1 specimen has already been purchased and archived.</div>
+				</div>
+			{:else if listing.status === 'RESERVED'}
+				<div class="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+					<div class="font-medium text-amber-950">Specimen on Hold</div>
+					<div class="mt-1 text-amber-800 leading-relaxed">
+						This specimen is currently reserved pending payment confirmation from an agreed buyer. If this hold expires or is released, it will automatically return to available status.
+					</div>
 				</div>
 			{:else}
 				<div class="mt-5 rounded-xl border border-stone-200 bg-stone-50/80 p-4 text-xs text-stone-700">
