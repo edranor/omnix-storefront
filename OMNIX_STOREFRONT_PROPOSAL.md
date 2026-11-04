@@ -3,7 +3,9 @@
 **Status:** Adopted Specification (Ready for Repository Initialization)  
 **Date:** October 2026  
 **Target Stack:** SvelteKit (Svelte 5 + TypeScript), Drizzle ORM (SQLite / Cloudflare D1), Tailwind CSS  
-**Companion Document:** [`OMNIX_STOREFRONT_INTEGRATION.md`](./OMNIX_STOREFRONT_INTEGRATION.md) (Omnix Desktop Client Integration)
+**Companion Documents:**  
+- [`OMNIX_STOREFRONT_INTEGRATION.md`](../omnix/OMNIX_STOREFRONT_INTEGRATION.md) (Omnix Desktop Client Integration)  
+- [`BACKOFFICE_IMPLEMENTATION_PLAN.md`](../omnix-backoffice/BACKOFFICE_IMPLEMENTATION_PLAN.md) (`omnix-backoffice` Background Service, SKU Authority & Commerce Desk Specification)
 
 ---
 
