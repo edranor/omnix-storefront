@@ -1,7 +1,7 @@
 import type { LayoutServerLoad } from './$types';
 import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import { listings } from '$lib/server/db/schema';
-import { eq } from 'drizzle-orm';
+import { eq, or } from 'drizzle-orm';
 
 export interface CategorySummary {
 	id: string;
@@ -15,15 +15,15 @@ export interface CountrySummary {
 	count: number;
 }
 
-export const load: LayoutServerLoad = async () => {
+export const load: LayoutServerLoad = async ({ locals }) => {
 	const storefront = getStorefrontConfigPayload();
 	const db = getDb();
 
-	// Dynamically discover categories and countries from active inventory only
+	// Dynamically discover categories and countries from active and reserved inventory
 	const rows = db
 		.select({ itemJson: listings.itemJson })
 		.from(listings)
-		.where(eq(listings.status, 'ACTIVE'))
+		.where(or(eq(listings.status, 'ACTIVE'), eq(listings.status, 'RESERVED')))
 		.all();
 
 	const categoryCounts = new Map<string, number>();
@@ -90,6 +90,7 @@ export const load: LayoutServerLoad = async () => {
 	return {
 		storefront,
 		categories,
-		countries
+		countries,
+		customer: locals.customer ?? null
 	};
 };

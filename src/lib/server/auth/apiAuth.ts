@@ -41,6 +41,17 @@ export function verifyBearerToken(
 	const providedToken = authHeader.slice('Bearer '.length).trim();
 	const expectedToken = getConfiguredApiKey(platformEnv);
 
+	const isProd = process.env.NODE_ENV === 'production';
+	if (isProd && (!expectedToken || expectedToken === DEFAULT_DEV_API_KEY)) {
+		return {
+			valid: false,
+			errorResponse: json(
+				{ error: 'Service Unavailable', message: 'Production OMNIX_API_KEY is not configured on the server.' },
+				{ status: 503 }
+			)
+		};
+	}
+
 	const providedBuf = Buffer.from(providedToken, 'utf8');
 	const expectedBuf = Buffer.from(expectedToken, 'utf8');
 
@@ -85,6 +96,9 @@ export function verifyEbayWebhookSignature(
 	}
 
 	const secretOrPublicKey = getEbayWebhookSecret(platformEnv);
+	if (process.env.NODE_ENV === 'production' && secretOrPublicKey === DEFAULT_EBAY_WEBHOOK_SECRET) {
+		return false;
+	}
 	const cleanSig = signatureHeader.trim();
 
 	// Support PEM public key verification if a PEM public key is configured

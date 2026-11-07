@@ -1,0 +1,565 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { goto, invalidateAll } from '$app/navigation';
+
+	let { data } = $props();
+	const branding = $derived(data.storefront.branding);
+	const redirectTarget = $derived(page.url.searchParams.get('redirect') || '/account');
+
+	let activeTab = $state<'login' | 'register' | 'verify'>('login');
+
+	// Login state
+	let loginEmail = $state('');
+	let loginPassword = $state('');
+
+	// Register state
+	let regName = $state('');
+	let regEmail = $state('');
+	let regPassword = $state('');
+	let regPhone = $state('');
+	let regLine1 = $state('');
+	let regLine2 = $state('');
+	let regCity = $state('');
+	let regCounty = $state('');
+	let regPostcode = $state('');
+	let regCountryCode = $state('GB');
+	let websiteHoneypot = $state('');
+
+	// Verification state
+	let verifyEmail = $state('');
+	let verifyCode = $state('');
+	let devCodeHint = $state<string | null>(null);
+
+	let loading = $state(false);
+	let errorMsg = $state('');
+	let infoMsg = $state('');
+
+	const COUNTRIES = [
+		{ code: 'GB', name: 'United Kingdom' },
+		{ code: 'IE', name: 'Ireland' },
+		{ code: 'FR', name: 'France' },
+		{ code: 'DE', name: 'Germany' },
+		{ code: 'BE', name: 'Belgium' },
+		{ code: 'NL', name: 'Netherlands' },
+		{ code: 'ES', name: 'Spain' },
+		{ code: 'IT', name: 'Italy' },
+		{ code: 'PT', name: 'Portugal' },
+		{ code: 'AT', name: 'Austria' },
+		{ code: 'CH', name: 'Switzerland' },
+		{ code: 'SE', name: 'Sweden' },
+		{ code: 'DK', name: 'Denmark' },
+		{ code: 'NO', name: 'Norway' },
+		{ code: 'PL', name: 'Poland' },
+		{ code: 'US', name: 'United States' },
+		{ code: 'CA', name: 'Canada' },
+		{ code: 'AU', name: 'Australia' },
+		{ code: 'NZ', name: 'New Zealand' },
+		{ code: 'JP', name: 'Japan' }
+	];
+
+	$effect(() => {
+		if (data.customer) {
+			if (!data.customer.emailVerified) {
+				activeTab = 'verify';
+				verifyEmail = data.customer.email;
+			}
+		}
+	});
+
+	async function handleLogin(e: SubmitEvent) {
+		e.preventDefault();
+		errorMsg = '';
+		infoMsg = '';
+		loading = true;
+		try {
+			const res = await fetch('/api/auth/login', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: loginEmail,
+					password: loginPassword
+				})
+			});
+			const result = await res.json();
+			if (!res.ok) {
+				errorMsg = result.message || 'Sign in failed.';
+			} else {
+				await invalidateAll();
+				if (result.devVerificationCode) {
+					devCodeHint = result.devVerificationCode;
+				}
+				if (!result.customer.emailVerified) {
+					verifyEmail = result.customer.email;
+					activeTab = 'verify';
+					infoMsg = 'Please enter the 6-digit verification code sent to your email address.';
+				} else {
+					await goto(redirectTarget);
+				}
+			}
+		} catch {
+			errorMsg = 'Network error while signing in.';
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function handleRegister(e: SubmitEvent) {
+		e.preventDefault();
+		errorMsg = '';
+		infoMsg = '';
+		loading = true;
+		try {
+			const countryObj = COUNTRIES.find((c) => c.code === regCountryCode) || COUNTRIES[0];
+			const res = await fetch('/api/auth/register', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					name: regName,
+					email: regEmail,
+					password: regPassword,
+					phone: regPhone,
+					website: websiteHoneypot,
+					address: regLine1.trim()
+						? {
+								line1: regLine1,
+								line2: regLine2,
+								city: regCity,
+								county: regCounty,
+								postcode: regPostcode,
+								countryCode: countryObj.code,
+								countryName: countryObj.name
+						  }
+						: undefined
+				})
+			});
+			const result = await res.json();
+			if (!res.ok) {
+				errorMsg = result.message || 'Could not create account.';
+			} else {
+				await invalidateAll();
+				verifyEmail = result.customer.email;
+				if (result.devVerificationCode) {
+					devCodeHint = result.devVerificationCode;
+				}
+				activeTab = 'verify';
+				infoMsg = `We have sent a 6-digit verification code to ${verifyEmail}. Enter it below to activate your account.`;
+			}
+		} catch {
+			errorMsg = 'Network error while creating your account.';
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function handleVerifyCode(e: SubmitEvent) {
+		e.preventDefault();
+		errorMsg = '';
+		infoMsg = '';
+		loading = true;
+		try {
+			const res = await fetch('/api/auth/verify-email', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: verifyEmail,
+					code: verifyCode
+				})
+			});
+			const result = await res.json();
+			if (!res.ok) {
+				errorMsg = result.message || 'Verification failed.';
+			} else {
+				await invalidateAll();
+				await goto(redirectTarget);
+			}
+		} catch {
+			errorMsg = 'Network error while verifying code.';
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function handleResendCode() {
+		errorMsg = '';
+		infoMsg = '';
+		loading = true;
+		try {
+			const res = await fetch('/api/auth/resend-code', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: verifyEmail })
+			});
+			const result = await res.json();
+			if (!res.ok) {
+				errorMsg = result.message || 'Could not resend verification code.';
+			} else {
+				if (result.devVerificationCode) {
+					devCodeHint = result.devVerificationCode;
+				}
+				infoMsg = result.message || 'A new 6-digit code has been sent to your email.';
+			}
+		} catch {
+			errorMsg = 'Network error while requesting a new code.';
+		} finally {
+			loading = false;
+		}
+	}
+</script>
+
+<svelte:head>
+	<title>Collector Account — {branding.storeName}</title>
+</svelte:head>
+
+<div class="mx-auto max-w-xl">
+	<div class="overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-sm">
+		<!-- Header -->
+		<div class="border-b border-stone-200 bg-[#041E49] px-6 py-5 text-white">
+			<h1 class="text-lg font-bold tracking-tight">
+				{#if activeTab === 'verify'}
+					Verify Your Email Address
+				{:else if activeTab === 'register'}
+					Create a Collector Account
+				{:else}
+					Sign In to {branding.storeName}
+				{/if}
+			</h1>
+			<p class="mt-1 text-xs text-blue-100/90">
+				{#if activeTab === 'verify'}
+					Enter the 6-digit security code sent to your email to unlock ordering and enquiries.
+				{:else}
+					Save your delivery address, view your order history, and check out securely.
+				{/if}
+			</p>
+		</div>
+
+		{#if activeTab !== 'verify'}
+			<div class="grid grid-cols-2 border-b border-stone-200 bg-stone-50 text-xs font-bold">
+				<button
+					type="button"
+					onclick={() => {
+						activeTab = 'login';
+						errorMsg = '';
+						infoMsg = '';
+					}}
+					class="py-3 text-center transition cursor-pointer {activeTab === 'login'
+						? 'border-b-2 border-[#1976D2] bg-white text-[#041E49]'
+						: 'text-stone-500 hover:text-stone-800'}"
+				>
+					Existing Collector Sign In
+				</button>
+				<button
+					type="button"
+					onclick={() => {
+						activeTab = 'register';
+						errorMsg = '';
+						infoMsg = '';
+					}}
+					class="py-3 text-center transition cursor-pointer {activeTab === 'register'
+						? 'border-b-2 border-[#1976D2] bg-white text-[#041E49]'
+						: 'text-stone-500 hover:text-stone-800'}"
+				>
+					New Collector Registration
+				</button>
+			</div>
+		{/if}
+
+		<div class="p-6 sm:p-8">
+			{#if errorMsg}
+				<div class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
+					{errorMsg}
+				</div>
+			{/if}
+
+			{#if infoMsg}
+				<div class="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-medium text-blue-900">
+					{infoMsg}
+				</div>
+			{/if}
+
+			{#if activeTab === 'login'}
+				<form onsubmit={handleLogin} class="space-y-4">
+					<div>
+						<label for="login-email" class="block text-xs font-semibold text-stone-700">
+							Email Address
+						</label>
+						<input
+							id="login-email"
+							type="email"
+							required
+							autocomplete="email"
+							bind:value={loginEmail}
+							placeholder="collector@example.com"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+						/>
+					</div>
+
+					<div>
+						<label for="login-password" class="block text-xs font-semibold text-stone-700">
+							Password
+						</label>
+						<input
+							id="login-password"
+							type="password"
+							required
+							autocomplete="current-password"
+							bind:value={loginPassword}
+							placeholder="••••••••"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+						/>
+					</div>
+
+					<button
+						type="submit"
+						disabled={loading}
+						class="w-full rounded-lg bg-[#1976D2] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0] disabled:opacity-50 cursor-pointer"
+					>
+						{loading ? 'Signing In...' : 'Sign In'}
+					</button>
+				</form>
+			{:else if activeTab === 'register'}
+				<form onsubmit={handleRegister} class="space-y-4">
+					<!-- Honeypot -->
+					<div class="hidden" aria-hidden="true">
+						<input type="text" tabindex="-1" autocomplete="off" bind:value={websiteHoneypot} />
+					</div>
+
+					<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+						<div>
+							<label for="reg-name" class="block text-xs font-semibold text-stone-700">
+								Full Name *
+							</label>
+							<input
+								id="reg-name"
+								type="text"
+								required
+								autocomplete="name"
+								bind:value={regName}
+								placeholder="e.g. Arthur Pendelton"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							/>
+						</div>
+						<div>
+							<label for="reg-phone" class="block text-xs font-semibold text-stone-700">
+								Telephone (Optional)
+							</label>
+							<input
+								id="reg-phone"
+								type="tel"
+								autocomplete="tel"
+								bind:value={regPhone}
+								placeholder="Optional contact number"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							/>
+						</div>
+					</div>
+
+					<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+						<div>
+							<label for="reg-email" class="block text-xs font-semibold text-stone-700">
+								Email Address *
+							</label>
+							<input
+								id="reg-email"
+								type="email"
+								required
+								autocomplete="email"
+								bind:value={regEmail}
+								placeholder="your.email@example.com"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							/>
+						</div>
+						<div>
+							<label for="reg-password" class="block text-xs font-semibold text-stone-700">
+								Password (min 8 chars) *
+							</label>
+							<input
+								id="reg-password"
+								type="password"
+								required
+								minlength="8"
+								autocomplete="new-password"
+								bind:value={regPassword}
+								placeholder="At least 8 characters"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							/>
+						</div>
+					</div>
+
+					<div class="border-t border-stone-200 pt-4">
+						<div class="text-xs font-bold tracking-wide text-stone-700 uppercase">
+							Default Delivery Address (Saved for Fast Checkout)
+						</div>
+						<p class="mt-0.5 text-[11px] text-stone-500">
+							Enter your postal address once and it will be pre-selected for all future orders.
+						</p>
+
+						<div class="mt-3 space-y-3">
+							<div>
+								<label for="reg-line1" class="block text-xs font-medium text-stone-600">
+									Address Line 1 *
+								</label>
+								<input
+									id="reg-line1"
+									type="text"
+									required
+									autocomplete="address-line1"
+									bind:value={regLine1}
+									placeholder="House number and street name"
+									class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+								/>
+							</div>
+
+							<div>
+								<label for="reg-line2" class="block text-xs font-medium text-stone-600">
+									Address Line 2 (Optional)
+								</label>
+								<input
+									id="reg-line2"
+									type="text"
+									autocomplete="address-line2"
+									bind:value={regLine2}
+									placeholder="Apartment, suite, village, etc."
+									class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+								/>
+							</div>
+
+							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+								<div>
+									<label for="reg-city" class="block text-xs font-medium text-stone-600">
+										Town / City *
+									</label>
+									<input
+										id="reg-city"
+										type="text"
+										required
+										autocomplete="address-level2"
+										bind:value={regCity}
+										placeholder="Town or City"
+										class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+									/>
+								</div>
+								<div>
+									<label for="reg-county" class="block text-xs font-medium text-stone-600">
+										County / State (Optional)
+									</label>
+									<input
+										id="reg-county"
+										type="text"
+										autocomplete="address-level1"
+										bind:value={regCounty}
+										placeholder="County or State"
+										class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+									/>
+								</div>
+							</div>
+
+							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+								<div>
+									<label for="reg-postcode" class="block text-xs font-medium text-stone-600">
+										Postcode / ZIP *
+									</label>
+									<input
+										id="reg-postcode"
+										type="text"
+										required
+										autocomplete="postal-code"
+										bind:value={regPostcode}
+										placeholder="Postcode"
+										class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+									/>
+								</div>
+								<div>
+									<label for="reg-country" class="block text-xs font-medium text-stone-600">
+										Country *
+									</label>
+									<select
+										id="reg-country"
+										bind:value={regCountryCode}
+										class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+									>
+										{#each COUNTRIES as c}
+											<option value={c.code}>{c.name}</option>
+										{/each}
+									</select>
+								</div>
+							</div>
+						</div>
+					</div>
+
+					<button
+						type="submit"
+						disabled={loading}
+						class="w-full rounded-lg bg-[#1976D2] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0] disabled:opacity-50 cursor-pointer"
+					>
+						{loading ? 'Creating Account...' : 'Create Account & Send Verification Code'}
+					</button>
+				</form>
+			{:else}
+				<!-- 6-Digit Email Verification Step -->
+				<form onsubmit={handleVerifyCode} class="space-y-4">
+					{#if devCodeHint}
+						<div class="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+							<span class="font-bold">Local Dev Email Preview:</span> Your 6-digit verification code is
+							<code class="ml-1 rounded bg-amber-200/80 px-2 py-0.5 font-mono text-sm font-bold">{devCodeHint}</code>
+						</div>
+					{/if}
+
+					<div>
+						<label for="verify-email" class="block text-xs font-semibold text-stone-700">
+							Email Address
+						</label>
+						<input
+							id="verify-email"
+							type="email"
+							required
+							bind:value={verifyEmail}
+							class="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50 px-3.5 py-2 text-sm text-stone-700"
+						/>
+					</div>
+
+					<div>
+						<label for="verify-code" class="block text-xs font-semibold text-stone-700">
+							6-Digit Verification Code
+						</label>
+						<input
+							id="verify-code"
+							type="text"
+							inputmode="numeric"
+							maxlength="6"
+							required
+							bind:value={verifyCode}
+							placeholder="123456"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 font-mono text-lg tracking-widest text-center focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+						/>
+					</div>
+
+					<button
+						type="submit"
+						disabled={loading}
+						class="w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+					>
+						{loading ? 'Verifying...' : 'Verify Email & Continue'}
+					</button>
+
+					<div class="flex items-center justify-between pt-2 text-xs">
+						<button
+							type="button"
+							onclick={handleResendCode}
+							disabled={loading}
+							class="font-semibold text-[#1976D2] underline hover:text-[#041E49] cursor-pointer"
+						>
+							Resend 6-digit code
+						</button>
+						<button
+							type="button"
+							onclick={() => (activeTab = 'login')}
+							class="text-stone-500 hover:text-stone-800 cursor-pointer"
+						>
+							Back to Sign In
+						</button>
+					</div>
+				</form>
+			{/if}
+		</div>
+	</div>
+</div>

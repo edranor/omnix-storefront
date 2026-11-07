@@ -22,6 +22,8 @@ export const storefrontConfig = sqliteTable('storefront_config', {
 	aboutHeadline: text('about_headline'),
 	aboutMarkdown: text('about_markdown'),
 	priceBandsJson: text('price_bands_json'),
+	shippingRatesJson: text('shipping_rates_json'),
+	paymentMethodsJson: text('payment_methods_json'),
 	updatedAt: text('updated_at').notNull()
 });
 
@@ -70,8 +72,107 @@ export const adapterCredentials = sqliteTable('adapter_credentials', {
 	updatedAt: text('updated_at').notNull()
 });
 
+export const customers = sqliteTable('customers', {
+	id: text('id').primaryKey(),
+	email: text('email').notNull().unique(),
+	passwordHash: text('password_hash').notNull(),
+	name: text('name').notNull(),
+	phone: text('phone'),
+	emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
+	status: text('status').notNull().default('ACTIVE'), // ACTIVE | BLOCKED
+	invoiceRequested: integer('invoice_requested', { mode: 'boolean' }).notNull().default(false),
+	invoiceRequestedAt: text('invoice_requested_at'),
+	invoiceApproved: integer('invoice_approved', { mode: 'boolean' }).notNull().default(false),
+	abandonedLocksCount: integer('abandoned_locks_count').notNull().default(0),
+	lastAbandonedLockAt: text('last_abandoned_lock_at'),
+	notes: text('notes'),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
+export const customerAddresses = sqliteTable('customer_addresses', {
+	id: text('id').primaryKey(),
+	customerId: text('customer_id').notNull(),
+	label: text('label').notNull().default('Home'),
+	recipientName: text('recipient_name').notNull(),
+	line1: text('line1').notNull(),
+	line2: text('line2'),
+	city: text('city').notNull(),
+	county: text('county'),
+	postcode: text('postcode').notNull(),
+	countryCode: text('country_code').notNull().default('GB'),
+	countryName: text('country_name').notNull().default('United Kingdom'),
+	isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
+export const customerSessions = sqliteTable('customer_sessions', {
+	id: text('id').primaryKey(),
+	customerId: text('customer_id').notNull(),
+	tokenHash: text('token_hash').notNull().unique(),
+	expiresAt: text('expires_at').notNull(),
+	createdAt: text('created_at').notNull()
+});
+
+export const emailVerificationCodes = sqliteTable('email_verification_codes', {
+	id: text('id').primaryKey(),
+	customerId: text('customer_id').notNull(),
+	email: text('email').notNull(),
+	purpose: text('purpose').notNull().default('VERIFY_EMAIL'), // VERIFY_EMAIL | RESET_PASSWORD
+	codeHash: text('code_hash').notNull(),
+	attempts: integer('attempts').notNull().default(0),
+	expiresAt: text('expires_at').notNull(),
+	usedAt: text('used_at'),
+	createdAt: text('created_at').notNull()
+});
+
+export const orders = sqliteTable('orders', {
+	id: text('id').primaryKey(),
+	orderNumber: text('order_number').notNull().unique(),
+	customerId: text('customer_id').notNull(),
+	customerEmail: text('customer_email').notNull(),
+	customerName: text('customer_name').notNull(),
+	status: text('status').notNull().default('AWAITING_PAYMENT'), // CHECKOUT_LOCK | AWAITING_PAYMENT | PAID | DISPATCHED | CANCELLED
+	paymentMethod: text('payment_method').notNull(), // STRIPE | PAYPAL | INVOICE
+	paymentReference: text('payment_reference'),
+	subtotalAmount: real('subtotal_amount').notNull(),
+	shippingOptionId: text('shipping_option_id').notNull(),
+	shippingLabel: text('shipping_label').notNull(),
+	shippingAmount: real('shipping_amount').notNull(),
+	totalAmount: real('total_amount').notNull(),
+	currency: text('currency').notNull().default('GBP'),
+	shippingAddressJson: text('shipping_address_json').notNull(),
+	customerNote: text('customer_note'),
+	invoiceSentAt: text('invoice_sent_at'),
+	paidAt: text('paid_at'),
+	dispatchedAt: text('dispatched_at'),
+	trackingNumber: text('tracking_number'),
+	expiresAt: text('expires_at'),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
+export const orderItems = sqliteTable('order_items', {
+	id: text('id').primaryKey(),
+	orderId: text('order_id').notNull(),
+	inventoryItemId: text('inventory_item_id').notNull(),
+	listingId: text('listing_id'),
+	sku: text('sku'),
+	title: text('title').notNull(),
+	price: real('price').notNull(),
+	currency: text('currency').notNull().default('GBP'),
+	primaryImageHash: text('primary_image_hash')
+});
+
 export type StorefrontConfigRow = typeof storefrontConfig.$inferSelect;
 export type ListingRow = typeof listings.$inferSelect;
 export type ImageRow = typeof images.$inferSelect;
 export type SyncEventRow = typeof syncEvents.$inferSelect;
 export type AdapterCredentialRow = typeof adapterCredentials.$inferSelect;
+export type CustomerRow = typeof customers.$inferSelect;
+export type CustomerAddressRow = typeof customerAddresses.$inferSelect;
+export type CustomerSessionRow = typeof customerSessions.$inferSelect;
+export type EmailVerificationCodeRow = typeof emailVerificationCodes.$inferSelect;
+export type OrderRow = typeof orders.$inferSelect;
+export type OrderItemRow = typeof orderItems.$inferSelect;

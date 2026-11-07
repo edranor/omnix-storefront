@@ -8,6 +8,52 @@ import { slugify } from '../../utils/slug';
 import type { PriceBandConfig } from '../../utils/priceBands';
 export type { PriceBandConfig } from '../../utils/priceBands';
 
+export interface ShippingRateOption {
+	id: string;
+	label: string;
+	amount: number;
+}
+
+export interface ShippingRateConfig {
+	options: ShippingRateOption[];
+	ukRate: number;
+	europeRate: number;
+	restOfWorldRate: number;
+	currency: string;
+	restrictedDestinationNotice: string;
+	minimumBundleValue?: number;
+}
+
+export const DEFAULT_SHIPPING_RATE_OPTIONS: ShippingRateOption[] = [
+	{ id: 'uk_1st', label: 'Royal Mail 1st Class (UK only)', amount: 1.25 },
+	{ id: 'uk_signed', label: 'Royal Mail Signed For (UK only)', amount: 2.95 },
+	{ id: 'europe', label: 'Royal Mail (Europe)', amount: 4.0 },
+	{ id: 'row', label: 'Royal Mail (Rest of the World)', amount: 6.0 }
+];
+
+export const DEFAULT_SHIPPING_RATES: ShippingRateConfig = {
+	options: DEFAULT_SHIPPING_RATE_OPTIONS,
+	ukRate: 1.25,
+	europeRate: 4.0,
+	restOfWorldRate: 6.0,
+	currency: 'GBP',
+	restrictedDestinationNotice:
+		'Unfortunately I can no longer because of losses in the post send items to Russia unless it is clearly understood that the buyer stands all losses.',
+	minimumBundleValue: 5.0
+};
+
+export interface PaymentMethodConfig {
+	enableStripe: boolean;
+	enablePaypal: boolean;
+	enableInvoice: boolean;
+}
+
+export const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig = {
+	enableStripe: true,
+	enablePaypal: true,
+	enableInvoice: true
+};
+
 export interface StorefrontConfigPayload {
 	branding: {
 		storeName: string;
@@ -35,6 +81,8 @@ export interface StorefrontConfigPayload {
 		bodyMarkdown: string;
 	};
 	priceBands?: PriceBandConfig[];
+	shippingRates: ShippingRateConfig;
+	paymentMethods?: PaymentMethodConfig;
 }
 
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfigPayload = {
@@ -49,7 +97,7 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfigPayload = {
 	aboutPage: {
 		headline: 'About Coins on a Budget',
 		bodyMarkdown:
-			'![Michael Bavey|right](/bav_1.jpg)\n\nThrough my early collecting years, being on a very limited budget, I was constantly being pushed towards buying coins I simply could not afford—even though I would dearly have loved to have owned them.\n\nI then discovered that I could buy coins a couple of grades down at far more affordable prices, allowing me to build a rewarding collection and keep my interest thriving. I remain true to that founding ideal today, helping fellow collectors start and expand their collections at fair, realistic prices.\n\n### Regular Upgrades & New Arrivals\n- If I come across a higher-grade example of a coin than one already listed on the site, I replace it with the better specimen, so keep an eye out for updates.\n- The mini-collections of stamps I started are progressing well, and I will continue expanding them as time permits.\n\n### Ordering & Payment Options\nI want to make acquiring coins as straightforward and comfortable as possible. Several payment options are available:\n\n- PayPal and online checkout at the site.\n- Bank transfer can easily be arranged; simply drop me a line or telephone.\n- Cheques, postal orders, and cash are always welcome.\n\n> *Prefer not to use the online checkout?*\n> Feel free to pop your want-list in the post with a cheque or postal order, or ask for a direct PayPal invoice. I am very happy to handle orders this way to make it easier to buy the coins of your choice—you will not be the only one!\n\n### International Orders Note\nPlease note that PayPal does not operate in certain countries; with that in mind, those destinations have been removed from automated checkout. A list of coins from those countries can be included with your order and settled via alternative payment methods.\n\n---\n\nMichael Bavey  \n*Coins on a Budget*'
+			'![Michael Bavey|right](/bav_1.jpg)\n\nThrough my early collecting years, being on a very limited budget, I was constantly being pushed towards buying coins I simply could not afford—even though I would dearly have loved to have owned them.\n\nI then discovered that I could buy coins a couple of grades down at far more affordable prices, allowing me to build a rewarding collection and keep my interest thriving. I remain true to that founding ideal today, helping fellow collectors start and expand their collections at fair, realistic prices.\n\n### Regular Upgrades & New Arrivals\n- If I come across a higher-grade example of a coin than one already listed on the site, I replace it with the better example, so keep an eye out for updates.\n- The mini-collections of stamps I started are progressing well, and I will continue expanding them as time permits.\n\n### Ordering & Payment Options\nI want to make acquiring coins as straightforward and comfortable as possible. Several payment options are available:\n\n- PayPal and online checkout at the site.\n- Bank transfer can easily be arranged; simply drop me a line or telephone.\n- Cheques, postal orders, and cash are always welcome.\n\n> *Prefer not to use the online checkout?*\n> Feel free to pop your want-list in the post with a cheque or postal order, or ask for a direct PayPal invoice. I am very happy to handle orders this way to make it easier to buy the coins of your choice—you will not be the only one!\n\n### International Orders Note\nPlease note that PayPal does not operate in certain countries; with that in mind, those destinations have been removed from automated checkout. A list of coins from those countries can be included with your order and settled via alternative payment methods.\n\n---\n\nMichael Bavey  \n*Coins on a Budget*'
 	},
 	contactPage: {
 		headline: 'Contact Coins on a Budget',
@@ -65,7 +113,9 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfigPayload = {
 			'1. All coins are subject to availability and prior sale. Cheques at this time should be made payable to M. Bavey.\n2. All coins are guaranteed genuine.\n3. You may return any coin for any reason within 10 days of receipt.\n4. If you have any questions or need help placing your order, please telephone 07591230232 or email michaelbavey1805@gmail.com. Office hours are Monday to Saturday, 10:00 am to 5:00 pm. If calling outside business hours, please leave a message and your call will be promptly returned.\n5. All coins are shipped via Royal Mail within three business days of an order being placed, unless we are away from the office, in which case the buyer will be notified by email of the dispatch date. We accept no responsibility for items lost in standard post. Registered or insured postage is recommended for higher-value items.\n6. Any and all information collected on this site is kept strictly confidential and will not be sold or disclosed to third parties.\n7. All transactions are in UK Pounds Sterling (£ GBP) unless previously agreed otherwise.\n8. Flat-rate shipping fees: UK £1.25, Europe £4.00, Rest of the World £6.00.\n9. Unfortunately, due to losses in the post, items can no longer be sent to Russia unless it is clearly understood that the buyer accepts all transit risks.',
 		shippingAndReturnsMarkdown: '',
 		requireTermsAcknowledgementOnInquiry: true
-	}
+	},
+	shippingRates: DEFAULT_SHIPPING_RATES,
+	paymentMethods: DEFAULT_PAYMENT_METHODS
 };
 
 let sqliteInstance: Database.Database | null = null;
@@ -138,6 +188,99 @@ CREATE TABLE IF NOT EXISTS adapter_credentials (
 	is_configured INTEGER NOT NULL DEFAULT 0,
 	updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS customers (
+	id TEXT PRIMARY KEY,
+	email TEXT NOT NULL UNIQUE,
+	password_hash TEXT NOT NULL,
+	name TEXT NOT NULL,
+	phone TEXT,
+	email_verified INTEGER NOT NULL DEFAULT 0,
+	status TEXT NOT NULL DEFAULT 'ACTIVE',
+	invoice_requested INTEGER NOT NULL DEFAULT 0,
+	invoice_requested_at TEXT,
+	invoice_approved INTEGER NOT NULL DEFAULT 0,
+	abandoned_locks_count INTEGER NOT NULL DEFAULT 0,
+	last_abandoned_lock_at TEXT,
+	notes TEXT,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS customer_addresses (
+	id TEXT PRIMARY KEY,
+	customer_id TEXT NOT NULL,
+	label TEXT NOT NULL DEFAULT 'Home',
+	recipient_name TEXT NOT NULL,
+	line1 TEXT NOT NULL,
+	line2 TEXT,
+	city TEXT NOT NULL,
+	county TEXT,
+	postcode TEXT NOT NULL,
+	country_code TEXT NOT NULL DEFAULT 'GB',
+	country_name TEXT NOT NULL DEFAULT 'United Kingdom',
+	is_default INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS customer_sessions (
+	id TEXT PRIMARY KEY,
+	customer_id TEXT NOT NULL,
+	token_hash TEXT NOT NULL UNIQUE,
+	expires_at TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS email_verification_codes (
+	id TEXT PRIMARY KEY,
+	customer_id TEXT NOT NULL,
+	email TEXT NOT NULL,
+	purpose TEXT NOT NULL DEFAULT 'VERIFY_EMAIL',
+	code_hash TEXT NOT NULL,
+	attempts INTEGER NOT NULL DEFAULT 0,
+	expires_at TEXT NOT NULL,
+	used_at TEXT,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+	id TEXT PRIMARY KEY,
+	order_number TEXT NOT NULL UNIQUE,
+	customer_id TEXT NOT NULL,
+	customer_email TEXT NOT NULL,
+	customer_name TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'AWAITING_PAYMENT',
+	payment_method TEXT NOT NULL,
+	payment_reference TEXT,
+	subtotal_amount REAL NOT NULL,
+	shipping_option_id TEXT NOT NULL,
+	shipping_label TEXT NOT NULL,
+	shipping_amount REAL NOT NULL,
+	total_amount REAL NOT NULL,
+	currency TEXT NOT NULL DEFAULT 'GBP',
+	shipping_address_json TEXT NOT NULL,
+	customer_note TEXT,
+	invoice_sent_at TEXT,
+	paid_at TEXT,
+	dispatched_at TEXT,
+	tracking_number TEXT,
+	expires_at TEXT,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS order_items (
+	id TEXT PRIMARY KEY,
+	order_id TEXT NOT NULL,
+	inventory_item_id TEXT NOT NULL,
+	listing_id TEXT,
+	sku TEXT,
+	title TEXT NOT NULL,
+	price REAL NOT NULL,
+	currency TEXT NOT NULL DEFAULT 'GBP',
+	primary_image_hash TEXT
+);
 `;
 
 export function getDb(): BetterSQLite3Database<typeof schema> {
@@ -164,6 +307,12 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN price_bands_json TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN shipping_rates_json TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN payment_methods_json TEXT');
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE listings ADD COLUMN slug TEXT');
@@ -203,6 +352,12 @@ export function resetDbForTesting(): BetterSQLite3Database<typeof schema> {
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN price_bands_json TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN shipping_rates_json TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN payment_methods_json TEXT');
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE listings ADD COLUMN slug TEXT');
@@ -330,7 +485,49 @@ export function getStorefrontConfigPayload(
 			shippingAndReturnsMarkdown: row.shippingReturnsMarkdown,
 			requireTermsAcknowledgementOnInquiry: Boolean(row.requireTermsAck)
 		},
-		priceBands: row.priceBandsJson ? (JSON.parse(row.priceBandsJson) as PriceBandConfig[]) : undefined
+		priceBands: row.priceBandsJson ? (JSON.parse(row.priceBandsJson) as PriceBandConfig[]) : undefined,
+		shippingRates: (() => {
+			if (!row.shippingRatesJson) {
+				return {
+					...DEFAULT_SHIPPING_RATES,
+					options: [...DEFAULT_SHIPPING_RATE_OPTIONS]
+				};
+			}
+			try {
+				const parsed = JSON.parse(row.shippingRatesJson) as Partial<ShippingRateConfig>;
+				const options =
+					Array.isArray(parsed.options) && parsed.options.length > 0
+						? parsed.options
+						: [...DEFAULT_SHIPPING_RATE_OPTIONS];
+				return {
+					...DEFAULT_SHIPPING_RATES,
+					...parsed,
+					options,
+					restrictedDestinationNotice:
+						parsed.restrictedDestinationNotice ?? DEFAULT_SHIPPING_RATES.restrictedDestinationNotice
+				};
+			} catch {
+				return {
+					...DEFAULT_SHIPPING_RATES,
+					options: [...DEFAULT_SHIPPING_RATE_OPTIONS]
+				};
+			}
+		})(),
+		paymentMethods: (() => {
+			if (!row.paymentMethodsJson) {
+				return { ...DEFAULT_PAYMENT_METHODS };
+			}
+			try {
+				const parsed = JSON.parse(row.paymentMethodsJson) as Partial<PaymentMethodConfig>;
+				return {
+					enableStripe: parsed.enableStripe ?? DEFAULT_PAYMENT_METHODS.enableStripe,
+					enablePaypal: parsed.enablePaypal ?? DEFAULT_PAYMENT_METHODS.enablePaypal,
+					enableInvoice: parsed.enableInvoice ?? DEFAULT_PAYMENT_METHODS.enableInvoice
+				};
+			} catch {
+				return { ...DEFAULT_PAYMENT_METHODS };
+			}
+		})()
 	};
 }
 

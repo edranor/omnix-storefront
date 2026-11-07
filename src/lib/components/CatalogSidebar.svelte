@@ -11,6 +11,7 @@
 	export interface CountryFacet {
 		name: string;
 		count: number;
+		flagUrl?: string | null;
 		sections: SectionFacet[];
 	}
 
@@ -32,6 +33,8 @@
 		countries?: CountryFacet[];
 		priceFacets?: PriceFacet[];
 		totalCount?: number;
+		newArrivalsCount?: number;
+		selectedView?: 'countries' | 'new-arrivals' | 'items';
 		selectedCategory: string;
 		selectedCountry: string;
 		selectedSection: string;
@@ -45,6 +48,8 @@
 		countries = [],
 		priceFacets = [],
 		totalCount = 0,
+		newArrivalsCount = 0,
+		selectedView = 'countries',
 		selectedCategory,
 		selectedCountry,
 		selectedSection,
@@ -69,12 +74,14 @@
 	}
 
 	function handleCountryRowClick(countryName: string, hasSections: boolean) {
-		if (hasSections) {
-			// Clicking on a country in the sidebar toggles the section visibility
+		if (selectedCountry === countryName && hasSections) {
+			// Clicking on the already-selected country toggles section visibility
 			expandedOverrides[countryName] = !isCountryExpanded(countryName);
 		} else {
-			// If country has no sub-sections, selecting it directly filters by that country
-			updateUrlParams({ country: countryName, section: null });
+			if (hasSections) {
+				expandedOverrides[countryName] = true;
+			}
+			updateUrlParams({ country: countryName, section: null, view: null });
 		}
 	}
 
@@ -106,7 +113,7 @@
 	}
 
 	function handleSelectSection(countryName: string, sectionName: string) {
-		updateUrlParams({ country: countryName, section: sectionName });
+		updateUrlParams({ country: countryName, section: sectionName, view: null });
 	}
 
 	function handleSelectPricePreset(min: string, max: string) {
@@ -333,17 +340,31 @@
 
 		{#if isCountriesOpen}
 			<div class="mt-2 space-y-0.5 animate-in fade-in duration-100">
-				<!-- All Countries option -->
+				<!-- Browse by Country (Default main view: Country & Territory Index Grid) -->
 				<button
 					type="button"
-					onclick={() => updateUrlParams({ country: null, section: null })}
-					class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition {selectedCountry === 'ALL'
+					onclick={() => updateUrlParams({ country: null, section: null, view: null, q: null, minPrice: null, maxPrice: null })}
+					class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition {selectedCountry === 'ALL' && selectedView === 'countries'
 						? 'bg-stone-900 font-semibold text-white shadow-2xs'
 						: 'text-stone-700 hover:bg-stone-100'}"
 				>
-					<span>All Countries</span>
-					<span class="text-[11px] {selectedCountry === 'ALL' ? 'text-stone-300' : 'text-stone-400'}">({totalCount})</span>
+					<span>Browse by Country</span>
+					<span class="text-[11px] {selectedCountry === 'ALL' && selectedView === 'countries' ? 'text-stone-300' : 'text-stone-400'}">({countries.length})</span>
 				</button>
+
+				<!-- New Arrivals (Latest 48 items with images) -->
+				<button
+					type="button"
+					onclick={() => updateUrlParams({ view: 'new-arrivals', country: null, section: null })}
+					class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition {selectedCountry === 'ALL' && selectedView === 'new-arrivals'
+						? 'bg-[#1976D2] font-semibold text-white shadow-2xs'
+						: 'text-stone-700 hover:bg-stone-100'}"
+				>
+					<span>New Arrivals</span>
+					<span class="text-[11px] {selectedCountry === 'ALL' && selectedView === 'new-arrivals' ? 'text-white/80' : 'text-stone-400'}">({newArrivalsCount})</span>
+				</button>
+
+				<div class="my-1.5 border-t border-stone-100"></div>
 
 				<!-- Alphabetical Country Items with Click-to-Toggle Sections -->
 				{#each countries as c}

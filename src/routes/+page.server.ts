@@ -6,7 +6,7 @@ import { listings } from '$lib/server/db/schema';
 
 export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
-	// Always display active and reserved (on hold) specimen inventory to storefront buyers
+	// Always display active and reserved (on hold) inventory to storefront buyers
 	const rows = db
 		.select()
 		.from(listings)
@@ -21,6 +21,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	const catalog = rows.map((r) => ({
 		id: r.id,
 		slug: r.slug || r.id,
+		sku: r.sku,
 		inventoryItemId: r.inventoryItemId,
 		status: r.status,
 		targetChannel: r.targetChannel,

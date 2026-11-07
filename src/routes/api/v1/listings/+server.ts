@@ -197,3 +197,44 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		{ status: 201 }
 	);
 };
+
+export const DELETE: RequestHandler = async ({ request, platform, url }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	const db = getDb();
+	const purge = url.searchParams.get('purge') === 'true';
+	const now = new Date().toISOString();
+
+	const activeRows = db.select().from(listings).all();
+	for (const row of activeRows) {
+		if (row.externalListingId && row.status !== 'ENDED' && row.status !== 'SOLD') {
+			const adapter = AdapterRegistry.getAdapter(row.targetChannel);
+			if (adapter) {
+				try {
+					await adapter.endListing(row.externalListingId, 'WITHDRAWN');
+				} catch {
+					// Continue clearing even if adapter withdrawal fails
+				}
+			}
+		}
+	}
+
+	if (purge) {
+		db.delete(listings).run();
+		db.delete(syncEvents).run();
+	} else {
+		db.update(listings)
+			.set({
+				status: 'ENDED',
+				updatedAt: now
+			})
+			.run();
+	}
+
+	return json({
+		clearedCount: activeRows.length,
+		status: purge ? 'PURGED' : 'ENDED',
+		timestamp: now
+	});
+};

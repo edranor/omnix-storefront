@@ -108,11 +108,27 @@ export interface SaleDetails {
 	notes?: string;
 }
 
+export interface BundleItemSummary {
+	inventoryItemId: string;
+	storefrontListingId?: string;
+	sku?: string;
+	title?: string;
+	askingPrice?: number;
+}
+
 export interface InquiryDetails {
 	senderName: string;
 	senderEmail: string;
 	message: string;
 	termsAccepted?: boolean;
+	inquiryType?: 'PURCHASE' | 'QUESTION' | string;
+	shippingZone?: string;
+	agreedPrice?: number;
+	postageAmount?: number;
+	paymentMethod?: string;
+	postalAddress?: string;
+	holdDurationDays?: number;
+	bundleItems?: BundleItemSummary[];
 }
 
 export interface ListingErrorDetails {
@@ -123,7 +139,7 @@ export interface ListingErrorDetails {
 export interface SyncEvent {
 	eventId: string;
 	timestamp: string;
-	type: 'ITEM_SOLD' | 'INQUIRY_RECEIVED' | 'LISTING_ERROR';
+	type: 'ITEM_SOLD' | 'ITEM_RESERVED' | 'INQUIRY_RECEIVED' | 'LISTING_ERROR';
 	inventoryItemId: string | null;
 	channel: string;
 	externalListingId?: string;

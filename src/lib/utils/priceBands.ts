@@ -34,7 +34,7 @@ export const PRESET_PRICE_TIERS: Record<string, { name: string; description: str
 	},
 	PREMIUM: {
 		name: 'Premium / High-Value',
-		description: 'For rare sovereigns, gold, banknotes, and certified specimens',
+		description: 'For rare sovereigns, gold, banknotes, and certified items',
 		bands: [
 			{ label: 'Under £50', min: null, max: 50 },
 			{ label: '£50 – £250', min: 50, max: 250 },

@@ -1,0 +1,141 @@
+import nodemailer from 'nodemailer';
+
+export interface DevOutboxEmail {
+	id: string;
+	to: string;
+	subject: string;
+	text: string;
+	verificationCode?: string;
+	createdAt: string;
+}
+
+const devOutbox: DevOutboxEmail[] = [];
+
+export function isDevEmailPreviewEnabled(): boolean {
+	return process.env.NODE_ENV !== 'production';
+}
+
+export function getLatestDevVerificationCode(email: string): string | null {
+	if (!isDevEmailPreviewEnabled()) return null;
+	const clean = email.trim().toLowerCase();
+	const found = devOutbox.find(
+		(m) => m.to.toLowerCase() === clean && Boolean(m.verificationCode)
+	);
+	return found?.verificationCode ?? null;
+}
+
+export function getDevOutboxForEmail(email: string): DevOutboxEmail[] {
+	if (!isDevEmailPreviewEnabled()) return [];
+	const clean = email.trim().toLowerCase();
+	return devOutbox.filter((m) => m.to.toLowerCase() === clean).slice(0, 10);
+}
+
+export function resolveSmtpConfig(): {
+	host: string;
+	port: number;
+	secure: boolean;
+	auth?: { user: string; pass: string };
+	from: string;
+} | null {
+	const host = process.env.SMTP_HOST?.trim();
+	if (!host) return null;
+
+	let port = parseInt(process.env.SMTP_PORT || '587', 10);
+	if (isNaN(port) || port <= 0) port = 587;
+	if (port === 993) {
+		console.warn(
+			'[Omnix Storefront Email] Port 993 is IMAP SSL, not SMTP. Auto-switching to port 465 for SMTP SSL.'
+		);
+		port = 465;
+	}
+
+	const secure = process.env.SMTP_SECURE === 'true' || port === 465;
+	const user = process.env.SMTP_USER?.trim();
+	const pass = process.env.SMTP_PASS?.trim();
+
+	let from = process.env.SMTP_FROM?.trim() || (user ? `Omnix Storefront <${user}>` : 'no-reply@omnix.local');
+	if (user && !from.includes('@')) {
+		from = `"${from.replace(/"/g, '')}" <${user}>`;
+	}
+
+	return {
+		host,
+		port,
+		secure,
+		auth: user && pass ? { user, pass } : undefined,
+		from
+	};
+}
+
+export async function sendTransactionalEmail(params: {
+	to: string;
+	subject: string;
+	text: string;
+	verificationCode?: string;
+}): Promise<void> {
+	const entry: DevOutboxEmail = {
+		id: `eml_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+		to: params.to.trim(),
+		subject: params.subject,
+		text: params.text,
+		verificationCode: params.verificationCode,
+		createdAt: new Date().toISOString()
+	};
+
+	if (isDevEmailPreviewEnabled()) {
+		devOutbox.unshift(entry);
+		if (devOutbox.length > 100) {
+			devOutbox.length = 100;
+		}
+		if (process.env.NODE_ENV !== 'test' && process.env.VITEST !== 'true') {
+			console.info(
+				`[Omnix Storefront Email] To: ${entry.to} | Subject: ${entry.subject}${
+					entry.verificationCode ? ` | Code: ${entry.verificationCode}` : ''
+				}`
+			);
+		}
+	}
+
+	// Dispatch via SMTP if configured
+	const smtpConfig = resolveSmtpConfig();
+	if (smtpConfig && process.env.NODE_ENV !== 'test') {
+		try {
+			const transporter = nodemailer.createTransport({
+				host: smtpConfig.host,
+				port: smtpConfig.port,
+				secure: smtpConfig.secure,
+				auth: smtpConfig.auth
+			});
+
+			await transporter.sendMail({
+				from: smtpConfig.from,
+				to: entry.to,
+				subject: entry.subject,
+				text: entry.text
+			});
+			console.info(
+				`[Omnix Storefront Email] Successfully sent email to ${entry.to} via SMTP (${smtpConfig.host}:${smtpConfig.port})`
+			);
+		} catch (err) {
+			console.error('[Omnix Storefront Email] Failed to send email via SMTP:', err);
+		}
+	}
+
+	const webhookUrl = process.env.SMTP_WEBHOOK_URL;
+	if (webhookUrl) {
+		try {
+			await fetch(webhookUrl, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					...(process.env.SMTP_WEBHOOK_SECRET
+						? { Authorization: `Bearer ${process.env.SMTP_WEBHOOK_SECRET}` }
+						: {})
+				},
+				body: JSON.stringify(entry)
+			});
+		} catch (err) {
+			console.error('[Omnix Storefront Email] Failed to dispatch via SMTP_WEBHOOK_URL:', err);
+		}
+	}
+}

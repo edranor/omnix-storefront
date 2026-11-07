@@ -91,15 +91,27 @@
 				General Collector &amp; Want-List Enquiry
 			</h2>
 			<p class="mt-1 text-xs text-stone-600">
-				Messages are queued directly into the seller's Omnix Desktop catalog via the 24/7 Storefront Sentinel.
+				Send a message with any questions or items on your want-list, and I will get back to you by email.
 			</p>
 
-			{#if submittedEventId}
+			{#if !data.customer || !data.customer.emailVerified}
+				<div class="mt-6 rounded-xl border border-blue-200 bg-blue-50/70 p-5 text-xs text-[#041E49]">
+					<div class="font-bold text-sm">Verified Collector Account Required</div>
+					<p class="mt-1.5 leading-relaxed text-stone-600">
+						To protect the store against automated spam, please sign in with your verified Collector Account before sending an enquiry or want-list message.
+					</p>
+					<a
+						href="/login?redirect=/contact"
+						class="mt-4 inline-block rounded-lg bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#1565C0]"
+					>
+						Sign In / Create Collector Account →
+					</a>
+				</div>
+			{:else if submittedEventId}
 				<div class="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
 					<h3 class="font-medium">Want-List / Contact Message Sent</h3>
 					<p class="mt-1 text-sm">
-						Your inquiry has been queued for the seller (Event ID:
-						<code class="font-mono text-xs">{submittedEventId}</code>).
+						Your message has been sent to the seller.
 					</p>
 					<button
 						type="button"
@@ -117,32 +129,8 @@
 						</div>
 					{/if}
 
-					<div>
-						<label for="contact-name" class="block text-xs font-medium text-stone-600">
-							Your Name
-						</label>
-						<input
-							id="contact-name"
-							type="text"
-							required
-							bind:value={senderName}
-							placeholder="Arthur Pendelton"
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
-						/>
-					</div>
-
-					<div>
-						<label for="contact-email" class="block text-xs font-medium text-stone-600">
-							Your Email Address
-						</label>
-						<input
-							id="contact-email"
-							type="email"
-							required
-							bind:value={senderEmail}
-							placeholder="arthur@example.co.uk"
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
-						/>
+					<div class="rounded-lg border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-700">
+						Sending as verified collector: <strong>{data.customer.name}</strong> ({data.customer.email})
 					</div>
 
 					<div>

@@ -2,15 +2,98 @@
 	import CoinViewer from '$lib/components/CoinViewer.svelte';
 	import CoinLightboxModal from '$lib/components/CoinLightboxModal.svelte';
 	import InquiryModal from '$lib/components/InquiryModal.svelte';
-	import { getDisplayFaceValue } from '$lib/utils/numismatics';
+	import { formatCollectorNote, getDisplayCollectorNote, getDisplayFaceValue, formatNumismaticTitle } from '$lib/utils/numismatics';
+	import { getCountryFlagUrl } from '$lib/utils/countryFlags';
+	import { bundleStore, bundleCheckoutModalOpen } from '$lib/stores/bundleStore';
+	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 
 	let { data } = $props();
 	const listing = $derived(data.listing);
 	const item = $derived(listing.item);
 	const termsConfig = $derived(data.storefront.termsPage);
+	const shippingRates = $derived(data.storefront.shippingRates);
+	const isInBundle = $derived($bundleStore.some((b) => b.inventoryItemId === listing.inventoryItemId));
 
 	let inquiryModalOpen = $state(false);
+	let inquiryModalMode = $state<'PURCHASE' | 'QUESTION'>('QUESTION');
+	let localReservedOverride = $state(false);
+	let localReservedAt = $state<string | null>(null);
+	let localHoldDurationDays = $state<number | null>(null);
 	let lightboxOpen = $state(false);
+
+	const effectiveStatus = $derived(localReservedOverride ? 'RESERVED' : listing.status);
+	const effectiveReservedAt = $derived(localReservedAt || listing.reservedAt || listing.updatedAt);
+	const effectiveHoldDurationDays = $derived(localHoldDurationDays ?? listing.holdDurationDays ?? 7);
+
+	function formatHoldTimeRemaining(isoTimestamp?: string | null, durationDays: number = 7): string {
+		if (!isoTimestamp) return `${durationDays} days remaining`;
+		const startMs = new Date(isoTimestamp).getTime();
+		if (isNaN(startMs)) return `${durationDays} days remaining`;
+		const expiresMs = startMs + durationDays * 24 * 60 * 60 * 1000;
+		const remainingMs = Math.max(0, expiresMs - Date.now());
+		if (remainingMs <= 0) return 'Expiring soon';
+
+		const totalHours = Math.ceil(remainingMs / (60 * 60 * 1000));
+		const days = Math.floor(totalHours / 24);
+		const hours = totalHours % 24;
+
+		if (days > 0) {
+			if (hours === 0) {
+				return `${days} ${days === 1 ? 'day' : 'days'} remaining`;
+			}
+			return `${days} ${days === 1 ? 'day' : 'days'}, ${hours} ${hours === 1 ? 'hour' : 'hours'} remaining`;
+		}
+		if (remainingMs < 60 * 60 * 1000) {
+			const mins = Math.max(1, Math.ceil(remainingMs / 60_000));
+			return `${mins} ${mins === 1 ? 'minute' : 'minutes'} remaining`;
+		}
+		return `${totalHours} ${totalHours === 1 ? 'hour' : 'hours'} remaining`;
+	}
+
+	const timeOnHoldLabel = $derived(formatHoldTimeRemaining(effectiveReservedAt, effectiveHoldDurationDays));
+
+	async function openPurchaseModal() {
+		if (!isInBundle) {
+			bundleStore.add({
+				inventoryItemId: listing.inventoryItemId,
+				listingId: listing.id,
+				slug: listing.slug,
+				sku: listing.sku || item.sku,
+				title: derivedTitle,
+				askingPrice: listing.askingPrice,
+				currency: listing.currency,
+				imageHash: item.imageHashes?.[0]?.hash
+			});
+		}
+		if (!data.customer || !data.customer.emailVerified) {
+			await goto('/login?redirect=/checkout');
+		} else {
+			await goto('/checkout');
+		}
+	}
+
+	function toggleBundleSelection() {
+		bundleStore.toggle({
+			inventoryItemId: listing.inventoryItemId,
+			listingId: listing.id,
+			slug: listing.slug,
+			sku: listing.sku || item.sku,
+			title: derivedTitle,
+			askingPrice: listing.askingPrice,
+			currency: listing.currency,
+			imageHash: item.imageHashes?.[0]?.hash
+		});
+	}
+
+	async function openQuestionModal() {
+		if (!data.customer || !data.customer.emailVerified) {
+			await goto(`/login?redirect=${encodeURIComponent(page.url.pathname)}`);
+			return;
+		}
+		inquiryModalMode = 'QUESTION';
+		inquiryModalOpen = true;
+	}
 
 	function formatPrice(amount: number, curr: string): string {
 		const symbols: Record<string, string> = { GBP: '£', USD: '$', EUR: '€' };
@@ -21,15 +104,39 @@
 	const derivedTitle = $derived.by(() => {
 		const parts = [
 			item.countryName || item.countryCode,
-			getDisplayFaceValue(item),
-			item.issueYear ? String(item.issueYear) : null
+			item.issueYear ? String(item.issueYear) : null,
+			getDisplayFaceValue(item)
 		].filter(Boolean);
-		return parts.length > 0 ? parts.join(' ') : item.title;
+		return parts.length > 0 ? parts.join(' ') : formatNumismaticTitle(item.title);
 	});
 
 	const displayNotes = $derived.by(() => {
-		const raw = item.sellerNotes || item.attributes?.Notes || item.attributes?.notes;
-		return raw ? String(raw) : null;
+		const raw = item.additionalText || item.sellerNotes || item.attributes?.Notes || item.attributes?.notes;
+		return raw ? formatCollectorNote(String(raw)) : null;
+	});
+
+	const collectorNoteBadge = $derived(getDisplayCollectorNote(item));
+
+	const fromParam = $derived(page.url.searchParams.get('from'));
+
+	const backTarget = $derived.by(() => {
+		if (fromParam === 'new-arrivals') {
+			return {
+				href: '/?view=new-arrivals',
+				label: 'Back to New Arrivals'
+			};
+		}
+		const country = item.countryName || item.countryCode;
+		if (country) {
+			return {
+				href: `/?country=${encodeURIComponent(country)}`,
+				label: `Back to ${country}`
+			};
+		}
+		return {
+			href: '/',
+			label: 'Back to New Arrivals'
+		};
 	});
 
 	function handleBack(e: MouseEvent) {
@@ -73,7 +180,7 @@
 
 <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
 	<a
-		href="/"
+		href={backTarget.href}
 		onclick={handleBack}
 		class="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50 hover:text-[#1976D2]"
 	>
@@ -81,20 +188,29 @@
 			<line x1="19" y1="12" x2="5" y2="12"></line>
 			<polyline points="12 19 5 12 12 5"></polyline>
 		</svg>
-		<span>Back to Catalog</span>
+		<span>{backTarget.label}</span>
 	</a>
 
 	<nav class="flex flex-wrap items-center text-xs text-stone-500" aria-label="Breadcrumb navigation">
 		<a href="/" class="hover:text-stone-900 hover:underline">Catalog</a>
-		<span class="mx-1.5 text-stone-300">/</span>
-		<a href="/?category={item.categoryCode}" class="hover:text-stone-900 hover:underline">{item.categoryCode}</a>
 		{#if item.countryName || item.countryCode}
+			{@const flagUrl = getCountryFlagUrl(item.countryName, item.countryCode)}
 			<span class="mx-1.5 text-stone-300">/</span>
-			<span>{item.countryName || item.countryCode}</span>
+			<a href="/?country={encodeURIComponent(item.countryName || item.countryCode)}" class="inline-flex items-center gap-1.5 hover:text-stone-900 hover:underline">
+				{#if flagUrl}
+					<img src={flagUrl} alt="" class="h-3.5 w-5 rounded-[1px] border border-stone-200 object-cover" />
+				{/if}
+				<span>{item.countryName || item.countryCode}</span>
+			</a>
 		{/if}
 		{#if item.section || item.attributes?.section}
 			<span class="mx-1.5 text-stone-300">/</span>
-			<span>{item.section || item.attributes?.section}</span>
+			<a
+				href="/?country={encodeURIComponent(item.countryName || item.countryCode || 'ALL')}&section={encodeURIComponent(String(item.section || item.attributes?.section))}"
+				class="hover:text-stone-900 hover:underline"
+			>
+				{item.section || item.attributes?.section}
+			</a>
 		{/if}
 		<span class="mx-1.5 text-stone-300">/</span>
 		<span class="text-stone-800 font-medium truncate max-w-xs sm:max-w-md">{derivedTitle}</span>
@@ -102,7 +218,7 @@
 </div>
 
 <div class="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-	<!-- Left Column: Specimen Image Carousel & Notes -->
+	<!-- Left Column: Item Image Carousel & Notes -->
 	<div class="space-y-6 lg:col-span-5">
 		<CoinViewer
 			images={item.imageHashes || []}
@@ -129,9 +245,6 @@
 			style="background-color: var(--store-card-bg, #FAFAFA);"
 		>
 			<div class="flex flex-wrap items-center gap-2">
-				<span class="rounded-md border border-[#A3D4CC] bg-[#CCE8E4] px-2.5 py-0.5 text-xs font-semibold tracking-wide text-[#003355] uppercase shadow-2xs">
-					{item.categoryCode}
-				</span>
 				{#if item.certification?.service && item.certification.service !== 'RAW'}
 					<span class="rounded-md bg-stone-900 border border-stone-800 px-2.5 py-0.5 text-xs font-medium text-white shadow-2xs">
 						{item.certification.service} {item.certification.grade}
@@ -149,48 +262,47 @@
 						Grade: {item.conditionCode || item.conditionName}
 					</span>
 				{/if}
-				{#if item.additionalText}
-					<span class="rounded-md border border-amber-200/80 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 shadow-2xs" title={item.additionalText}>
-						{item.additionalText}
+				{#if collectorNoteBadge}
+					<span class="rounded-md border border-amber-200/80 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 shadow-2xs" title={collectorNoteBadge}>
+						{collectorNoteBadge}
 					</span>
 				{/if}
 
 				{#if listing.sku || item.sku}
 					<span class="rounded-md border border-stone-300 bg-stone-100 px-2.5 py-0.5 font-mono text-xs font-semibold text-stone-700 shadow-2xs">
-						SKU: {listing.sku || item.sku}
+						Item #{listing.sku || item.sku}
 					</span>
 				{/if}
 
-				{#if listing.status === 'SOLD'}
+				{#if effectiveStatus === 'SOLD'}
 					<span class="rounded-md bg-red-600 px-3 py-0.5 text-xs font-medium tracking-wider text-white uppercase shadow-2xs">
 						SOLD
 					</span>
-				{:else if listing.status === 'RESERVED'}
+				{:else if effectiveStatus === 'RESERVED'}
 					<span class="rounded-md bg-amber-600 px-3 py-0.5 text-xs font-medium tracking-wider text-white uppercase shadow-2xs">
 						ON HOLD
 					</span>
 				{/if}
 			</div>
 
-			<h1 class="mt-3 text-lg font-medium text-stone-900 sm:text-xl">
-				{derivedTitle}
+			<h1 class="mt-3 flex items-center gap-2.5 text-lg font-medium text-stone-900 sm:text-xl">
+				{#if item.countryName || item.countryCode}
+					{@const titleFlagUrl = getCountryFlagUrl(item.countryName, item.countryCode)}
+					{#if titleFlagUrl}
+						<img src={titleFlagUrl} alt="" class="h-4.5 w-6 shrink-0 rounded-[2px] border border-stone-200 object-cover shadow-2xs" />
+					{/if}
+				{/if}
+				<span>{derivedTitle}</span>
 			</h1>
 
 			<div class="mt-4 flex items-baseline gap-3 border-y border-stone-200/60 py-3.5">
-				<span class="text-2xl font-semibold text-stone-900 {listing.status === 'SOLD' ? 'line-through opacity-60' : ''}">
+				<span class="text-2xl font-semibold text-stone-900 {effectiveStatus === 'SOLD' ? 'line-through opacity-60' : ''}">
 					{formatPrice(listing.askingPrice, listing.currency)}
 				</span>
-				{#if listing.sku || item.sku}
-					<span class="rounded-md border border-stone-300 bg-stone-100 px-2.5 py-0.5 font-mono text-xs font-semibold text-stone-700 shadow-2xs">
-						SKU: {listing.sku || item.sku}
-					</span>
-				{/if}
 
-				{#if listing.status === 'SOLD'}
+				{#if effectiveStatus === 'SOLD'}
 					<span class="text-xs font-medium text-red-700">Sold</span>
-				{:else if listing.status === 'RESERVED'}
-					<span class="text-xs font-medium text-amber-700">Reserved / On Hold</span>
-				{:else if listing.pricing.bestOffer?.enabled}
+				{:else if effectiveStatus !== 'RESERVED' && listing.pricing.bestOffer?.enabled}
 					<span class="rounded-full bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
 						Best Offer Considered
 					</span>
@@ -198,17 +310,28 @@
 			</div>
 
 			<!-- Clear Purchase Method Explanation & Transaction Action -->
-			{#if listing.status === 'SOLD'}
+			{#if effectiveStatus === 'SOLD'}
 				<div class="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-900">
 					<div class="font-medium">Item Sold</div>
-					<div class="mt-1 text-red-700">This 1-of-1 specimen has already been purchased and archived.</div>
+					<div class="mt-1 text-red-700">This item has already been sold.</div>
 				</div>
-			{:else if listing.status === 'RESERVED'}
+			{:else if effectiveStatus === 'RESERVED'}
 				<div class="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-					<div class="font-medium text-amber-950">Specimen on Hold</div>
-					<div class="mt-1 text-amber-800 leading-relaxed">
-						This specimen is currently reserved pending payment confirmation from an agreed buyer. If this hold expires or is released, it will automatically return to available status.
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<div class="font-semibold text-amber-950">Item on hold pending purchase completion</div>
+						<span class="rounded bg-amber-100 px-2 py-0.5 font-medium text-amber-900">
+							On hold: {timeOnHoldLabel}
+						</span>
 					</div>
+				</div>
+				<div class="mt-3">
+					<button
+						type="button"
+						onclick={openQuestionModal}
+						class="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-5 py-2.5 text-sm font-medium text-stone-800 shadow-2xs transition hover:bg-stone-50 hover:border-stone-400"
+					>
+						<span>Ask Seller a Question</span>
+					</button>
 				</div>
 			{:else}
 				<div class="mt-5 rounded-xl border border-stone-200 bg-stone-50/80 p-4 text-xs text-stone-700">
@@ -218,7 +341,7 @@
 							<span>Purchase Method: eBay Direct Checkout</span>
 						</div>
 						<p class="mt-1 text-stone-600">
-							This specimen is listed on eBay with buyer protection, automated currency conversion, and global tracked dispatch.
+							This item is listed on eBay with buyer protection, automated currency conversion, and tracked dispatch.
 						</p>
 					{:else if listing.targetChannel === 'colnect'}
 						<div class="flex items-center gap-2 font-medium text-stone-900">
@@ -234,12 +357,12 @@
 							<span>Purchase Method: Direct Purchase</span>
 						</div>
 						<p class="mt-1 text-stone-600">
-							Direct private transaction with the seller via bank transfer, PayPal invoice, postal cheque, or hand delivery at an upcoming fair.
+							Direct transaction with the seller via Cheque, Postal Order, or Bank Transfer / BACS. Submitting a purchase request places the item on hold.
 						</p>
 					{/if}
 				</div>
 
-				<div class="mt-4 space-y-3">
+				<div class="mt-4 space-y-2.5">
 					{#if listing.targetChannel === 'ebay' && listing.externalUrl}
 						<a
 							href={listing.externalUrl}
@@ -250,13 +373,6 @@
 							<span>Complete Purchase on eBay</span>
 							<span class="text-xs opacity-80">↗</span>
 						</a>
-						<button
-							type="button"
-							onclick={() => (inquiryModalOpen = true)}
-							class="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-5 py-2.5 text-sm font-medium text-stone-800 shadow-2xs transition hover:bg-stone-50 hover:border-stone-400"
-						>
-							<span>Ask Seller a Question</span>
-						</button>
 					{:else if listing.targetChannel === 'colnect' && listing.externalUrl}
 						<a
 							href={listing.externalUrl}
@@ -267,23 +383,42 @@
 							<span>Complete Purchase on Colnect</span>
 							<span class="text-xs opacity-80">↗</span>
 						</a>
-						<button
-							type="button"
-							onclick={() => (inquiryModalOpen = true)}
-							class="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-5 py-2.5 text-sm font-medium text-stone-800 shadow-2xs transition hover:bg-stone-50 hover:border-stone-400"
-						>
-							<span>Ask Seller a Question</span>
-						</button>
-					{:else}
-						<button
-							type="button"
-							onclick={() => (inquiryModalOpen = true)}
-							class="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1976D2] px-5 py-3 text-sm font-medium text-white shadow-2xs transition hover:bg-[#1565C0]"
-						>
-							<span>Contact Seller to Purchase</span>
-							<span class="text-xs">→</span>
-						</button>
 					{/if}
+
+					{#if listing.targetChannel !== 'ebay'}
+						<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+							<button
+								type="button"
+								onclick={toggleBundleSelection}
+								class="flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold shadow-2xs transition cursor-pointer {isInBundle
+									? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+									: 'border-[#1976D2] bg-[#E8F2FF] text-[#041E49] hover:bg-[#D8E6FD]'}"
+							>
+								<span>{isInBundle ? 'In Basket ✓ (Click to Remove)' : '+ Add to Basket'}</span>
+							</button>
+
+							<button
+								type="button"
+								onclick={openPurchaseModal}
+								class="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1976D2] px-4 py-3 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1565C0]"
+							>
+								<span>
+									{$bundleStore.length > 1 || (isInBundle && $bundleStore.length === 1)
+										? `Complete Basket (${$bundleStore.length})`
+										: 'Complete Direct Purchase'}
+								</span>
+								<span class="text-xs">→</span>
+							</button>
+						</div>
+					{/if}
+
+					<button
+						type="button"
+						onclick={openQuestionModal}
+						class="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-5 py-2.5 text-sm font-medium text-stone-800 shadow-2xs transition hover:bg-stone-50 hover:border-stone-400"
+					>
+						<span>Ask Seller a Question</span>
+					</button>
 
 					<p class="pt-1 text-center text-xs text-stone-500">
 						<a href="/terms" class="font-medium text-stone-700 underline hover:text-stone-900">
@@ -303,7 +438,7 @@
 			<dl class="mt-3 divide-y divide-stone-200/60 text-sm">
 				{#if listing.sku || item.sku}
 					<div class="flex justify-between py-2">
-						<dt class="text-stone-500">Stock Keeping Unit (SKU)</dt>
+						<dt class="text-stone-500">Item Number</dt>
 						<dd class="font-mono font-semibold text-stone-900">{listing.sku || item.sku}</dd>
 					</div>
 				{/if}
@@ -391,11 +526,23 @@
 
 <InquiryModal
 	open={inquiryModalOpen}
+	mode={inquiryModalMode}
 	inventoryItemId={listing.inventoryItemId}
 	itemTitle={derivedTitle}
 	sku={listing.sku || item.sku}
+	itemPrice={listing.askingPrice}
+	currency={listing.currency}
+	{shippingRates}
 	requireTermsAck={termsConfig.requireTermsAcknowledgementOnInquiry}
+	bundleItems={inquiryModalMode === 'PURCHASE' ? $bundleStore : undefined}
+	onRemoveBundleItem={(invId) => bundleStore.remove(invId)}
 	onClose={() => (inquiryModalOpen = false)}
+	onReserved={(reservedAt, holdDurationDays) => {
+		localReservedOverride = true;
+		localReservedAt = reservedAt;
+		localHoldDurationDays = holdDurationDays;
+		bundleStore.clear();
+	}}
 />
 
 <CoinLightboxModal
@@ -403,7 +550,7 @@
 	item={item}
 	askingPrice={listing.askingPrice}
 	currency={listing.currency}
-	status={listing.status}
+	status={effectiveStatus}
 	slug={listing.slug || listing.id}
 	onClose={() => (lightboxOpen = false)}
 />

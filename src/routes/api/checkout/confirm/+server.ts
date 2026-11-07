@@ -1,0 +1,188 @@
+import { json, type RequestHandler } from '@sveltejs/kit';
+import { and, eq } from 'drizzle-orm';
+import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
+import {
+	customers,
+	listings,
+	orderItems,
+	orders,
+	syncEvents
+} from '$lib/server/db/schema';
+import { sendTransactionalEmail } from '$lib/server/email';
+import { notifyBackofficeSync } from '$lib/server/syncStream';
+import { createUlid } from '$lib/server/utils/ulid';
+import { formatNumismaticTitle } from '$lib/utils/numismatics';
+
+export const POST: RequestHandler = async ({ request, locals }) => {
+	if (!locals.customer) {
+		return json({ error: 'Unauthorized', message: 'Please sign in first.' }, { status: 401 });
+	}
+
+	let body: {
+		orderId?: string;
+		paymentReference?: string;
+		simulatedDevPayment?: boolean;
+	};
+	try {
+		body = await request.json();
+	} catch {
+		return json({ error: 'Bad Request', message: 'Invalid JSON body.' }, { status: 400 });
+	}
+
+	const orderId = (body.orderId || '').trim();
+	if (!orderId) {
+		return json({ error: 'Bad Request', message: 'Order ID is required.' }, { status: 400 });
+	}
+
+	const db = getDb();
+	const orderRow = db
+		.select()
+		.from(orders)
+		.where(and(eq(orders.id, orderId), eq(orders.customerId, locals.customer.id)))
+		.get();
+
+	if (!orderRow) {
+		return json({ error: 'Not Found', message: 'Order not found.' }, { status: 404 });
+	}
+
+	if (orderRow.status === 'PAID' || orderRow.status === 'DISPATCHED') {
+		return json({ success: true, order: orderRow });
+	}
+
+	if (orderRow.status === 'CANCELLED') {
+		return json(
+			{ error: 'Conflict', message: 'This checkout session expired or was cancelled.' },
+			{ status: 409 }
+		);
+	}
+
+	const isProd = process.env.NODE_ENV === 'production';
+	if (isProd && body.simulatedDevPayment) {
+		return json(
+			{ error: 'Forbidden', message: 'Simulated payments are disabled in production.' },
+			{ status: 403 }
+		);
+	}
+
+	// Verify items are still available if the order was subject to abandonment cooldown
+	const items = db
+		.select()
+		.from(orderItems)
+		.where(eq(orderItems.orderId, orderRow.id))
+		.all();
+
+	for (const item of items) {
+		const lst = db
+			.select()
+			.from(listings)
+			.where(eq(listings.inventoryItemId, item.inventoryItemId))
+			.get();
+		if (lst && lst.status === 'SOLD') {
+			return json(
+				{ error: 'Conflict', message: `Item "${item.title}" has already been sold.` },
+				{ status: 409 }
+			);
+		}
+	}
+
+	const nowIso = new Date().toISOString();
+	const paymentRef =
+		body.paymentReference?.trim() ||
+		`${orderRow.paymentMethod.toLowerCase()}_${createUlid().slice(0, 12)}`;
+
+	db.update(orders)
+		.set({
+			status: 'PAID',
+			paymentReference: paymentRef,
+			paidAt: nowIso,
+			expiresAt: null,
+			updatedAt: nowIso
+		})
+		.where(eq(orders.id, orderRow.id))
+		.run();
+
+	// Reset customer abandoned lock counter on successful payment
+	db.update(customers)
+		.set({
+			abandonedLocksCount: 0,
+			updatedAt: nowIso
+		})
+		.where(eq(customers.id, locals.customer.id))
+		.run();
+
+	for (const item of items) {
+		db.update(listings)
+			.set({ status: 'SOLD', updatedAt: nowIso })
+			.where(eq(listings.inventoryItemId, item.inventoryItemId))
+			.run();
+	}
+
+	let parsedAddress: Record<string, any> = {};
+	try {
+		parsedAddress = JSON.parse(orderRow.shippingAddressJson);
+	} catch {}
+	const formattedAddress = [
+		parsedAddress.recipientName,
+		parsedAddress.line1,
+		parsedAddress.line2,
+		parsedAddress.city,
+		parsedAddress.county,
+		parsedAddress.postcode,
+		parsedAddress.countryName
+	]
+		.filter(Boolean)
+		.join(', ');
+
+	// Emit sync event so Backoffice creates/updates the Paid Order in Fulfillment
+	const eventId = `evt_${createUlid()}`;
+	db.insert(syncEvents)
+		.values({
+			eventId,
+			timestamp: nowIso,
+			type: 'INQUIRY_RECEIVED',
+			inventoryItemId: items[0]?.inventoryItemId ?? null,
+			channel: 'showcase',
+			externalListingId: items[0]?.listingId ?? null,
+			payloadJson: JSON.stringify({
+				inquiryDetails: {
+					orderId: orderRow.id,
+					orderNumber: orderRow.orderNumber,
+					customerId: orderRow.customerId,
+					senderName: orderRow.customerName,
+					senderEmail: orderRow.customerEmail,
+					message: `Paid Online Order ${orderRow.orderNumber} via ${orderRow.paymentMethod} (Ref: ${paymentRef}). Shipping: ${orderRow.shippingLabel} (£${orderRow.shippingAmount.toFixed(2)}). Total Paid: £${orderRow.totalAmount.toFixed(2)}.`,
+					termsAccepted: true,
+					inquiryType: 'PURCHASE',
+					orderStatus: 'PAID',
+					paymentReference: paymentRef,
+					shippingZone: orderRow.shippingOptionId,
+					agreedPrice: orderRow.subtotalAmount,
+					postageAmount: orderRow.shippingAmount,
+					paymentMethod: orderRow.paymentMethod,
+					postalAddress: formattedAddress,
+					holdDurationDays: 7,
+					bundleItems: items.map((i) => ({
+						inventoryItemId: i.inventoryItemId,
+						title: formatNumismaticTitle(i.title) || i.title,
+						askingPrice: i.price
+					}))
+				}
+			})
+		})
+		.run();
+
+	const config = getStorefrontConfigPayload(db);
+	await sendTransactionalEmail({
+		to: orderRow.customerEmail,
+		subject: `${config.branding.storeName} — Payment Confirmed for Order ${orderRow.orderNumber}`,
+		text: `Hello ${orderRow.customerName},\n\nWe have received your ${orderRow.paymentMethod} payment of £${orderRow.totalAmount.toFixed(2)} for Order ${orderRow.orderNumber}.\n\nYour items are now being prepared for dispatch to:\n${formattedAddress}\n\nBest regards,\n${config.branding.storeName}`
+	});
+
+	notifyBackofficeSync('ORDER_UPDATED', orderRow.id);
+
+	const updatedOrder = db.select().from(orders).where(eq(orders.id, orderRow.id)).get()!;
+	return json({
+		success: true,
+		order: updatedOrder
+	});
+};

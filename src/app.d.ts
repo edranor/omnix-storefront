@@ -3,7 +3,9 @@
 declare global {
 	namespace App {
 		// interface Error {}
-		interface Locals {}
+		interface Locals {
+			customer: import('$lib/server/auth/customerAuth').SafeCustomer | null;
+		}
 		// interface PageData {}
 		// interface PageState {}
 		interface Platform {

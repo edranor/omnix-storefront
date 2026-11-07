@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getDb, resetDbForTesting, getStorefrontConfigPayload } from '$lib/server/db';
-import { listings } from '$lib/server/db/schema';
+import { listings, syncEvents } from '$lib/server/db/schema';
 import { ImageStore } from '$lib/server/storage/ImageStore';
 import { verifyBearerToken, verifyEbayWebhookSignature, computeEbayWebhookHmac, getConfiguredApiKey } from '$lib/server/auth/apiAuth';
 import { AdapterRegistry } from '$lib/server/adapters/AdapterRegistry';
@@ -13,6 +13,9 @@ import { compareNumismaticSections, getSectionGroupKey, groupSectionsByType } fr
 import { computePriceFacets, PRESET_PRICE_TIERS, type PriceBandConfig } from '$lib/utils/priceBands';
 import { PUT as storefrontPut } from '../src/routes/api/v1/storefront/+server';
 import { POST as batchPost } from '../src/routes/api/v1/listings/batch/+server';
+import { DELETE as listingsDelete } from '../src/routes/api/v1/listings/+server';
+import { POST as inquiriesPost } from '../src/routes/api/inquiries/+server';
+import { GET as syncUpdatesGet } from '../src/routes/api/v1/sync/updates/+server';
 
 describe('Omnix Storefront Core Specifications', () => {
 	beforeEach(() => {
@@ -436,6 +439,357 @@ describe('Omnix Storefront Core Specifications', () => {
 			// Verify direct DB reading
 			const inDb = getStorefrontConfigPayload();
 			expect(inDb.priceBands).toEqual(customBands);
+		});
+
+		it('provides default Royal Mail shipping rate options and Russia disclaimer and persists custom shippingRates', async () => {
+			const initial = getStorefrontConfigPayload();
+			expect(initial.shippingRates.options).toEqual([
+				{ id: 'uk_1st', label: 'Royal Mail 1st Class (UK only)', amount: 1.25 },
+				{ id: 'uk_signed', label: 'Royal Mail Signed For (UK only)', amount: 2.95 },
+				{ id: 'europe', label: 'Royal Mail (Europe)', amount: 4.0 },
+				{ id: 'row', label: 'Royal Mail (Rest of the World)', amount: 6.0 }
+			]);
+			expect(initial.shippingRates.restrictedDestinationNotice).toContain('Russia');
+
+			const token = getConfiguredApiKey();
+			const putReq = new Request('http://localhost/api/v1/storefront', {
+				method: 'PUT',
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					shippingRates: {
+						options: [
+							{ id: 'uk_1st', label: 'Royal Mail 1st Class (UK only)', amount: 1.5 },
+							{ id: 'europe', label: 'Royal Mail (Europe)', amount: 4.5 }
+						],
+						ukRate: 1.5,
+						europeRate: 4.5,
+						restOfWorldRate: 6.0,
+						currency: 'GBP',
+						restrictedDestinationNotice: 'Custom Russia postal notice'
+					}
+				})
+			});
+
+			const response = await storefrontPut({
+				request: putReq,
+				platform: undefined
+			} as any);
+			expect(response.status).toBe(200);
+			const updated = await response.json();
+			expect(updated.shippingRates.options.length).toBe(2);
+			expect(updated.shippingRates.options[0].amount).toBe(1.5);
+			expect(updated.shippingRates.restrictedDestinationNotice).toBe('Custom Russia postal notice');
+		});
+	});
+
+	describe('Fulfillment Actions: Purchase / Request Hold vs. Ask Seller a Question', () => {
+		it('places listing on RESERVED hold and emits ITEM_RESERVED sync event on PURCHASE request', async () => {
+			const db = getDb();
+			const now = new Date().toISOString();
+			db.insert(listings)
+				.values({
+					id: 'lst_hold_test_1',
+					inventoryItemId: 'inv_hold_test_1',
+					slug: '1887-great-britain-crown-hold-test',
+					sku: 'COIN-10001',
+					status: 'ACTIVE',
+					targetChannel: 'showcase',
+					askingPrice: 125.0,
+					currency: 'GBP',
+					pricingJson: JSON.stringify({ askingPrice: 125.0, currency: 'GBP' }),
+					itemJson: JSON.stringify({
+						title: '1887 Great Britain Queen Victoria Silver Crown',
+						categoryCode: 'COINS',
+						countryCode: 'GB',
+						countryName: 'Great Britain'
+					}),
+					createdAt: now,
+					updatedAt: now
+				})
+				.run();
+
+			const purchaseReq = new Request('http://localhost/api/inquiries', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					inventoryItemId: 'inv_hold_test_1',
+					inquiryType: 'PURCHASE',
+					senderName: 'Arthur Pendelton',
+					senderEmail: 'arthur@example.co.uk',
+					postalAddress: '10 Downing Street, London, SW1A 2AA, UK',
+					paymentMethod: 'CHEQUE',
+					shippingZone: 'uk_signed',
+					agreedPrice: 125.0,
+					postageAmount: 2.95,
+					termsAccepted: true
+				})
+			});
+
+			const res = await inquiriesPost({ request: purchaseReq } as any);
+			expect(res.status).toBe(201);
+			const body = await res.json();
+			expect(body.success).toBe(true);
+			expect(body.type).toBe('ITEM_RESERVED');
+			expect(body.inquiryType).toBe('PURCHASE');
+			expect(body.listingStatus).toBe('RESERVED');
+
+			// Listing in DB is immediately RESERVED
+			const updatedListing = db.select().from(listings).all().find((l) => l.inventoryItemId === 'inv_hold_test_1');
+			expect(updatedListing?.status).toBe('RESERVED');
+
+			// Verify sync event payload via /api/v1/sync/updates
+			const token = getConfiguredApiKey();
+			const syncReq = new Request('http://localhost/api/v1/sync/updates', {
+				headers: { Authorization: `Bearer ${token}` }
+			});
+			const syncRes = await syncUpdatesGet({
+				request: syncReq,
+				platform: undefined,
+				url: new URL('http://localhost/api/v1/sync/updates')
+			} as any);
+			const syncData = await syncRes.json();
+			expect(syncData.events.length).toBe(1);
+			const evt = syncData.events[0];
+			expect(evt.type).toBe('ITEM_RESERVED');
+			expect(evt.inventoryItemId).toBe('inv_hold_test_1');
+			expect(evt.inquiryDetails).toMatchObject({
+				senderName: 'Arthur Pendelton',
+				senderEmail: 'arthur@example.co.uk',
+				inquiryType: 'PURCHASE',
+				shippingZone: 'uk_signed',
+				agreedPrice: 125.0,
+				postageAmount: 2.95,
+				paymentMethod: 'CHEQUE',
+				postalAddress: '10 Downing Street, London, SW1A 2AA, UK'
+			});
+
+			// Rejects duplicate purchase attempt while already RESERVED
+			const duplicateRes = await inquiriesPost({
+				request: new Request('http://localhost/api/inquiries', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						inventoryItemId: 'inv_hold_test_1',
+						inquiryType: 'PURCHASE',
+						senderName: 'Second Buyer',
+						senderEmail: 'second@example.co.uk',
+						postalAddress: '221B Baker Street, London',
+						paymentMethod: 'BACS',
+						shippingZone: 'uk_1st',
+						termsAccepted: true
+					})
+				})
+			} as any);
+			expect(duplicateRes.status).toBe(409);
+		});
+
+		it('sends lightweight QUESTION inquiry without placing the item on hold', async () => {
+			const db = getDb();
+			const now = new Date().toISOString();
+			db.insert(listings)
+				.values({
+					id: 'lst_question_test_1',
+					inventoryItemId: 'inv_question_test_1',
+					slug: '1902-great-britain-sovereign-question-test',
+					sku: 'COIN-10002',
+					status: 'ACTIVE',
+					targetChannel: 'showcase',
+					askingPrice: 485.0,
+					currency: 'GBP',
+					pricingJson: JSON.stringify({ askingPrice: 485.0, currency: 'GBP' }),
+					itemJson: JSON.stringify({
+						title: '1902 Great Britain Sovereign',
+						categoryCode: 'COINS',
+						countryCode: 'GB',
+						countryName: 'Great Britain'
+					}),
+					createdAt: now,
+					updatedAt: now
+				})
+				.run();
+
+			const questionReq = new Request('http://localhost/api/inquiries', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					inventoryItemId: 'inv_question_test_1',
+					inquiryType: 'QUESTION',
+					senderName: 'Jane Collector',
+					senderEmail: 'jane@example.co.uk',
+					message: 'Does this sovereign have any edge knocks?',
+					termsAccepted: true
+				})
+			});
+
+			const res = await inquiriesPost({ request: questionReq } as any);
+			expect(res.status).toBe(201);
+			const body = await res.json();
+			expect(body.type).toBe('INQUIRY_RECEIVED');
+			expect(body.inquiryType).toBe('QUESTION');
+
+			// Listing remains ACTIVE
+			const row = db.select().from(listings).all().find((l) => l.inventoryItemId === 'inv_question_test_1');
+			expect(row?.status).toBe('ACTIVE');
+		});
+
+		it('reserves all items in a multi-item bundle atomically and enforces minimumBundleValue', async () => {
+			const db = getDb();
+			const now = new Date().toISOString();
+
+			// Insert 3 low-value coins (£2.00 each)
+			for (let i = 1; i <= 3; i++) {
+				db.insert(listings)
+					.values({
+						id: `lst_bundle_${i}`,
+						inventoryItemId: `inv_bundle_${i}`,
+						slug: `coin-bundle-${i}`,
+						sku: `SKU-${i}`,
+						status: 'ACTIVE',
+						targetChannel: 'showcase',
+						askingPrice: 2.0,
+						currency: 'GBP',
+						pricingJson: JSON.stringify({ askingPrice: 2.0, currency: 'GBP' }),
+						itemJson: JSON.stringify({
+							title: `Bundle Coin #${i}`,
+							categoryCode: 'COINS',
+							countryCode: 'GB',
+							countryName: 'Great Britain'
+						}),
+						createdAt: now,
+						updatedAt: now
+					})
+					.run();
+			}
+
+			// Attempt purchase with only 1 coin (£2.00 < default £5.00 minimumBundleValue) -> 400
+			const underMinRes = await inquiriesPost({
+				request: new Request('http://localhost/api/inquiries', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						inventoryItemId: 'inv_bundle_1',
+						inquiryType: 'PURCHASE',
+						senderName: 'Bundle Buyer',
+						senderEmail: 'buyer@example.co.uk',
+						postalAddress: '1 High Street, Oxford, UK',
+						paymentMethod: 'BACS',
+						shippingZone: 'uk_1st',
+						agreedPrice: 2.0,
+						postageAmount: 1.25,
+						bundleItems: [
+							{ inventoryItemId: 'inv_bundle_1', sku: 'SKU-1', title: 'Bundle Coin #1', askingPrice: 2.0 }
+						],
+						termsAccepted: true
+					})
+				})
+			} as any);
+			expect(underMinRes.status).toBe(400);
+
+			// Now submit all 3 coins (£6.00 >= £5.00 minimumBundleValue) -> 201 and all 3 marked RESERVED
+			const validBundleRes = await inquiriesPost({
+				request: new Request('http://localhost/api/inquiries', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						inventoryItemId: 'inv_bundle_1',
+						inquiryType: 'PURCHASE',
+						senderName: 'Bundle Buyer',
+						senderEmail: 'buyer@example.co.uk',
+						postalAddress: '1 High Street, Oxford, UK',
+						paymentMethod: 'BACS',
+						shippingZone: 'uk_1st',
+						agreedPrice: 6.0,
+						postageAmount: 1.25,
+						bundleItems: [
+							{ inventoryItemId: 'inv_bundle_1', sku: 'SKU-1', title: 'Bundle Coin #1', askingPrice: 2.0 },
+							{ inventoryItemId: 'inv_bundle_2', sku: 'SKU-2', title: 'Bundle Coin #2', askingPrice: 2.0 },
+							{ inventoryItemId: 'inv_bundle_3', sku: 'SKU-3', title: 'Bundle Coin #3', askingPrice: 2.0 }
+						],
+						termsAccepted: true
+					})
+				})
+			} as any);
+			expect(validBundleRes.status).toBe(201);
+
+			const allListings = db.select().from(listings).all();
+			expect(allListings.find((l) => l.inventoryItemId === 'inv_bundle_1')?.status).toBe('RESERVED');
+			expect(allListings.find((l) => l.inventoryItemId === 'inv_bundle_2')?.status).toBe('RESERVED');
+			expect(allListings.find((l) => l.inventoryItemId === 'inv_bundle_3')?.status).toBe('RESERVED');
+
+			// Verify DELETE /api/v1/listings?purge=true clears all listings
+			const token = getConfiguredApiKey();
+			const purgeRes = await listingsDelete({
+				request: new Request('http://localhost/api/v1/listings?purge=true', {
+					method: 'DELETE',
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				url: new URL('http://localhost/api/v1/listings?purge=true')
+			} as any);
+			expect(purgeRes.status).toBe(200);
+			const purgeData = await purgeRes.json();
+			expect(purgeData.status).toBe('PURGED');
+			expect(purgeData.clearedCount).toBe(3);
+			expect(db.select().from(listings).all().length).toBe(0);
+		});
+
+		it('returns inquiryDetails for sync events with either nested or flat payloads', async () => {
+			const db = getDb();
+			db.delete(syncEvents).run();
+
+			// Event with nested inquiryDetails
+			db.insert(syncEvents)
+				.values({
+					eventId: 'evt_nested_1',
+					timestamp: new Date().toISOString(),
+					type: 'INQUIRY_RECEIVED',
+					inventoryItemId: 'inv_nested_1',
+					channel: 'showcase',
+					payloadJson: JSON.stringify({
+						inquiryDetails: {
+							orderNumber: 'ORD-NESTED-1',
+							senderName: 'Nested Buyer',
+							orderStatus: 'PAID'
+						}
+					})
+				})
+				.run();
+
+			// Event with flat payload (legacy or raw order)
+			db.insert(syncEvents)
+				.values({
+					eventId: 'evt_flat_2',
+					timestamp: new Date().toISOString(),
+					type: 'INQUIRY_RECEIVED',
+					inventoryItemId: 'inv_flat_2',
+					channel: 'showcase',
+					payloadJson: JSON.stringify({
+						orderNumber: 'ORD-FLAT-2',
+						senderName: 'Flat Buyer',
+						orderStatus: 'PAID'
+					})
+				})
+				.run();
+
+			const token = getConfiguredApiKey();
+			const syncRes = await syncUpdatesGet({
+				request: new Request('http://localhost/api/v1/sync/updates', {
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				platform: undefined,
+				url: new URL('http://localhost/api/v1/sync/updates')
+			} as any);
+
+			const syncData = await syncRes.json();
+			expect(syncData.events.length).toBe(2);
+			const nestedEvt = syncData.events.find((e: any) => e.eventId === 'evt_nested_1');
+			const flatEvt = syncData.events.find((e: any) => e.eventId === 'evt_flat_2');
+			expect(nestedEvt.inquiryDetails?.orderNumber).toBe('ORD-NESTED-1');
+			expect(nestedEvt.inquiryDetails?.senderName).toBe('Nested Buyer');
+			expect(flatEvt.inquiryDetails?.orderNumber).toBe('ORD-FLAT-2');
+			expect(flatEvt.inquiryDetails?.senderName).toBe('Flat Buyer');
 		});
 	});
 });

@@ -35,8 +35,8 @@
 		if (!item) return '';
 		const parts = [
 			item.countryName || item.countryCode,
-			getDisplayFaceValue(item),
-			item.issueYear ? String(item.issueYear) : null
+			item.issueYear ? String(item.issueYear) : null,
+			getDisplayFaceValue(item)
 		].filter(Boolean);
 		return parts.length > 0 ? parts.join(' ') : item.title;
 	});
@@ -115,10 +115,7 @@
 			<!-- Top Header -->
 			<div class="flex items-center justify-between border-b border-stone-200 bg-stone-50/90 px-4 py-2.5">
 				<div class="flex items-center gap-2">
-					<span class="rounded bg-[#CCE8E4] border border-[#A3D4CC] px-2 py-0.5 text-[11px] font-semibold text-[#003730]">
-						{item.categoryCode || 'COINS'}
-					</span>
-					<span class="text-xs font-medium text-stone-600 truncate max-w-md sm:max-w-xl">
+					<span class="text-xs font-semibold text-stone-700 truncate max-w-md sm:max-w-xl">
 						{derivedTitle}
 					</span>
 				</div>
@@ -152,12 +149,12 @@
 				{#if activeImage}
 					<img
 						src="/api/v1/images/{activeImage.hash}"
-						alt="{derivedTitle} - Specimen Photo"
+						alt="{derivedTitle} - Photo"
 						class="h-full w-full object-contain transition-transform duration-150"
 						style="transform: scale({zoomLevel}); transform-origin: {panX}% {panY}%;"
 					/>
 				{:else}
-					<div class="text-sm text-stone-400">No specimen image available</div>
+					<div class="text-sm text-stone-400">No image available</div>
 				{/if}
 
 				<!-- Chevrons for multiple photos -->

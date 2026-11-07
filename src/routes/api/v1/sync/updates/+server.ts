@@ -30,6 +30,8 @@ export const GET: RequestHandler = async ({ request, platform, url }) => {
 
 	const events = slice.map((r) => {
 		const parsed = JSON.parse(r.payloadJson || '{}');
+		const inquiryDetails =
+			parsed.inquiryDetails || (parsed.orderNumber || parsed.senderName ? parsed : undefined);
 		return {
 			eventId: r.eventId,
 			timestamp: r.timestamp,
@@ -38,7 +40,7 @@ export const GET: RequestHandler = async ({ request, platform, url }) => {
 			channel: r.channel,
 			...(r.externalListingId ? { externalListingId: r.externalListingId } : {}),
 			...(parsed.saleDetails ? { saleDetails: parsed.saleDetails } : {}),
-			...(parsed.inquiryDetails ? { inquiryDetails: parsed.inquiryDetails } : {}),
+			...(inquiryDetails ? { inquiryDetails } : {}),
 			...(parsed.errorDetails ? { errorDetails: parsed.errorDetails } : {})
 		};
 	});

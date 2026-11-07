@@ -59,7 +59,7 @@
 				class="h-full w-full object-contain transition-transform duration-200 group-hover/stage:scale-105"
 			/>
 		{:else}
-			<div class="text-xs text-stone-400">No specimen image available</div>
+			<div class="text-xs text-stone-400">No image available</div>
 		{/if}
 
 		{#if images.length > 1}

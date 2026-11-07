@@ -56,6 +56,19 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	const nextPriceBandsJson = body.priceBands !== undefined
 		? (body.priceBands ? JSON.stringify(body.priceBands) : null)
 		: undefined;
+	const nextShippingRatesJson = body.shippingRates !== undefined
+		? (body.shippingRates ? JSON.stringify({
+				...current.shippingRates,
+				...body.shippingRates,
+				options: body.shippingRates.options?.length ? body.shippingRates.options : current.shippingRates.options
+		  }) : null)
+		: undefined;
+	const nextPaymentMethodsJson = body.paymentMethods !== undefined
+		? (body.paymentMethods ? JSON.stringify({
+				...current.paymentMethods,
+				...body.paymentMethods
+		  }) : null)
+		: undefined;
 
 	const now = new Date().toISOString();
 	const updateValues: Record<string, any> = {
@@ -80,6 +93,12 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	};
 	if (nextPriceBandsJson !== undefined) {
 		updateValues.priceBandsJson = nextPriceBandsJson;
+	}
+	if (nextShippingRatesJson !== undefined) {
+		updateValues.shippingRatesJson = nextShippingRatesJson;
+	}
+	if (nextPaymentMethodsJson !== undefined) {
+		updateValues.paymentMethodsJson = nextPaymentMethodsJson;
 	}
 
 	db.update(storefrontConfig)
