@@ -26,12 +26,18 @@ describe('Omnix Storefront Core Specifications', () => {
 	describe('Database & Storefront Configuration', () => {
 		it('initializes with default numismatic store configuration', () => {
 			const config = getStorefrontConfigPayload();
-			expect(config.branding.storeName).toBe('Coins on a Budget');
+			expect(config.branding.storeName).toBe('Omnix Storefront');
 			expect(config.branding.themePreset).toBe('OMNIX_CLASSIC');
 			expect(config.branding.accentColorHex).toBe('#1976D2');
 			expect(config.contactPage.enableGeneralInquiryForm).toBe(true);
 			expect(config.termsPage.requireTermsAcknowledgementOnInquiry).toBe(true);
-			expect(config.aboutPage.headline).toContain('Coins on a Budget');
+			expect(config.aboutPage.headline).toContain('Omnix Storefront');
+		});
+
+		it('initializes a fresh installation with an empty catalog', () => {
+			const db = getDb();
+			const items = db.select().from(listings).all();
+			expect(items).toHaveLength(0);
 		});
 
 		it('converts titles into clean, readable slugs', () => {

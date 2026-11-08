@@ -498,7 +498,7 @@
 									id="about-headline-input"
 									type="text"
 									bind:value={aboutHeadline}
-									placeholder="About Coins on a Budget"
+									placeholder="About Omnix Storefront"
 									class="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
 								/>
 							</div>
@@ -598,7 +598,7 @@
 								id="store-name-input"
 								type="text"
 								bind:value={storeName}
-								placeholder="Coins on a Budget"
+								placeholder="Omnix Storefront"
 								class="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
 							/>
 						</div>
@@ -611,7 +611,7 @@
 								id="tagline-input"
 								type="text"
 								bind:value={tagline}
-								placeholder="Affordable British & World Coins and Stamps"
+								placeholder="Numismatics & Collectables Showcase"
 								class="mt-1 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
 							/>
 						</div>

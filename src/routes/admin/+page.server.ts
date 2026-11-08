@@ -101,9 +101,9 @@ export const actions: Actions = {
 		const now = new Date().toISOString();
 		db.update(storefrontConfig)
 			.set({
-				storeName: ((data.get('storeName') as string) || 'Coins on a Budget').trim(),
+				storeName: ((data.get('storeName') as string) || 'Omnix Storefront').trim(),
 				tagline: ((data.get('tagline') as string) || '').trim(),
-				aboutHeadline: ((data.get('aboutHeadline') as string) || 'About Coins on a Budget').trim(),
+				aboutHeadline: ((data.get('aboutHeadline') as string) || 'About Omnix Storefront').trim(),
 				aboutMarkdown: ((data.get('aboutMarkdown') as string) || '').trim(),
 				termsHeadline: ((data.get('termsHeadline') as string) || 'Terms and Conditions').trim(),
 				termsMarkdown: ((data.get('termsMarkdown') as string) || '').trim(),

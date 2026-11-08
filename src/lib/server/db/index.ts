@@ -99,23 +99,23 @@ export interface StorefrontConfigPayload {
 
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfigPayload = {
 	branding: {
-		storeName: 'Coins on a Budget',
-		tagline: 'Affordable British & World Coins and Stamps',
+		storeName: 'Omnix Storefront',
+		tagline: 'Numismatics & Collectables Showcase',
 		logoImageHash: null,
 		heroBannerImageHash: null,
 		themePreset: 'OMNIX_CLASSIC',
 		accentColorHex: '#1976D2'
 	},
 	aboutPage: {
-		headline: 'About Coins on a Budget',
+		headline: 'About Omnix Storefront',
 		bodyMarkdown:
-			'![Michael Bavey|right](/bav_1.jpg)\n\nThrough my early collecting years, being on a very limited budget, I was constantly being pushed towards buying coins I simply could not afford—even though I would dearly have loved to have owned them.\n\nI then discovered that I could buy coins a couple of grades down at far more affordable prices, allowing me to build a rewarding collection and keep my interest thriving. I remain true to that founding ideal today, helping fellow collectors start and expand their collections at fair, realistic prices.\n\n### Regular Upgrades & New Arrivals\n- If I come across a higher-grade example of a coin than one already listed on the site, I replace it with the better example, so keep an eye out for updates.\n- The mini-collections of stamps I started are progressing well, and I will continue expanding them as time permits.\n\n### Ordering & Payment Options\nI want to make acquiring coins as straightforward and comfortable as possible. Several payment options are available:\n\n- PayPal and online checkout at the site.\n- Bank transfer can easily be arranged; simply drop me a line or telephone.\n- Cheques, postal orders, and cash are always welcome.\n\n> *Prefer not to use the online checkout?*\n> Feel free to pop your want-list in the post with a cheque or postal order, or ask for a direct PayPal invoice. I am very happy to handle orders this way to make it easier to buy the coins of your choice—you will not be the only one!\n\n### International Orders Note\nPlease note that PayPal does not operate in certain countries; with that in mind, those destinations have been removed from automated checkout. A list of coins from those countries can be included with your order and settled via alternative payment methods.\n\n---\n\nMichael Bavey  \n*Coins on a Budget*'
+			'Welcome to **Omnix Storefront**—an online numismatics and collectibles showcase.\n\nBrowse our comprehensive catalog of coins, banknotes, and historical items. You can filter by country, reign, denomination, and price tier, or reach out directly using our contact form.\n\n### Ordering & Payment Options\nSeveral payment and ordering options can be configured:\n\n- Online credit/debit card checkout via Stripe\n- Direct PayPal checkout\n- Bank transfer and invoice requests\n- Cheques and postal want-lists\n\nFeel free to get in touch if you have any questions about specific items in the catalog!'
 	},
 	contactPage: {
-		headline: 'Contact Coins on a Budget',
+		headline: 'Contact Omnix Storefront',
 		bodyMarkdown:
-			'Have a question about a coin or stamp, want to arrange an alternative payment method, or have a specific item on your want-list? Drop me a message below or send an email.\n\nI am always happy to help fellow collectors with inquiries, postal orders, and collection want-lists.',
-		publicEmail: 'michaelbavey1805@gmail.com',
+			'Have a question about an item in our catalog, want to arrange an alternative payment method, or have a specific item on your want-list? Drop us a message below.\n\nWe are always pleased to assist fellow collectors with inquiries, order requests, and collection want-lists.',
+		publicEmail: 'info@example.com',
 		locationSummary: 'United Kingdom',
 		enableGeneralInquiryForm: true
 	},
@@ -357,10 +357,7 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
 	dbInstance = drizzle(sqliteInstance, { schema });
 	ensureListingSlugs(dbInstance);
 	ensureDefaultStorefrontConfig(dbInstance);
-
-	if (!isTest && process.env.SEED_DEMO !== 'false') {
-		seedDemoCatalogIfEmpty(dbInstance);
-	}
+	removeLegacyDemoListings(dbInstance);
 
 	return dbInstance;
 }
@@ -468,14 +465,40 @@ export function ensureDefaultStorefrontConfig(db: BetterSQLite3Database<typeof s
 				updatedAt: now
 			})
 			.run();
-	} else if (!existing.aboutHeadline || !existing.aboutMarkdown) {
-		db.update(schema.storefrontConfig)
-			.set({
-				aboutHeadline: existing.aboutHeadline || DEFAULT_STOREFRONT_CONFIG.aboutPage.headline,
-				aboutMarkdown: existing.aboutMarkdown || DEFAULT_STOREFRONT_CONFIG.aboutPage.bodyMarkdown
-			})
-			.where(eq(schema.storefrontConfig.id, 1))
-			.run();
+	} else {
+		// Revert deprecated legacy default store name and headlines to generic defaults if unchanged
+		const updates: Partial<typeof schema.storefrontConfig.$inferInsert> = {};
+		if (existing.storeName === 'Coins on a Budget') {
+			updates.storeName = DEFAULT_STOREFRONT_CONFIG.branding.storeName;
+		}
+		if (
+			existing.tagline === 'Affordable British & World Coins and Stamps' ||
+			existing.tagline === 'Affordable Coins and More'
+		) {
+			updates.tagline = DEFAULT_STOREFRONT_CONFIG.branding.tagline;
+		}
+		if (existing.contactHeadline === 'Contact Coins on a Budget') {
+			updates.contactHeadline = DEFAULT_STOREFRONT_CONFIG.contactPage.headline;
+		}
+		if (existing.aboutHeadline === 'About Coins on a Budget') {
+			updates.aboutHeadline = DEFAULT_STOREFRONT_CONFIG.aboutPage.headline;
+		}
+		if (existing.publicEmail === 'michaelbavey1805@gmail.com') {
+			updates.publicEmail = DEFAULT_STOREFRONT_CONFIG.contactPage.publicEmail;
+		}
+		if (!existing.aboutHeadline) {
+			updates.aboutHeadline = DEFAULT_STOREFRONT_CONFIG.aboutPage.headline;
+		}
+		if (!existing.aboutMarkdown) {
+			updates.aboutMarkdown = DEFAULT_STOREFRONT_CONFIG.aboutPage.bodyMarkdown;
+		}
+		if (Object.keys(updates).length > 0) {
+			updates.updatedAt = new Date().toISOString();
+			db.update(schema.storefrontConfig)
+				.set(updates)
+				.where(eq(schema.storefrontConfig.id, 1))
+				.run();
+		}
 	}
 }
 
@@ -575,310 +598,18 @@ export function getStorefrontConfigPayload(
 	};
 }
 
-function seedDemoCatalogIfEmpty(db: BetterSQLite3Database<typeof schema>): void {
-	const existingListings = db.select().from(schema.listings).limit(1).all();
-	if (existingListings.length > 0) return;
+const LEGACY_DEMO_IDS = [
+	'lst_01J9A88B2C0000000000000001',
+	'lst_01J9A88B2C0000000000000002',
+	'lst_01J9A88B2C0000000000000003',
+	'lst_01J9A88B2C0000000000000004',
+	'lst_01J9A88B2C0000000000000005'
+];
 
-	const now = new Date().toISOString();
-	const sampleListings = [
-		{
-			id: 'lst_01J9A88B2C0000000000000001',
-			inventoryItemId: 'inv_8f92a1c0-4b3d-4e1a-9c2b-112233445566',
-			slug: '1902-great-britain-edward-vii-gold-sovereign-matte-proof',
-			status: 'ACTIVE',
-			targetChannel: 'ebay',
-			externalListingId: '123456789012',
-			externalUrl: 'https://www.ebay.co.uk/itm/123456789012',
-			askingPrice: 485.0,
-			currency: 'GBP',
-			pricingJson: JSON.stringify({
-				askingPrice: 485.0,
-				currency: 'GBP',
-				listingFormat: 'FIXED_PRICE',
-				bestOffer: {
-					enabled: true,
-					autoAcceptPrice: 465.0,
-					minimumOfferPrice: 440.0
-				}
-			}),
-			itemJson: JSON.stringify({
-				title: '1902 Great Britain Edward VII Gold Sovereign - Matte Proof',
-				categoryCode: 'COINS',
-				countryCode: 'GB',
-				countryName: 'Great Britain',
-				section: 'Milled Gold (Edward VII)',
-				set: '1902 Coronation Proof Set',
-				theme: 'Coronations & Monarchs',
-				issueYear: 1902,
-				faceValue: '1 Sovereign',
-				conditionCode: 'PF62',
-				conditionName: 'Proof 62',
-				certification: {
-					service: 'PCGS',
-					certNumber: '45891203',
-					grade: 'PR62',
-					verificationUrl: 'https://www.pcgs.com/cert/45891203'
-				},
-				catalogReferences: [
-					{ publisher: 'KM', code: '805' },
-					{ publisher: 'Spink', code: '3969' }
-				],
-				dataSource: {
-					provider: 'COLNECT',
-					externalId: '149823'
-				},
-				attributes: {
-					metal: 'Gold (.917)',
-					weightGrams: 7.988,
-					diameterMm: 22.05,
-					monarch: 'Edward VII',
-					mint: 'Royal Mint (London)'
-				},
-				sellerNotes: 'Attractive matte surfaces with crisp edge milling. Slab is scratch-free.',
-				imageHashes: [
-					{
-						hash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-						role: 'PRIMARY_OBVERSE',
-						caption: 'Obverse — Edward VII Bare Head Right'
-					},
-					{
-						hash: '8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4',
-						role: 'REVERSE',
-						caption: 'Reverse — St George & Dragon (Pistrucci)'
-					}
-				]
-			}),
-			createdAt: now,
-			updatedAt: now
-		},
-		{
-			id: 'lst_01J9A88B2C0000000000000002',
-			inventoryItemId: 'inv_3c44b2a1-9012-4d3e-8f11-998877665544',
-			slug: '1887-great-britain-queen-victoria-jubilee-head-silver-crown',
-			status: 'ACTIVE',
-			targetChannel: 'colnect',
-			externalListingId: 'cln_149899',
-			externalUrl: 'https://colnect.com/en/coins/coin/149899',
-			askingPrice: 125.0,
-			currency: 'GBP',
-			pricingJson: JSON.stringify({
-				askingPrice: 125.0,
-				currency: 'GBP',
-				listingFormat: 'FIXED_PRICE'
-			}),
-			itemJson: JSON.stringify({
-				title: '1887 Great Britain Queen Victoria Jubilee Head Silver Crown',
-				categoryCode: 'COINS',
-				countryCode: 'GB',
-				countryName: 'Great Britain',
-				section: 'Victorian Milled',
-				set: 'Jubilee Head Series',
-				theme: 'Royal Portraits',
-				issueYear: 1887,
-				faceValue: '1 Crown (5 Shillings)',
-				conditionCode: 'EF',
-				conditionName: 'Extremely Fine',
-				certification: {
-					service: 'RAW',
-					certNumber: '',
-					grade: 'EF'
-				},
-				catalogReferences: [{ publisher: 'Spink', code: '3921' }],
-				dataSource: {
-					provider: 'COLNECT',
-					externalId: '149899'
-				},
-				attributes: {
-					metal: 'Silver (.925)',
-					weightGrams: 28.28,
-					diameterMm: 38.61,
-					monarch: 'Victoria',
-					mint: 'Royal Mint (London)'
-				},
-				sellerNotes: 'Cabinet toned with subtle steel-blue peripheral iridescence.',
-				imageHashes: [
-					{
-						hash: '1111111111111111111111111111111111111111111111111111111111111111',
-						role: 'PRIMARY_OBVERSE',
-						caption: 'Obverse — Victoria Jubilee Bust'
-					},
-					{
-						hash: '2222222222222222222222222222222222222222222222222222222222222222',
-						role: 'REVERSE',
-						caption: 'Reverse — St George Slaying the Dragon'
-					}
-				]
-			}),
-			createdAt: now,
-			updatedAt: now
-		},
-		{
-			id: 'lst_01J9A88B2C0000000000000003',
-			inventoryItemId: 'inv_7a11c3d2-5544-4a2b-9c88-776655443322',
-			slug: '1947-bank-of-england-pound-5-white-note-peppiatt-london',
-			status: 'ACTIVE',
-			targetChannel: 'showcase',
-			externalListingId: 'lst_01J9A88B2C0000000000000003',
-			externalUrl: '/item/1947-bank-of-england-pound-5-white-note-peppiatt-london',
-			askingPrice: 340.0,
-			currency: 'GBP',
-			pricingJson: JSON.stringify({
-				askingPrice: 340.0,
-				currency: 'GBP',
-				listingFormat: 'FIXED_PRICE'
-			}),
-			itemJson: JSON.stringify({
-				title: '1947 Bank of England £5 White Note — Peppiatt (London)',
-				categoryCode: 'BANKNOTES',
-				countryCode: 'GB',
-				countryName: 'Great Britain',
-				section: 'White Notes',
-				set: 'Operation Bernhard Era',
-				theme: 'Classic British Currency',
-				issueYear: 1947,
-				faceValue: '£5',
-				conditionCode: 'PMG58',
-				conditionName: 'Choice About Uncirculated 58 EPQ',
-				certification: {
-					service: 'PMG',
-					certNumber: '8019234-004',
-					grade: '58 EPQ',
-					verificationUrl: 'https://www.pmgnotes.com/certlookup/8019234-004/58/'
-				},
-				catalogReferences: [{ publisher: 'Pick', code: '343' }],
-				attributes: {
-					issuer: 'Bank of England',
-					pickNumber: 'P-343',
-					chiefCashier: 'Kenneth O. Peppiatt',
-					watermark: 'Britannia'
-				},
-				sellerNotes: 'Crisp original paper with full deckled edges and bold black ink.',
-				imageHashes: [
-					{
-						hash: '3333333333333333333333333333333333333333333333333333333333333333',
-						role: 'PRIMARY_OBVERSE',
-						caption: 'Front — Bank of England White Five Pound Note'
-					},
-					{
-						hash: '4444444444444444444444444444444444444444444444444444444444444444',
-						role: 'REVERSE',
-						caption: 'Back — Uniface Reverse with Bank Stamp'
-					}
-				]
-			}),
-			createdAt: now,
-			updatedAt: now
-		},
-		{
-			id: 'lst_01J9A88B2C0000000000000004',
-			inventoryItemId: 'inv_9d88e7f6-1122-4c3b-8a99-001122334455',
-			slug: '1840-great-britain-1d-penny-black-plate-4-lettering-q-j-four-full-margins',
-			status: 'ACTIVE',
-			targetChannel: 'ebay',
-			externalListingId: '123456789099',
-			externalUrl: 'https://www.ebay.co.uk/itm/123456789099',
-			askingPrice: 290.0,
-			currency: 'GBP',
-			pricingJson: JSON.stringify({
-				askingPrice: 290.0,
-				currency: 'GBP',
-				listingFormat: 'FIXED_PRICE'
-			}),
-			itemJson: JSON.stringify({
-				title: '1840 Great Britain 1d Penny Black Plate 4 (Lettering Q-J) Four Full Margins',
-				categoryCode: 'STAMPS',
-				countryCode: 'GB',
-				countryName: 'Great Britain',
-				section: 'Line-Engraved Victorian',
-				set: 'Penny Black Plate 4',
-				theme: 'World First Stamp Classics',
-				issueYear: 1840,
-				faceValue: '1d (One Penny)',
-				conditionCode: 'VF_USED',
-				conditionName: 'Very Fine Used (Red Maltese Cross)',
-				catalogReferences: [
-					{ publisher: 'SG', code: '2' },
-					{ publisher: 'Scott', code: '1' }
-				],
-				attributes: {
-					era: 'Queen Victoria (Line Engraved)',
-					perforation: 'Imperforate',
-					gumCondition: 'Used',
-					scottSgNumber: 'SG 2 / Scott 1',
-					plate: 'Plate 4'
-				},
-				sellerNotes: 'Clear four-margin example cancelled with a neat ruby-red Maltese Cross.',
-				imageHashes: [
-					{
-						hash: '5555555555555555555555555555555555555555555555555555555555555555',
-						role: 'PRIMARY_OBVERSE',
-						caption: 'Front — 1840 1d Penny Black (Q-J) with Red Maltese Cross'
-					},
-					{
-						hash: '6666666666666666666666666666666666666666666666666666666666666666',
-						role: 'REVERSE',
-						caption: 'Back — Small Crown Watermark & Clean Paper'
-					}
-				]
-			}),
-			createdAt: now,
-			updatedAt: now
-		},
-		{
-			id: 'lst_01J9A88B2C0000000000000005',
-			inventoryItemId: 'inv_1a2b3c4d-5e6f-7a8b-9c0d-112233445566',
-			slug: 'ah1310-1893-persia-qajar-nasir-al-din-shah-silver-5-qirans',
-			status: 'ACTIVE',
-			targetChannel: 'showcase',
-			externalListingId: 'lst_01J9A88B2C0000000000000005',
-			externalUrl: '/item/ah1310-1893-persia-qajar-nasir-al-din-shah-silver-5-qirans',
-			askingPrice: 195.0,
-			currency: 'GBP',
-			pricingJson: JSON.stringify({
-				askingPrice: 195.0,
-				currency: 'GBP',
-				listingFormat: 'FIXED_PRICE'
-			}),
-			itemJson: JSON.stringify({
-				title: 'AH1310 (1893) Persia Qajar Nasir al-Din Shah Silver 5 Qirans',
-				categoryCode: 'COINS',
-				countryCode: 'IR',
-				countryName: 'Iran (Persia)',
-				section: 'Qajar Dynasty',
-				set: 'Imperial Lion and Sun Series',
-				theme: 'Persian Numismatics',
-				issueYear: 1893,
-				faceValue: '5 Qirans',
-				conditionCode: 'VF35',
-				conditionName: 'Very Fine 35',
-				catalogReferences: [{ publisher: 'KM', code: '976' }],
-				attributes: {
-					metal: 'Silver (.900)',
-					weightGrams: 23.0,
-					diameterMm: 36.0,
-					monarch: 'Nasir al-Din Shah Qajar',
-					mint: 'Tehran'
-				},
-				sellerNotes: 'Crisp Lion and Sun emblem holding curved scimitar with bright crown. Direct reserve available via PayPal request, cheque, or postal order.',
-				imageHashes: [
-					{
-						hash: '7777777777777777777777777777777777777777777777777777777777777777',
-						role: 'PRIMARY_OBVERSE',
-						caption: 'Obverse — Radiate Lion and Sun with Scimitar and Qajar Crown'
-					},
-					{
-						hash: '8888888888888888888888888888888888888888888888888888888888888888',
-						role: 'REVERSE',
-						caption: 'Reverse — Persian Inscription & Date AH1310 within Wreath'
-					}
-				]
-			}),
-			createdAt: now,
-			updatedAt: now
+export function removeLegacyDemoListings(db: BetterSQLite3Database<typeof schema>): void {
+	try {
+		for (const id of LEGACY_DEMO_IDS) {
+			db.delete(schema.listings).where(eq(schema.listings.id, id)).run();
 		}
-	];
-
-	for (const listing of sampleListings) {
-		db.insert(schema.listings).values(listing).run();
-	}
+	} catch {}
 }
