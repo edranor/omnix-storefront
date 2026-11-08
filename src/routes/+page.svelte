@@ -828,11 +828,11 @@
 											🌐
 										</span>
 									{/if}
-									<span class="font-semibold text-sm text-[#041E49] group-hover:text-[#1976D2] transition leading-snug">
+									<span class="font-medium text-sm text-stone-700 group-hover:text-[#1976D2] transition leading-snug">
 										{country.name}
 									</span>
 								</div>
-								<span class="inline-flex items-center rounded-full border border-[#CDE5FF] bg-[#E8F2FF] px-2.5 py-0.5 text-xs font-semibold text-[#003355] shrink-0">
+								<span class="inline-flex items-center rounded-full border border-stone-200/80 bg-stone-50 px-2.5 py-0.5 text-xs font-medium text-stone-600 group-hover:border-[#CDE5FF] group-hover:bg-[#E8F2FF] group-hover:text-[#003355] transition shrink-0">
 									{country.count}
 								</span>
 							</button>

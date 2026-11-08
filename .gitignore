@@ -15,6 +15,7 @@ dist-ssr
 
 # SvelteKit build artifacts
 .svelte-kit
+build
 
 # Local databases and media storage
 data/

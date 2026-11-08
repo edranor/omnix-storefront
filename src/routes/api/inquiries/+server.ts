@@ -19,7 +19,7 @@ const BLOCKED_EMAIL_DOMAINS = new Set([
 	'sharklasers.com'
 ]);
 
-export function isValidCustomerEmail(email: string): boolean {
+function isValidCustomerEmail(email: string): boolean {
 	const trimmed = email.trim().toLowerCase();
 	if (trimmed.length < 5 || trimmed.length > 254) return false;
 	const emailRegex = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;

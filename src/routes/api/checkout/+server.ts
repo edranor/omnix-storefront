@@ -10,7 +10,7 @@ import {
 	orders,
 	syncEvents
 } from '$lib/server/db/schema';
-import { sendTransactionalEmail } from '$lib/server/email';
+import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
@@ -476,10 +476,19 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			})
 			.run();
 
+		const placeholders = {
+			storeName: config.branding.storeName,
+			orderNumber,
+			customerName: customerRow.name,
+			itemCount: resolvedListings.length,
+			totalAmount: totalAmount.toFixed(2)
+		};
+		const subTpl = config.emailTemplates?.invoiceSubject || `${config.branding.storeName} — Invoice Order Received (${orderNumber})`;
+		const bodyTpl = config.emailTemplates?.invoiceBody || `Hello ${customerRow.name},\n\nThank you for your order ${orderNumber} (${resolvedListings.length} item(s), Total: £${totalAmount.toFixed(2)}).\n\nYour items are reserved while we prepare and send your invoice.\n\nBest regards,\n${config.branding.storeName}`;
 		await sendTransactionalEmail({
 			to: customerRow.email,
-			subject: `${config.branding.storeName} — Invoice Order Received (${orderNumber})`,
-			text: `Hello ${customerRow.name},\n\nThank you for your order ${orderNumber} (${resolvedListings.length} item(s), Total: £${totalAmount.toFixed(2)}).\n\nYour items are reserved while we prepare and send your invoice.\n\nBest regards,\n${config.branding.storeName}`
+			subject: interpolateEmailTemplate(subTpl, placeholders),
+			text: interpolateEmailTemplate(bodyTpl, placeholders)
 		});
 
 		notifyBackofficeSync('ORDER_CREATED', orderId);

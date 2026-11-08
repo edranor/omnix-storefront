@@ -1,0 +1,29 @@
+services:
+  storefront:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: omnix-storefront
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      # Persists SQLite database file and coin images across container updates
+      - ./data:/app/data
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOST=0.0.0.0
+      - DATABASE_URL=/app/data/omnix-storefront.db
+      - IMAGE_STORAGE_DIR=/app/data/images
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

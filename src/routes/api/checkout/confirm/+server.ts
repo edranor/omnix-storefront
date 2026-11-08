@@ -8,7 +8,7 @@ import {
 	orders,
 	syncEvents
 } from '$lib/server/db/schema';
-import { sendTransactionalEmail } from '$lib/server/email';
+import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
@@ -172,10 +172,20 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		.run();
 
 	const config = getStorefrontConfigPayload(db);
+	const placeholders = {
+		storeName: config.branding.storeName,
+		orderNumber: orderRow.orderNumber,
+		customerName: orderRow.customerName,
+		paymentMethod: orderRow.paymentMethod,
+		totalAmount: orderRow.totalAmount.toFixed(2),
+		shippingAddress: formattedAddress
+	};
+	const subTpl = config.emailTemplates?.paymentSubject || `${config.branding.storeName} — Payment Confirmed for Order ${orderRow.orderNumber}`;
+	const bodyTpl = config.emailTemplates?.paymentBody || `Hello ${orderRow.customerName},\n\nWe have received your ${orderRow.paymentMethod} payment of £${orderRow.totalAmount.toFixed(2)} for Order ${orderRow.orderNumber}.\n\nYour items are now being prepared for dispatch to:\n${formattedAddress}\n\nBest regards,\n${config.branding.storeName}`;
 	await sendTransactionalEmail({
 		to: orderRow.customerEmail,
-		subject: `${config.branding.storeName} — Payment Confirmed for Order ${orderRow.orderNumber}`,
-		text: `Hello ${orderRow.customerName},\n\nWe have received your ${orderRow.paymentMethod} payment of £${orderRow.totalAmount.toFixed(2)} for Order ${orderRow.orderNumber}.\n\nYour items are now being prepared for dispatch to:\n${formattedAddress}\n\nBest regards,\n${config.branding.storeName}`
+		subject: interpolateEmailTemplate(subTpl, placeholders),
+		text: interpolateEmailTemplate(bodyTpl, placeholders)
 	});
 
 	notifyBackofficeSync('ORDER_UPDATED', orderRow.id);

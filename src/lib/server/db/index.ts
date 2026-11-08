@@ -54,6 +54,17 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig = {
 	enableInvoice: true
 };
 
+export interface EmailTemplatesConfig {
+	dispatchedSubject?: string;
+	dispatchedBody?: string;
+	invoiceSubject?: string;
+	invoiceBody?: string;
+	paymentSubject?: string;
+	paymentBody?: string;
+	enquiryReplySubject?: string;
+	enquiryReplyBody?: string;
+}
+
 export interface StorefrontConfigPayload {
 	branding: {
 		storeName: string;
@@ -83,6 +94,7 @@ export interface StorefrontConfigPayload {
 	priceBands?: PriceBandConfig[];
 	shippingRates: ShippingRateConfig;
 	paymentMethods?: PaymentMethodConfig;
+	emailTemplates?: EmailTemplatesConfig;
 }
 
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfigPayload = {
@@ -115,7 +127,18 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfigPayload = {
 		requireTermsAcknowledgementOnInquiry: true
 	},
 	shippingRates: DEFAULT_SHIPPING_RATES,
-	paymentMethods: DEFAULT_PAYMENT_METHODS
+	paymentMethods: DEFAULT_PAYMENT_METHODS,
+	emailTemplates: {
+		dispatchedSubject: '{storeName} — Order {orderNumber} Dispatched',
+		dispatchedBody:
+			'Hello {customerName},\n\nGreat news! Your order {orderNumber} has been dispatched via {shippingMethod}.{trackingInfo}\n\nThank you for collecting with {storeName}!',
+		invoiceSubject: '{storeName} — Invoice Order Received ({orderNumber})',
+		invoiceBody:
+			'Hello {customerName},\n\nThank you for your order {orderNumber} ({itemCount} item(s), Total: £{totalAmount}).\n\nYour items are reserved while we prepare and send your invoice.\n\nBest regards,\n{storeName}',
+		paymentSubject: '{storeName} — Payment Confirmed for Order {orderNumber}',
+		paymentBody:
+			'Hello {customerName},\n\nWe have received your {paymentMethod} payment of £{totalAmount} for Order {orderNumber}.\n\nYour items are now being prepared for dispatch to:\n{shippingAddress}\n\nBest regards,\n{storeName}'
+	}
 };
 
 let sqliteInstance: Database.Database | null = null;
@@ -141,6 +164,7 @@ CREATE TABLE IF NOT EXISTS storefront_config (
 	require_terms_ack INTEGER NOT NULL DEFAULT 1,
 	about_headline TEXT,
 	about_markdown TEXT,
+	email_templates_json TEXT,
 	updated_at TEXT NOT NULL
 );
 
@@ -315,6 +339,9 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN payment_methods_json TEXT');
 	} catch {}
 	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN email_templates_json TEXT');
+	} catch {}
+	try {
 		sqliteInstance.exec('ALTER TABLE listings ADD COLUMN slug TEXT');
 	} catch {}
 	try {
@@ -358,6 +385,9 @@ export function resetDbForTesting(): BetterSQLite3Database<typeof schema> {
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN payment_methods_json TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN email_templates_json TEXT');
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE listings ADD COLUMN slug TEXT');
@@ -526,6 +556,20 @@ export function getStorefrontConfigPayload(
 				};
 			} catch {
 				return { ...DEFAULT_PAYMENT_METHODS };
+			}
+		})(),
+		emailTemplates: (() => {
+			if (!row.emailTemplatesJson) {
+				return DEFAULT_STOREFRONT_CONFIG.emailTemplates;
+			}
+			try {
+				const parsed = JSON.parse(row.emailTemplatesJson) as Partial<EmailTemplatesConfig>;
+				return {
+					...DEFAULT_STOREFRONT_CONFIG.emailTemplates,
+					...parsed
+				};
+			} catch {
+				return DEFAULT_STOREFRONT_CONFIG.emailTemplates;
 			}
 		})()
 	};

@@ -15,6 +15,16 @@ export function isDevEmailPreviewEnabled(): boolean {
 	return process.env.NODE_ENV !== 'production';
 }
 
+export function interpolateEmailTemplate(
+	template: string,
+	vars: Record<string, string | number | undefined | null>
+): string {
+	return template.replace(/\{(\w+)\}/g, (match, key) => {
+		const val = vars[key];
+		return val !== undefined && val !== null ? String(val) : match;
+	});
+}
+
 export function getLatestDevVerificationCode(email: string): string | null {
 	if (!isDevEmailPreviewEnabled()) return null;
 	const clean = email.trim().toLowerCase();

@@ -1,0 +1,25 @@
+# Version control & IDE
+.git
+.gitignore
+.idea
+.vscode
+
+# Dependencies & build output
+node_modules
+build
+.svelte-kit
+
+# Persistent application data (mounted as volume instead)
+data
+
+# Environment & local credentials
+.env
+.env.*
+!.env.example
+
+# Logs and tests
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+coverage
+test

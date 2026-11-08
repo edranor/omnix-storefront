@@ -69,6 +69,12 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 				...body.paymentMethods
 		  }) : null)
 		: undefined;
+	const nextEmailTemplatesJson = body.emailTemplates !== undefined
+		? (body.emailTemplates ? JSON.stringify({
+				...current.emailTemplates,
+				...body.emailTemplates
+		  }) : null)
+		: undefined;
 
 	const now = new Date().toISOString();
 	const updateValues: Record<string, any> = {
@@ -99,6 +105,9 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	}
 	if (nextPaymentMethodsJson !== undefined) {
 		updateValues.paymentMethodsJson = nextPaymentMethodsJson;
+	}
+	if (nextEmailTemplatesJson !== undefined) {
+		updateValues.emailTemplatesJson = nextEmailTemplatesJson;
 	}
 
 	db.update(storefrontConfig)

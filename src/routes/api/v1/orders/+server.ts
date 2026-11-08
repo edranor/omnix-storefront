@@ -4,7 +4,7 @@ import { verifyBearerToken } from '$lib/server/auth/apiAuth';
 import { expireStaleCheckoutLocks } from '$lib/server/auth/customerAuth';
 import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import { listings, orderItems, orders } from '$lib/server/db/schema';
-import { sendTransactionalEmail } from '$lib/server/email';
+import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
 
 export const GET: RequestHandler = async ({ request, platform }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -130,16 +130,35 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 		const trackingLine = body.trackingNumber
 			? `\nTracking Reference: ${body.trackingNumber}\n`
 			: '\n';
+		const placeholders = {
+			storeName: config.branding.storeName,
+			orderNumber: existing.orderNumber,
+			customerName: existing.customerName,
+			shippingMethod: existing.shippingLabel,
+			trackingInfo: trackingLine,
+			totalAmount: existing.totalAmount.toFixed(2),
+			paymentMethod: existing.paymentMethod
+		};
+		const subTpl = config.emailTemplates?.dispatchedSubject || `${config.branding.storeName} — Order ${existing.orderNumber} Dispatched`;
+		const bodyTpl = config.emailTemplates?.dispatchedBody || `Hello {customerName},\n\nGreat news! Your order {orderNumber} has been dispatched via {shippingMethod}.{trackingInfo}\n\nThank you for collecting with {storeName}!`;
 		await sendTransactionalEmail({
 			to: existing.customerEmail,
-			subject: `${config.branding.storeName} — Order ${existing.orderNumber} Dispatched`,
-			text: `Hello ${existing.customerName},\n\nGreat news! Your order ${existing.orderNumber} has been dispatched via ${existing.shippingLabel}.${trackingLine}\nThank you for collecting with ${config.branding.storeName}!`
+			subject: interpolateEmailTemplate(subTpl, placeholders),
+			text: interpolateEmailTemplate(bodyTpl, placeholders)
 		});
 	} else if (body.invoiceSent && !existing.invoiceSentAt) {
+		const placeholders = {
+			storeName: config.branding.storeName,
+			orderNumber: existing.orderNumber,
+			customerName: existing.customerName,
+			totalAmount: existing.totalAmount.toFixed(2)
+		};
+		const subTpl = config.emailTemplates?.invoiceSubject || `${config.branding.storeName} — Invoice for Order ${existing.orderNumber}`;
+		const bodyTpl = config.emailTemplates?.invoiceBody || `Hello {customerName},\n\nYour invoice for Order {orderNumber} (Total: £{totalAmount}) has been issued.\n\nBest regards,\n{storeName}`;
 		await sendTransactionalEmail({
 			to: existing.customerEmail,
-			subject: `${config.branding.storeName} — Invoice for Order ${existing.orderNumber}`,
-			text: `Hello ${existing.customerName},\n\nYour invoice for Order ${existing.orderNumber} (Total: £${existing.totalAmount.toFixed(2)}) has been issued.\n\nBest regards,\n${config.branding.storeName}`
+			subject: interpolateEmailTemplate(subTpl, placeholders),
+			text: interpolateEmailTemplate(bodyTpl, placeholders)
 		});
 	}
 
