@@ -6,7 +6,8 @@ services:
     container_name: omnix-storefront
     restart: unless-stopped
     ports:
-      - "${PORT:-3000}:3000"
+      # Bind to localhost only so traffic is strictly routed through Nginx / protected by UFW
+      - "127.0.0.1:${PORT:-3000}:3000"
     volumes:
       # Persists SQLite database file and coin images across container updates
       - ./data:/app/data
