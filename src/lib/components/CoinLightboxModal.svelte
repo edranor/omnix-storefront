@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
-	import { getDisplayFaceValue } from '$lib/utils/numismatics';
+	import { formatNumismaticTitle, getDisplayFaceValue } from '$lib/utils/numismatics';
 
 	interface Props {
 		open: boolean;
@@ -38,7 +38,7 @@
 			item.issueYear ? String(item.issueYear) : null,
 			getDisplayFaceValue(item)
 		].filter(Boolean);
-		return parts.length > 0 ? parts.join(' ') : item.title;
+		return parts.length > 0 ? parts.join(' ') : formatNumismaticTitle(item.title, item.countryName);
 	});
 
 	const isAlreadyOnListingPage = $derived(
@@ -241,8 +241,8 @@
 						{#if item.issueYear}
 							<span>• {item.issueYear}</span>
 						{/if}
-						{#if item.faceValue}
-							<span>• {item.faceValue}</span>
+						{#if item.faceValue || item.faceValueInscription}
+							<span>• {getDisplayFaceValue(item)}</span>
 						{/if}
 					</div>
 				</div>

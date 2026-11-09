@@ -103,6 +103,7 @@
 				params.set(key, value);
 			}
 		}
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 		if (onCloseDrawer) onCloseDrawer();

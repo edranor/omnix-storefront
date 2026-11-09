@@ -174,18 +174,27 @@
 						</div>
 					</div>
 
-					<a
-						href={data.customer && data.customer.emailVerified ? '/checkout' : '/login?redirect=/checkout'}
-						class="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-[#1976D2] px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0] {!meetsMinimum ? 'pointer-events-none opacity-50' : ''}"
-					>
-						<span>
-							{#if !meetsMinimum}
-								Add {formatCurrency(amountNeededToMeetMinimum)} to reach minimum
-							{:else}
+					{#if meetsMinimum}
+						<a
+							href={data.customer && data.customer.emailVerified ? '/checkout' : '/login?redirect=/checkout'}
+							class="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-[#1976D2] px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0]"
+						>
+							<span>
 								Proceed to Checkout ({formatCurrency(basketSubtotal)}) →
-							{/if}
-						</span>
-					</a>
+							</span>
+						</a>
+					{:else}
+						<button
+							type="button"
+							disabled
+							aria-disabled="true"
+							class="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-[#1976D2] px-5 py-3 text-sm font-bold text-white shadow-xs opacity-50 cursor-not-allowed"
+						>
+							<span>
+								Add {formatCurrency(amountNeededToMeetMinimum)} to reach minimum
+							</span>
+						</button>
+					{/if}
 
 					<div class="mt-4 text-center text-[11px] text-stone-400">
 						Insured postage options and delivery address entered on next step.

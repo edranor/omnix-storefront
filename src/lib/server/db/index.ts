@@ -7,39 +7,18 @@ import * as schema from './schema';
 import { slugify } from '../../utils/slug';
 import type { PriceBandConfig } from '../../utils/priceBands';
 export type { PriceBandConfig } from '../../utils/priceBands';
-
-export interface ShippingRateOption {
-	id: string;
-	label: string;
-	amount: number;
-}
-
-export interface ShippingRateConfig {
-	options: ShippingRateOption[];
-	ukRate: number;
-	europeRate: number;
-	restOfWorldRate: number;
-	currency: string;
-	restrictedDestinationNotice: string;
-	minimumBundleValue?: number;
-}
-
-export const DEFAULT_SHIPPING_RATE_OPTIONS: ShippingRateOption[] = [
-	{ id: 'uk_1st', label: 'Royal Mail 1st Class (UK only)', amount: 1.25 },
-	{ id: 'uk_signed', label: 'Royal Mail Signed For (UK only)', amount: 2.95 },
-	{ id: 'europe', label: 'Royal Mail (Europe)', amount: 4.0 },
-	{ id: 'row', label: 'Royal Mail (Rest of the World)', amount: 6.0 }
-];
-
-export const DEFAULT_SHIPPING_RATES: ShippingRateConfig = {
-	options: DEFAULT_SHIPPING_RATE_OPTIONS,
-	ukRate: 1.25,
-	europeRate: 4.0,
-	restOfWorldRate: 6.0,
-	currency: 'GBP',
-	restrictedDestinationNotice:
-		'Unfortunately I can no longer because of losses in the post send items to Russia unless it is clearly understood that the buyer stands all losses.',
-	minimumBundleValue: 5.0
+import {
+	DEFAULT_SHIPPING_RATES,
+	DEFAULT_SHIPPING_RATE_OPTIONS,
+	type ShippingRateConfig,
+	type ShippingRateOption
+} from '../plugins/types';
+import { pluginRegistry } from '../plugins/PluginRegistry';
+export {
+	DEFAULT_SHIPPING_RATES,
+	DEFAULT_SHIPPING_RATE_OPTIONS,
+	type ShippingRateConfig,
+	type ShippingRateOption
 };
 
 export interface PaymentMethodConfig {
@@ -281,6 +260,8 @@ CREATE TABLE IF NOT EXISTS orders (
 	shipping_option_id TEXT NOT NULL,
 	shipping_label TEXT NOT NULL,
 	shipping_amount REAL NOT NULL,
+	tax_amount REAL NOT NULL DEFAULT 0.0,
+	tax_label TEXT,
 	total_amount REAL NOT NULL,
 	currency TEXT NOT NULL DEFAULT 'GBP',
 	shipping_address_json TEXT NOT NULL,
@@ -304,6 +285,17 @@ CREATE TABLE IF NOT EXISTS order_items (
 	price REAL NOT NULL,
 	currency TEXT NOT NULL DEFAULT 'GBP',
 	primary_image_hash TEXT
+);
+
+CREATE TABLE IF NOT EXISTS plugin_config (
+	plugin_id TEXT PRIMARY KEY,
+	plugin_type TEXT NOT NULL,
+	name TEXT NOT NULL,
+	description TEXT,
+	is_enabled INTEGER NOT NULL DEFAULT 1,
+	is_default INTEGER NOT NULL DEFAULT 0,
+	config_json TEXT NOT NULL,
+	updated_at TEXT NOT NULL
 );
 `;
 
@@ -353,10 +345,17 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
 	try {
 		sqliteInstance.exec('CREATE INDEX IF NOT EXISTS idx_listings_sku ON listings(sku)');
 	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE orders ADD COLUMN tax_amount REAL NOT NULL DEFAULT 0.0');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE orders ADD COLUMN tax_label TEXT');
+	} catch {}
 
 	dbInstance = drizzle(sqliteInstance, { schema });
 	ensureListingSlugs(dbInstance);
 	ensureDefaultStorefrontConfig(dbInstance);
+	pluginRegistry.ensureDefaultPlugins(dbInstance);
 	removeLegacyDemoListings(dbInstance);
 
 	return dbInstance;
@@ -398,9 +397,16 @@ export function resetDbForTesting(): BetterSQLite3Database<typeof schema> {
 	try {
 		sqliteInstance.exec('CREATE INDEX IF NOT EXISTS idx_listings_sku ON listings(sku)');
 	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE orders ADD COLUMN tax_amount REAL NOT NULL DEFAULT 0.0');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE orders ADD COLUMN tax_label TEXT');
+	} catch {}
 	dbInstance = drizzle(sqliteInstance, { schema });
 	ensureListingSlugs(dbInstance);
 	ensureDefaultStorefrontConfig(dbInstance);
+	pluginRegistry.ensureDefaultPlugins(dbInstance);
 	return dbInstance;
 }
 
@@ -539,33 +545,7 @@ export function getStorefrontConfigPayload(
 			requireTermsAcknowledgementOnInquiry: Boolean(row.requireTermsAck)
 		},
 		priceBands: row.priceBandsJson ? (JSON.parse(row.priceBandsJson) as PriceBandConfig[]) : undefined,
-		shippingRates: (() => {
-			if (!row.shippingRatesJson) {
-				return {
-					...DEFAULT_SHIPPING_RATES,
-					options: [...DEFAULT_SHIPPING_RATE_OPTIONS]
-				};
-			}
-			try {
-				const parsed = JSON.parse(row.shippingRatesJson) as Partial<ShippingRateConfig>;
-				const options =
-					Array.isArray(parsed.options) && parsed.options.length > 0
-						? parsed.options
-						: [...DEFAULT_SHIPPING_RATE_OPTIONS];
-				return {
-					...DEFAULT_SHIPPING_RATES,
-					...parsed,
-					options,
-					restrictedDestinationNotice:
-						parsed.restrictedDestinationNotice ?? DEFAULT_SHIPPING_RATES.restrictedDestinationNotice
-				};
-			} catch {
-				return {
-					...DEFAULT_SHIPPING_RATES,
-					options: [...DEFAULT_SHIPPING_RATE_OPTIONS]
-				};
-			}
-		})(),
+		shippingRates: pluginRegistry.getFlatRateShippingConfig(db),
 		paymentMethods: (() => {
 			if (!row.paymentMethodsJson) {
 				return { ...DEFAULT_PAYMENT_METHODS };

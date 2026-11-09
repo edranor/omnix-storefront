@@ -5,15 +5,18 @@ import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
  * to readable Title Case denomination names.
  */
 export const GB_INSCRIPTIONS: Record<string, string> = {
-	'1 Farthing': 'One Farthing',
-	'Farthing': 'One Farthing',
-	'1/4d': 'One Farthing',
-	'¼d': 'One Farthing',
-	'½d': 'Half Penny',
-	'1/2d': 'Half Penny',
-	'Halfpenny': 'Half Penny',
-	'1d': 'One Penny',
-	'Penny': 'One Penny',
+	'1 Farthing': 'Farthing',
+	'Farthing': 'Farthing',
+	'One Farthing': 'Farthing',
+	'1/4d': 'Farthing',
+	'¼d': 'Farthing',
+	'½d': 'Halfpenny',
+	'1/2d': 'Halfpenny',
+	'Halfpenny': 'Halfpenny',
+	'Half Penny': 'Halfpenny',
+	'1d': 'Penny',
+	'Penny': 'Penny',
+	'One Penny': 'Penny',
 	'3d': 'Threepence',
 	'Threepence': 'Threepence',
 	'4d': 'Fourpence',
@@ -21,18 +24,20 @@ export const GB_INSCRIPTIONS: Record<string, string> = {
 	'Groat': 'Fourpence',
 	'6d': 'Sixpence',
 	'Sixpence': 'Sixpence',
-	'1/-': 'One Shilling',
-	'1 Shilling': 'One Shilling',
-	'Shilling': 'One Shilling',
+	'1/-': 'Shilling',
+	'1 Shilling': 'Shilling',
+	'One Shilling': 'Shilling',
+	'Shilling': 'Shilling',
 	'2/-': 'Two Shillings',
 	'2 Shillings': 'Two Shillings',
 	'Florin': 'Two Shillings',
 	'2/6': 'Half Crown',
 	'Half Crown': 'Half Crown',
-	'5/-': 'Five Shillings',
-	'5 Shillings': 'Five Shillings',
-	'Crown': 'Five Shillings',
-	'1 Crown': 'Five Shillings',
+	'5/-': 'Crown',
+	'5 Shillings': 'Crown',
+	'Crown': 'Crown',
+	'1 Crown': 'Crown',
+	'One Crown': 'Crown',
 	'½p': 'Half Penny',
 	'1/2p': 'Half Penny',
 	'1p': 'One Penny',
@@ -229,8 +234,22 @@ export function getDisplayGradeLabel(
 export function getDisplayFaceValue(item?: Partial<ListingItemDetails> | null): string {
 	if (!item) return '';
 
-	if (item.faceValueInscription && item.faceValueInscription.trim()) {
-		return toTitleCaseIfAllCaps(item.faceValueInscription);
+	const rawInscription = item.faceValueInscription && item.faceValueInscription.trim();
+	if (rawInscription) {
+		const titleCased = toTitleCaseIfAllCaps(rawInscription);
+		if (GB_INSCRIPTIONS[titleCased]) {
+			return GB_INSCRIPTIONS[titleCased];
+		}
+		if (/^1\s+Farthing$/i.test(titleCased) || /^One\s+Farthing$/i.test(titleCased)) {
+			return 'Farthing';
+		}
+		if (/^1\s+Shilling$/i.test(titleCased) || /^One\s+Shilling$/i.test(titleCased)) {
+			return 'Shilling';
+		}
+		if (/^One\s+Penny$/i.test(titleCased)) {
+			return 'Penny';
+		}
+		return titleCased;
 	}
 
 	const fv = (item.faceValue || '').trim();
@@ -242,63 +261,157 @@ export function getDisplayFaceValue(item?: Partial<ListingItemDetails> | null): 
 		}
 	}
 
+	if (fv) {
+		if (GB_INSCRIPTIONS[fv]) {
+			return GB_INSCRIPTIONS[fv];
+		}
+		if (/^1\s+Farthing$/i.test(fv) || /^One\s+Farthing$/i.test(fv)) {
+			return 'Farthing';
+		}
+		if (/^1\s+Shilling$/i.test(fv) || /^One\s+Shilling$/i.test(fv)) {
+			return 'Shilling';
+		}
+		if (/^One\s+Penny$/i.test(fv)) {
+			return 'Penny';
+		}
+	}
+
 	return toTitleCaseIfAllCaps(fv) || item.title || '';
 }
 
 const KNOWN_MULTIWORD_COUNTRIES = [
+	'british virgin islands',
+	'british caribbean territories',
+	'british caribbean terr',
+	'british caribbean',
+	'british west africa',
+	'british north borneo',
+	'british guiana',
+	'british honduras',
+	'british india',
+	'cayman islands',
+	'central african republic',
+	'central africa',
+	'channel islands',
+	'china peoples rep',
+	'china republic',
+	'cook islands',
+	'cook island',
+	'costa rica',
+	'czech slovak fed rep',
+	'czech socialist republic',
+	'czech republic',
+	'dominican republic',
+	'east caribbean states',
+	'east caribbean',
+	'east africa',
+	'east germany',
+	'el salvador',
+	'equatorial guinea',
+	'falkland islands',
+	'faroe islands',
+	'french equatorial africa',
+	'french indo-china',
+	'french polynesia',
+	'french somaliland',
+	'french west africa',
+	'german east africa',
 	'great britain',
+	'hong kong',
+	'india states',
+	'isle of man',
+	'ivory coast',
+	'malaya & british borneo',
+	'marshall islands',
+	'netherlands antilles',
+	'netherlands east indies',
+	'new caledonia',
+	'new hebrides',
+	'new zealand',
+	'north korea',
+	'north vietnam',
+	'northern ireland',
+	'papua new guinea',
+	'puerto rico',
+	'rhodesia & nyasaland',
+	'saint helena',
+	'san marino',
+	'sao tome & principe',
+	'saudi arabia',
+	'sierra leone',
+	'solomon islands',
+	'south africa',
+	'south arabia',
+	'south korea',
+	'south vietnam',
+	'southern rhodesia',
+	'soviet union',
+	'sri lanka',
+	'st. helena & ascension',
+	'st helena & ascension',
+	'st. helena',
+	'st helena',
+	'straits settlements',
+	'trinidad & tobago',
+	'trinidad and tobago',
+	'turks & caicos',
+	'united arab emirates',
 	'united kingdom',
 	'united states',
-	'south africa',
-	'new zealand',
-	'isle of man',
-	'east africa',
-	'central africa',
+	'vatican city',
 	'west africa',
-	'hong kong',
-	'czech republic',
-	'saudi arabia',
-	'sri lanka',
-	'costa rica',
-	'puerto rico',
-	'sierra leone',
-	'papua new guinea',
-	'trinidad & tobago',
-	'dominican republic',
-	'falkland islands',
-	'cayman islands',
-	'cook islands',
-	'solomon islands',
-	'british virgin islands',
-	'british west africa',
-	'british caribbean',
-	'east caribbean',
-	'french indo-china',
-	'french west africa',
-	'french polynesia',
-	'german east africa',
-	'saint helena',
-	'st helena',
-	'st. helena',
-	'channel islands'
-];
+	'west germany',
+	'western samoa'
+].sort((a, b) => b.length - a.length);
+
+/**
+ * Normalizes pre-decimal single-unit denominations like:
+ * "One Farthing" / "1 Farthing" -> "Farthing"
+ * "One Shilling" / "1 Shilling" -> "Shilling"
+ * "One Penny" -> "Penny"
+ * "Half Penny" -> "Halfpenny"
+ * "One Crown" / "1 Crown" -> "Crown"
+ */
+export function normalizeDenominationName(denomination?: string | null): string {
+	if (!denomination || typeof denomination !== 'string') return '';
+	const trimmed = denomination.trim();
+	if (/^(?:1|One)\s+Farthing$/i.test(trimmed)) return 'Farthing';
+	if (/^(?:1|One)\s+Shilling$/i.test(trimmed)) return 'Shilling';
+	if (/^(?:1|One)\s+Penny$/i.test(trimmed)) return 'Penny';
+	if (/^Half\s+Penny$/i.test(trimmed)) return 'Halfpenny';
+	if (/^(?:1|One)\s+Crown$/i.test(trimmed)) return 'Crown';
+	return trimmed;
+}
 
 /**
  * Ensures a coin/numismatic item title has the year before the face value / denomination:
  * e.g. "Great Britain Half Crown 1944 (GVF)" -> "Great Britain 1944 Half Crown (GVF)"
- * e.g. "Bahrain 5 Fils 1965" -> "Bahrain 1965 5 Fils"
+ * e.g. "Belgium 50 Francs 1987" -> "Belgium 1987 50 Francs"
+ * Also normalizes "One Farthing" / "1 Farthing" -> "Farthing", "One Shilling" / "1 Shilling" -> "Shilling",
+ * "One Penny" -> "Penny", "Half Penny" -> "Halfpenny", and "One Crown" -> "Crown".
  * Preserves titles that already place the year first or before denomination.
  */
-export function formatNumismaticTitle(title?: string | null): string {
+export function formatNumismaticTitle(
+	title?: string | null,
+	countryNameHint?: string | null
+): string {
 	if (!title || typeof title !== 'string') return '';
-	const trimmed = title.trim();
+	let trimmed = title.trim();
+
+	// Normalize isolated denomination phrases in titles e.g. "1 Farthing" -> "Farthing"
+	trimmed = trimmed
+		.replace(/\b(?:1|One)\s+Farthing\b/gi, 'Farthing')
+		.replace(/\b(?:1|One)\s+Shilling\b/gi, 'Shilling')
+		.replace(/\b(?:1|One)\s+Penny\b/gi, 'Penny')
+		.replace(/\bHalf\s+Penny\b/gi, 'Halfpenny')
+		.replace(/\b(?:1|One)\s+Crown\b/gi, 'Crown');
 
 	// If starts with year (e.g. "1902 Great Britain..."), already has year first
-	if (/^\b(1[6-9]\d\d|20\d\d)\b/.test(trimmed)) {
+	if (/^\b(1[0-9]\d\d|20\d\d)\b/.test(trimmed)) {
 		return trimmed;
 	}
 
-	const match = trimmed.match(/^(.*?)\s+\b(1[6-9]\d\d|20\d\d)\b(\s*(?:\([^)]+\)|[-—].*))?$/);
+	const match = trimmed.match(/^(.*?)\s+\b(1[0-9]\d\d|20\d\d)\b(\s*(?:\([^)]+\)|[-—].*))?$/);
 	if (!match) {
 		return trimmed;
 	}
@@ -307,17 +420,24 @@ export function formatNumismaticTitle(title?: string | null): string {
 	const cleanBefore = beforeYear.trim();
 
 	// Check if cleanBefore already has a year in it
-	if (/\b(1[6-9]\d\d|20\d\d)\b/.test(cleanBefore)) {
+	if (/\b(1[0-9]\d\d|20\d\d)\b/.test(cleanBefore)) {
 		return trimmed;
 	}
 
 	const lower = cleanBefore.toLowerCase();
 	let matchedCountry: string | null = null;
 
-	for (const c of KNOWN_MULTIWORD_COUNTRIES) {
-		if (lower === c || lower.startsWith(c + ' ')) {
-			matchedCountry = cleanBefore.slice(0, c.length);
-			break;
+	const hint = countryNameHint?.trim();
+	if (hint && (lower === hint.toLowerCase() || lower.startsWith(hint.toLowerCase() + ' '))) {
+		matchedCountry = cleanBefore.slice(0, hint.length);
+	}
+
+	if (!matchedCountry) {
+		for (const c of KNOWN_MULTIWORD_COUNTRIES) {
+			if (lower === c || lower.startsWith(c + ' ')) {
+				matchedCountry = cleanBefore.slice(0, c.length);
+				break;
+			}
 		}
 	}
 

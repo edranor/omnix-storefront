@@ -23,6 +23,7 @@
 		} else {
 			params.delete('q');
 		}
+		params.delete('page');
 
 		const queryString = params.toString();
 		const target = queryString ? `/?${queryString}` : '/';

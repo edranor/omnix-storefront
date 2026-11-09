@@ -4,12 +4,9 @@
 	import CoinLightboxModal from '$lib/components/CoinLightboxModal.svelte';
 	import AdvancedSearchModal from '$lib/components/AdvancedSearchModal.svelte';
 	import CatalogSidebar from '$lib/components/CatalogSidebar.svelte';
-	import type { CategoryFacet, CountryFacet, PriceFacet } from '$lib/components/CatalogSidebar.svelte';
 	import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
 	import { page } from '$app/state';
 	import { advancedSearchModalOpen } from '$lib/stores/uiState';
-	import { compareNumismaticSections } from '$lib/utils/numismatic';
-	import { computePriceFacets } from '$lib/utils/priceBands';
 	import { getCountryFlagUrl } from '$lib/utils/countryFlags';
 
 	let { data } = $props();
@@ -18,14 +15,14 @@
 	const selectedCategory = $derived((page.url.searchParams.get('category') || 'ALL').toUpperCase());
 	const selectedCountry = $derived(page.url.searchParams.get('country') || 'ALL');
 	const selectedSection = $derived(page.url.searchParams.get('section') || 'ALL');
+	const selectedSet = $derived(page.url.searchParams.get('set') || 'ALL');
+	const selectedTheme = $derived(page.url.searchParams.get('theme') || 'ALL');
 	const viewParam = $derived(page.url.searchParams.get('view') || '');
 	const searchQuery = $derived(page.url.searchParams.get('q') || '');
 	const minPrice = $derived(page.url.searchParams.get('minPrice') || '');
 	const maxPrice = $derived(page.url.searchParams.get('maxPrice') || '');
 	const sortBy = $derived(page.url.searchParams.get('sort') || 'newest');
 
-	let selectedSet = $state('ALL');
-	let selectedTheme = $state('ALL');
 	let layoutMode: 'grid' | 'list' = $state('grid');
 	let isMobileFilterOpen = $state(false);
 
@@ -52,6 +49,7 @@
 		params.set('country', countryName);
 		params.delete('section');
 		params.delete('view');
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
@@ -61,6 +59,7 @@
 		params.set('view', 'new-arrivals');
 		params.delete('country');
 		params.delete('section');
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
@@ -69,10 +68,13 @@
 		const params = new URLSearchParams(page.url.search);
 		params.delete('country');
 		params.delete('section');
+		params.delete('set');
+		params.delete('theme');
 		params.delete('view');
 		params.delete('q');
 		params.delete('minPrice');
 		params.delete('maxPrice');
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
@@ -80,6 +82,7 @@
 	function clearCategory() {
 		const params = new URLSearchParams(page.url.search);
 		params.delete('category');
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
@@ -88,6 +91,7 @@
 		const params = new URLSearchParams(page.url.search);
 		params.delete('country');
 		params.delete('section');
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
@@ -95,6 +99,23 @@
 	function clearSection() {
 		const params = new URLSearchParams(page.url.search);
 		params.delete('section');
+		params.delete('page');
+		const qs = params.toString();
+		goto(qs ? `/?${qs}` : '/', { reset: false });
+	}
+
+	function clearSet() {
+		const params = new URLSearchParams(page.url.search);
+		params.delete('set');
+		params.delete('page');
+		const qs = params.toString();
+		goto(qs ? `/?${qs}` : '/', { reset: false });
+	}
+
+	function clearTheme() {
+		const params = new URLSearchParams(page.url.search);
+		params.delete('theme');
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
@@ -102,6 +123,7 @@
 	function clearSearchQuery() {
 		const params = new URLSearchParams(page.url.search);
 		params.delete('q');
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
@@ -113,6 +135,7 @@
 		} else {
 			params.delete('sort');
 		}
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
@@ -129,6 +152,7 @@
 		} else {
 			params.delete('maxPrice');
 		}
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
@@ -137,13 +161,12 @@
 		const params = new URLSearchParams(page.url.search);
 		params.delete('minPrice');
 		params.delete('maxPrice');
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
 
 	function resetFilters() {
-		selectedSet = 'ALL';
-		selectedTheme = 'ALL';
 		goto('/', { reset: false });
 	}
 
@@ -195,244 +218,44 @@
 		lightboxOpen = true;
 	}
 
-	// Pagination state
-	let currentPage = $state(1);
-	let itemsPerPage = $state(12);
+	// Server-computed facets and paginated page slice
+	const categoryFacets = $derived(data.categoryFacets);
+	const countryFacets = $derived(data.countryFacets);
+	const priceFacets = $derived(data.priceFacets);
+	const catalogOptions = $derived(data.catalogOptions);
+	const totalCount = $derived(data.totalCount);
+	const newArrivalsCount = $derived(data.newArrivalsCount);
+	const totalFilteredCount = $derived(data.totalFilteredCount);
+	const currentPage = $derived(data.currentPage);
+	const itemsPerPage = $derived(data.itemsPerPage);
+	const totalPages = $derived(data.totalPages);
+	const paginatedListings = $derived(data.paginatedListings);
 
-	// Reset page to 1 whenever any filtering constraint changes
-	$effect(() => {
-		const _cat = selectedCategory;
-		const _cou = selectedCountry;
-		const _sec = selectedSection;
-		const _set = selectedSet;
-		const _thm = selectedTheme;
-		const _q = searchQuery;
-		const _min = minPrice;
-		const _max = maxPrice;
-		const _sort = sortBy;
-		currentPage = 1;
-	});
-
-	// Faceted taxonomy for Sidebar: Departments / Categories
-	const categoryFacets = $derived.by((): CategoryFacet[] => {
-		const counts: Record<string, number> = {};
-		for (const entry of data.catalog) {
-			const cat = (entry.item.categoryCode || 'OTHER').toUpperCase();
-			counts[cat] = (counts[cat] || 0) + 1;
+	function changePage(targetPage: number) {
+		if (targetPage < 1 || targetPage > totalPages) return;
+		const params = new URLSearchParams(page.url.search);
+		if (targetPage > 1) {
+			params.set('page', String(targetPage));
+		} else {
+			params.delete('page');
 		}
-		return Object.entries(counts)
-			.map(([code, count]) => ({
-				code,
-				label: code.charAt(0) + code.slice(1).toLowerCase(),
-				count
-			}))
-			.sort((a, b) => b.count - a.count);
-	});
-
-	// Faceted taxonomy for Sidebar: Countries & Hierarchical Sections
-	const countryFacets = $derived.by((): CountryFacet[] => {
-		const relevantItems = selectedCategory === 'ALL'
-			? data.catalog
-			: data.catalog.filter((e) => (e.item.categoryCode || '').toUpperCase() === selectedCategory);
-
-		const countryMap = new Map<string, { count: number; code?: string; sections: Map<string, number> }>();
-
-		for (const entry of relevantItems) {
-			const item = entry.item;
-			const country = item.countryName || item.countryCode || 'Other';
-			const section = item.section || (item.attributes?.section as string | undefined);
-
-			if (!countryMap.has(country)) {
-				countryMap.set(country, { count: 0, code: item.countryCode, sections: new Map() });
-			}
-			const cData = countryMap.get(country)!;
-			cData.count++;
-			if (!cData.code && item.countryCode && item.countryCode.length === 2) {
-				cData.code = item.countryCode;
-			}
-
-			if (section) {
-				cData.sections.set(section, (cData.sections.get(section) || 0) + 1);
-			}
-		}
-
-		const result: CountryFacet[] = [];
-		for (const [name, cData] of countryMap.entries()) {
-			const sections = Array.from(cData.sections.entries())
-				.map(([sName, sCount]) => ({ name: sName, count: sCount }))
-				.sort((a, b) => compareNumismaticSections(a.name, b.name));
-
-			result.push({
-				name,
-				count: cData.count,
-				flagUrl: getCountryFlagUrl(name, cData.code),
-				sections
-			});
-		}
-
-		// Sort countries alphabetically (A to Z)
-		return result.sort((a, b) => a.name.localeCompare(b.name));
-	});
-
-	// Faceted taxonomy for Sidebar: Price ranges (Configurable via store settings or dynamically calculated)
-	const priceFacets = $derived.by((): PriceFacet[] => {
-		const relevantItems = data.catalog.filter((e) => {
-			if (selectedCategory !== 'ALL' && (e.item.categoryCode || '').toUpperCase() !== selectedCategory) return false;
-			if (selectedCountry !== 'ALL' && (e.item.countryName || e.item.countryCode) !== selectedCountry) return false;
-			return true;
-		});
-
-		return computePriceFacets(
-			relevantItems,
-			data.storefront?.priceBands,
-			'£'
-		);
-	});
-
-	// Options for deep AdvancedSearchModal (Sets, Themes, Sections)
-	const catalogOptions = $derived.by(() => {
-		const sections = new Set<string>();
-		const sets = new Set<string>();
-		const themes = new Set<string>();
-
-		for (const entry of data.catalog) {
-			const item = entry.item;
-			if (selectedCategory !== 'ALL' && (item.categoryCode || '').toUpperCase() !== selectedCategory.toUpperCase()) continue;
-
-			const country = item.countryName || item.countryCode;
-			if (selectedCountry === 'ALL' || country === selectedCountry) {
-				const section = item.section || (item.attributes?.section as string | undefined);
-				if (section) sections.add(section);
-
-				if (selectedSection === 'ALL' || section === selectedSection) {
-					const s = item.set || (item.attributes?.set as string | undefined);
-					if (s) sets.add(s);
-				}
-			}
-
-			const theme = item.theme || (item.attributes?.theme as string | undefined);
-			if (theme) themes.add(theme);
-		}
-
-		return {
-			sections: Array.from(sections).sort(compareNumismaticSections),
-			sets: Array.from(sets).sort(),
-			themes: Array.from(themes).sort()
-		};
-	});
-
-	function hasImages(item: ListingItemDetails): boolean {
-		return Array.isArray(item.imageHashes) && item.imageHashes.length > 0 && Boolean(item.imageHashes[0]?.hash);
-	}
-
-	// Latest 48 items with images ("New Arrivals (Illustrated)")
-	const illustratedNewArrivals = $derived.by(() => {
-		const eligible = data.catalog.filter((entry) => {
-			if (entry.status !== 'ACTIVE' && entry.status !== 'RESERVED') return false;
-			if (!hasImages(entry.item)) return false;
-			if (selectedCategory !== 'ALL' && (entry.item.categoryCode || '').toUpperCase() !== selectedCategory.toUpperCase()) return false;
-			return true;
-		});
-		return eligible.slice(0, 48);
-	});
-
-	const filteredListings = $derived.by(() => {
-		const q = searchQuery.trim().toLowerCase();
-		const minVal = minPrice ? parseFloat(minPrice) : null;
-		const maxVal = maxPrice ? parseFloat(maxPrice) : null;
-		const sourceCatalog = activeView === 'new-arrivals' ? illustratedNewArrivals : data.catalog;
-
-		return sourceCatalog.filter((entry) => {
-			const { item, status, askingPrice } = entry;
-			// Show active and reserved (on hold) items to customers; hide sold or ended
-			if (status !== 'ACTIVE' && status !== 'RESERVED') return false;
-			if (selectedCategory !== 'ALL' && (item.categoryCode || '').toUpperCase() !== selectedCategory.toUpperCase()) return false;
-
-			const countryLabel = item.countryName || item.countryCode;
-			if (selectedCountry !== 'ALL' && countryLabel !== selectedCountry) return false;
-
-			const itemSection = item.section || (item.attributes?.section as string | undefined);
-			if (selectedSection !== 'ALL' && itemSection !== selectedSection) return false;
-
-			const itemSet = item.set || (item.attributes?.set as string | undefined);
-			if (selectedSet !== 'ALL' && itemSet !== selectedSet) return false;
-
-			const itemTheme = item.theme || (item.attributes?.theme as string | undefined);
-			if (selectedTheme !== 'ALL' && itemTheme !== selectedTheme) return false;
-
-			// Price Range Filter
-			if (minVal !== null && !isNaN(minVal) && askingPrice < minVal) return false;
-			if (maxVal !== null && !isNaN(maxVal) && askingPrice > maxVal) return false;
-
-			if (q) {
-				const refs = (item.catalogReferences || [])
-					.map((r) => `${r.publisher} ${r.code} ${r.publisher}#${r.code}`)
-					.join(' ');
-				const attrsText = Object.values(item.attributes || {}).join(' ');
-				const certText = item.certification
-					? `${item.certification.service} ${item.certification.grade} ${item.certification.certNumber}`
-					: '';
-				const haystack =
-					`${item.title} ${countryLabel} ${itemSection || ''} ${itemSet || ''} ${itemTheme || ''} ${item.issueYear || ''} ${item.faceValue || ''} ${item.conditionName || ''} ${item.additionalText || ''} ${item.sellerNotes || ''} ${refs} ${attrsText} ${certText}`.toLowerCase();
-				if (!haystack.includes(q)) return false;
-			}
-
-			return true;
-		});
-	});
-
-	// Sorted listings based on selected sort option
-	const sortedListings = $derived.by(() => {
-		const list = [...filteredListings];
-		switch (sortBy) {
-			case 'price-asc':
-				return list.sort((a, b) => a.askingPrice - b.askingPrice);
-			case 'price-desc':
-				return list.sort((a, b) => b.askingPrice - a.askingPrice);
-			case 'year-asc':
-				return list.sort((a, b) => {
-					const yA = a.item.issueYear ?? 9999;
-					const yB = b.item.issueYear ?? 9999;
-					return yA - yB;
-				});
-			case 'year-desc':
-				return list.sort((a, b) => {
-					const yA = a.item.issueYear ?? -9999;
-					const yB = b.item.issueYear ?? -9999;
-					return yB - yA;
-				});
-			case 'title-asc':
-				return list.sort((a, b) => a.item.title.localeCompare(b.item.title));
-			case 'section-asc':
-				return list.sort((a, b) => {
-					const sA = a.item.section || (a.item.attributes?.section as string) || '';
-					const sB = b.item.section || (b.item.attributes?.section as string) || '';
-					const cmp = compareNumismaticSections(sA, sB);
-					if (cmp !== 0) return cmp;
-					const yA = a.item.issueYear ?? 9999;
-					const yB = b.item.issueYear ?? 9999;
-					if (yA !== yB) return yA - yB;
-					return a.item.title.localeCompare(b.item.title);
-				});
-			case 'newest':
-			default:
-				return list;
-		}
-	});
-
-	const totalPages = $derived(Math.max(1, Math.ceil(sortedListings.length / itemsPerPage)));
-
-	const paginatedListings = $derived.by(() => {
-		const start = (currentPage - 1) * itemsPerPage;
-		return sortedListings.slice(start, start + itemsPerPage);
-	});
-
-	function changePage(page: number) {
-		if (page < 1 || page > totalPages) return;
-		currentPage = page;
+		const qs = params.toString();
+		goto(qs ? `/?${qs}` : '/', { reset: false });
 		if (typeof window !== 'undefined') {
 			window.scrollTo({ top: 0, behavior: 'smooth' });
 		}
+	}
+
+	function handlePerPageChange(newPerPage: number) {
+		const params = new URLSearchParams(page.url.search);
+		if (newPerPage && newPerPage !== 12) {
+			params.set('perPage', String(newPerPage));
+		} else {
+			params.delete('perPage');
+		}
+		params.delete('page');
+		const qs = params.toString();
+		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
 
 	function getVisiblePages(current: number, total: number): (number | '...')[] {
@@ -467,15 +290,18 @@
 	sets={catalogOptions.sets}
 	themes={catalogOptions.themes}
 	onApply={(sec, st, thm, minP, maxP) => {
-		selectedSet = st;
-		selectedTheme = thm;
 		const params = new URLSearchParams(page.url.search);
 		if (sec && sec !== 'ALL') params.set('section', sec);
 		else params.delete('section');
+		if (st && st !== 'ALL') params.set('set', st);
+		else params.delete('set');
+		if (thm && thm !== 'ALL') params.set('theme', thm);
+		else params.delete('theme');
 		if (minP) params.set('minPrice', minP);
 		else params.delete('minPrice');
 		if (maxP) params.set('maxPrice', maxP);
 		else params.delete('maxPrice');
+		params.delete('page');
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}}
@@ -502,8 +328,8 @@
 				categories={categoryFacets}
 				countries={countryFacets}
 				{priceFacets}
-				totalCount={data.catalog.length}
-				newArrivalsCount={illustratedNewArrivals.length}
+				{totalCount}
+				{newArrivalsCount}
 				selectedView={activeView}
 				{selectedCategory}
 				{selectedCountry}
@@ -525,8 +351,8 @@
 				categories={categoryFacets}
 				countries={countryFacets}
 				{priceFacets}
-				totalCount={data.catalog.length}
-				newArrivalsCount={illustratedNewArrivals.length}
+				{totalCount}
+				{newArrivalsCount}
 				selectedView={activeView}
 				{selectedCategory}
 				{selectedCountry}
@@ -625,7 +451,7 @@
 							{#if selectedSet !== 'ALL'}
 								<button
 									type="button"
-									onclick={() => (selectedSet = 'ALL')}
+									onclick={clearSet}
 									class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-[#E8F2FF] px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-100 shadow-2xs"
 									title="Remove Set filter"
 								>
@@ -637,7 +463,7 @@
 							{#if selectedTheme !== 'ALL'}
 								<button
 									type="button"
-									onclick={() => (selectedTheme = 'ALL')}
+									onclick={clearTheme}
 									class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-[#E8F2FF] px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-100 shadow-2xs"
 									title="Remove Theme filter"
 								>
@@ -680,7 +506,7 @@
 						</div>
 
 						<!-- Compact Prev/Next Pager -->
-						{#if filteredListings.length > itemsPerPage}
+						{#if totalFilteredCount > itemsPerPage}
 							<div class="inline-flex rounded-lg border border-stone-300/80 bg-white p-0.5 shadow-2xs text-xs">
 								<button
 									type="button"
@@ -761,7 +587,7 @@
 						onclick={selectNewArrivalsView}
 						class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1976D2] px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#1565C0] shrink-0"
 					>
-						<span>New Arrivals ({illustratedNewArrivals.length})</span>
+						<span>New Arrivals ({newArrivalsCount})</span>
 						<span>→</span>
 					</button>
 				</div>
@@ -785,7 +611,7 @@
 						</h1>
 					</div>
 					<span class="inline-flex items-center rounded-full border border-[#CDE5FF] bg-[#E8F2FF] px-3 py-0.5 text-xs font-semibold text-[#003355] shrink-0">
-						{filteredListings.length} {filteredListings.length === 1 ? 'item' : 'items'}
+						{totalFilteredCount} {totalFilteredCount === 1 ? 'item' : 'items'}
 					</span>
 				</div>
 			{:else if activeView === 'new-arrivals'}
@@ -794,7 +620,7 @@
 						New Arrivals
 					</h1>
 					<span class="inline-flex items-center rounded-full border border-[#CDE5FF] bg-[#E8F2FF] px-3 py-0.5 text-xs font-semibold text-[#003355] shrink-0">
-						{filteredListings.length} {filteredListings.length === 1 ? 'item' : 'items'}
+						{totalFilteredCount} {totalFilteredCount === 1 ? 'item' : 'items'}
 					</span>
 				</div>
 			{/if}
@@ -841,7 +667,7 @@
 				{/if}
 			</div>
 		{:else}
-			{#if filteredListings.length === 0}
+			{#if totalFilteredCount === 0}
 			<div class="mt-6 rounded-2xl border border-stone-200/90 bg-white p-10 sm:p-14 text-center shadow-xs">
 				<div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EBF2FD] text-[#1976D2]">
 					<svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -938,18 +764,18 @@
 		{/if}
 
 		<!-- Numbered Pagination Bar -->
-		{#if activeView !== 'countries' && (filteredListings.length > itemsPerPage || filteredListings.length > 12)}
+		{#if activeView !== 'countries' && (totalFilteredCount > itemsPerPage || totalFilteredCount > 12)}
 			<div class="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-stone-200/80 pt-4">
 				<div class="flex items-center gap-2 text-xs text-stone-500">
 					<span>
-						Showing {((currentPage - 1) * itemsPerPage) + 1}–{Math.min(currentPage * itemsPerPage, filteredListings.length)} of {filteredListings.length} items
+						Showing {((currentPage - 1) * itemsPerPage) + 1}–{Math.min(currentPage * itemsPerPage, totalFilteredCount)} of {totalFilteredCount} items
 					</span>
 					<span>•</span>
 					<label class="flex items-center gap-1.5">
 						<span>Per page:</span>
 						<select
-							bind:value={itemsPerPage}
-							onchange={() => (currentPage = 1)}
+							value={itemsPerPage}
+							onchange={(e) => handlePerPageChange(Number((e.currentTarget as HTMLSelectElement).value))}
 							class="rounded border border-stone-300 bg-white px-2 py-1 text-xs text-stone-700 shadow-2xs focus:border-[#1976D2] focus:outline-hidden"
 						>
 							<option value={12}>12</option>

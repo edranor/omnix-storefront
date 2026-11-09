@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatNumismaticTitle } from './numismatics';
+import { formatNumismaticTitle, getDisplayFaceValue } from './numismatics';
 
 describe('formatNumismaticTitle', () => {
 	it('reorders year before face value for standard coin titles', () => {
@@ -14,7 +14,38 @@ describe('formatNumismaticTitle', () => {
 		expect(formatNumismaticTitle('Germany 1 Pfennig 1991')).toBe('Germany 1991 1 Pfennig');
 		expect(formatNumismaticTitle('Argentina 1 Peso 1960')).toBe('Argentina 1960 1 Peso');
 		expect(formatNumismaticTitle('Isle of Man 1 Crown 1979 (Unc)')).toBe(
-			'Isle of Man 1979 1 Crown (Unc)'
+			'Isle of Man 1979 Crown (Unc)'
+		);
+		expect(formatNumismaticTitle('Belgium 50 Francs 1987')).toBe('Belgium 1987 50 Francs');
+		expect(formatNumismaticTitle('British Caribbean Terr 25 Cents 1955')).toBe(
+			'British Caribbean Terr 1955 25 Cents'
+		);
+		expect(formatNumismaticTitle('Malaya & British Borneo 10 Cents 1961')).toBe(
+			'Malaya & British Borneo 1961 10 Cents'
+		);
+		expect(formatNumismaticTitle('St. Helena & Ascension 1 Pound 1984')).toBe(
+			'St. Helena & Ascension 1984 1 Pound'
+		);
+		expect(formatNumismaticTitle('Custom Territory 50 Francs 1987', 'Custom Territory')).toBe(
+			'Custom Territory 1987 50 Francs'
+		);
+		expect(formatNumismaticTitle('Great Britain 1 Farthing 1948')).toBe(
+			'Great Britain 1948 Farthing'
+		);
+		expect(formatNumismaticTitle('Great Britain 1948 1 Farthing')).toBe(
+			'Great Britain 1948 Farthing'
+		);
+		expect(formatNumismaticTitle('Great Britain One Shilling 1953')).toBe(
+			'Great Britain 1953 Shilling'
+		);
+		expect(formatNumismaticTitle('Great Britain 1953 1 Shilling')).toBe(
+			'Great Britain 1953 Shilling'
+		);
+		expect(formatNumismaticTitle('Jersey One Penny 1971 (UNC)')).toBe(
+			'Jersey 1971 Penny (UNC)'
+		);
+		expect(formatNumismaticTitle('Jersey 1971 One Penny (UNC)')).toBe(
+			'Jersey 1971 Penny (UNC)'
 		);
 	});
 
@@ -35,5 +66,22 @@ describe('formatNumismaticTitle', () => {
 		expect(formatNumismaticTitle(null)).toBe('');
 		expect(formatNumismaticTitle(undefined)).toBe('');
 		expect(formatNumismaticTitle('Just A Coin')).toBe('Just A Coin');
+	});
+});
+
+describe('getDisplayFaceValue', () => {
+	it('normalizes One Farthing, One Shilling, and One Penny to Farthing, Shilling, and Penny', () => {
+		expect(
+			getDisplayFaceValue({ countryName: 'Great Britain', faceValue: '1 Farthing', faceValueInscription: 'One Farthing' })
+		).toBe('Farthing');
+		expect(
+			getDisplayFaceValue({ countryName: 'Great Britain', faceValue: '1/-', faceValueInscription: 'One Shilling' })
+		).toBe('Shilling');
+		expect(
+			getDisplayFaceValue({ countryName: 'Great Britain', faceValue: '1d', faceValueInscription: 'One Penny' })
+		).toBe('Penny');
+		expect(
+			getDisplayFaceValue({ countryName: 'Great Britain', faceValue: '½d', faceValueInscription: 'Half Penny' })
+		).toBe('Halfpenny');
 	});
 });

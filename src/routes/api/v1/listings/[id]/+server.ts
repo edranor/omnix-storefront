@@ -6,6 +6,8 @@ import { verifyBearerToken } from '$lib/server/auth/apiAuth';
 import { getDb } from '$lib/server/db';
 import { listings } from '$lib/server/db/schema';
 import { slugify, deriveListingSlug } from '$lib/utils/slug';
+import { formatNumismaticTitle } from '$lib/utils/numismatics';
+import { invalidateCatalogCache } from '$lib/server/catalogCache';
 
 function findListingByIdOrInventoryId(idParam: string) {
 	const db = getDb();
@@ -36,6 +38,11 @@ export const GET: RequestHandler = async ({ request, platform, params }) => {
 		''
 	);
 
+	const item = JSON.parse(row.itemJson);
+	if (item?.title) {
+		item.title = formatNumismaticTitle(item.title, item.countryName) || item.title;
+	}
+
 	return json({
 		storefrontListingId: row.id,
 		inventoryItemId: row.inventoryItemId,
@@ -48,7 +55,7 @@ export const GET: RequestHandler = async ({ request, platform, params }) => {
 			externalUrl: row.externalUrl
 		},
 		pricing: JSON.parse(row.pricingJson),
-		item: JSON.parse(row.itemJson),
+		item,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt
 	});
@@ -103,6 +110,9 @@ export const PUT: RequestHandler = async ({ request, platform, params }) => {
 	const db = getDb();
 	const baseSlug =
 		body.slug || (body.item ? deriveListingSlug(body.item) : existing.slug) || (body.item?.title ? slugify(body.item.title) : existing.slug) || existing.id;
+	if (nextItem?.title) {
+		nextItem.title = formatNumismaticTitle(nextItem.title, nextItem.countryName) || nextItem.title;
+	}
 	let uniqueSlug = baseSlug;
 	const slugConflict = db.select().from(listings).where(eq(listings.slug, uniqueSlug)).get();
 	if (slugConflict && slugConflict.id !== existing.id) {
@@ -124,6 +134,8 @@ export const PUT: RequestHandler = async ({ request, platform, params }) => {
 		})
 		.where(eq(listings.id, existing.id))
 		.run();
+
+	invalidateCatalogCache();
 
 	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
 		/\/$/,
@@ -169,6 +181,8 @@ export const DELETE: RequestHandler = async ({ request, platform, params, url })
 			.where(eq(listings.id, existing.id))
 			.run();
 	}
+
+	invalidateCatalogCache();
 
 	return json({
 		storefrontListingId: existing.id,

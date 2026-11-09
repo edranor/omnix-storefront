@@ -6,6 +6,14 @@
 
 	let { data } = $props();
 	const branding = $derived(data.storefront.branding);
+	const shippingRates = $derived(data.storefront.shippingRates);
+	const minimumBundleValue = $derived(Number(shippingRates?.minimumBundleValue ?? 0));
+	const bundleSubtotal = $derived(
+		$bundleStore.reduce((sum, item) => sum + (Number(item.askingPrice) || 0), 0)
+	);
+	const bundleMeetsMinimum = $derived(
+		minimumBundleValue <= 0 || bundleSubtotal + 0.0001 >= minimumBundleValue
+	);
 
 	interface SavedAddress {
 		id: string;
@@ -301,12 +309,24 @@
 
 		<div class="flex items-center gap-3">
 			{#if $bundleStore.length > 0}
-				<a
-					href="/checkout"
-					class="rounded-lg bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-[#1565C0]"
-				>
-					Go to Checkout ({$bundleStore.length})
-				</a>
+				{#if bundleMeetsMinimum}
+					<a
+						href="/checkout"
+						class="rounded-lg bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-[#1565C0]"
+					>
+						Go to Checkout ({$bundleStore.length})
+					</a>
+				{:else}
+					<button
+						type="button"
+						disabled
+						aria-disabled="true"
+						title="Minimum order is £{minimumBundleValue.toFixed(2)}"
+						class="rounded-lg bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-2xs opacity-50 cursor-not-allowed"
+					>
+						Go to Checkout ({$bundleStore.length})
+					</button>
+				{/if}
 			{/if}
 			<button
 				type="button"

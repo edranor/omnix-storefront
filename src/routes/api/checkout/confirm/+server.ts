@@ -158,6 +158,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 					shippingZone: orderRow.shippingOptionId,
 					agreedPrice: orderRow.subtotalAmount,
 					postageAmount: orderRow.shippingAmount,
+					taxAmount: orderRow.taxAmount ?? 0,
+					taxLabel: orderRow.taxLabel ?? 'Exempt',
 					paymentMethod: orderRow.paymentMethod,
 					postalAddress: formattedAddress,
 					holdDurationDays: 7,
@@ -177,6 +179,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		orderNumber: orderRow.orderNumber,
 		customerName: orderRow.customerName,
 		paymentMethod: orderRow.paymentMethod,
+		taxAmount: (orderRow.taxAmount ?? 0).toFixed(2),
+		taxLabel: orderRow.taxLabel ?? 'Exempt',
 		totalAmount: orderRow.totalAmount.toFixed(2),
 		shippingAddress: formattedAddress
 	};

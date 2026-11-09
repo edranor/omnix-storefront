@@ -198,12 +198,24 @@
 					>
 						Clear Basket
 					</button>
-					<a
-						href={data.customer && data.customer.emailVerified ? '/checkout' : '/login?redirect=/checkout'}
-						class="rounded-lg bg-[#1976D2] px-4 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#1565C0]"
-					>
-						Proceed to Checkout ({formatCurrency(bundleSubtotal)}) →
-					</a>
+					{#if bundleMeetsMinimum}
+						<a
+							href={data.customer && data.customer.emailVerified ? '/checkout' : '/login?redirect=/checkout'}
+							class="rounded-lg bg-[#1976D2] px-4 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#1565C0]"
+						>
+							Proceed to Checkout ({formatCurrency(bundleSubtotal)}) →
+						</a>
+					{:else}
+						<button
+							type="button"
+							disabled
+							aria-disabled="true"
+							title="Add {formatCurrency(Math.max(0, minimumBundleValue - bundleSubtotal))} more to reach {formatCurrency(minimumBundleValue)} minimum order"
+							class="rounded-lg bg-[#1976D2] px-4 py-1.5 text-xs font-bold text-white shadow-2xs opacity-50 cursor-not-allowed"
+						>
+							Proceed to Checkout ({formatCurrency(bundleSubtotal)}) →
+						</button>
+					{/if}
 				</div>
 			</div>
 		</div>

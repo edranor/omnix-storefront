@@ -7,7 +7,8 @@ import { getDb } from '$lib/server/db';
 import { listings, syncEvents } from '$lib/server/db/schema';
 import { createUlid } from '$lib/server/utils/ulid';
 import { slugify, deriveListingSlug } from '$lib/utils/slug';
-import { getDisplayFaceValue } from '$lib/utils/numismatics';
+import { getDisplayFaceValue, formatNumismaticTitle } from '$lib/utils/numismatics';
+import { invalidateCatalogCache } from '$lib/server/catalogCache';
 
 export const GET: RequestHandler = async ({ request, platform, url }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -30,22 +31,28 @@ export const GET: RequestHandler = async ({ request, platform, url }) => {
 	);
 
 	return json({
-		listings: rows.map((r) => ({
-			storefrontListingId: r.id,
-			inventoryItemId: r.inventoryItemId,
-			status: r.status,
-			targetChannel: r.targetChannel,
-			showcaseUrl: `${baseUrl}/item/${r.slug || r.id}`,
-			channelResult: {
-				channel: r.targetChannel,
-				externalListingId: r.externalListingId,
-				externalUrl: r.externalUrl
-			},
-			pricing: JSON.parse(r.pricingJson),
-			item: JSON.parse(r.itemJson),
-			createdAt: r.createdAt,
-			updatedAt: r.updatedAt
-		}))
+		listings: rows.map((r) => {
+			const item = JSON.parse(r.itemJson);
+			if (item?.title) {
+				item.title = formatNumismaticTitle(item.title, item.countryName) || item.title;
+			}
+			return {
+				storefrontListingId: r.id,
+				inventoryItemId: r.inventoryItemId,
+				status: r.status,
+				targetChannel: r.targetChannel,
+				showcaseUrl: `${baseUrl}/item/${r.slug || r.id}`,
+				channelResult: {
+					channel: r.targetChannel,
+					externalListingId: r.externalListingId,
+					externalUrl: r.externalUrl
+				},
+				pricing: JSON.parse(r.pricingJson),
+				item,
+				createdAt: r.createdAt,
+				updatedAt: r.updatedAt
+			};
+		})
 	});
 };
 
@@ -134,6 +141,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 
 	const now = new Date().toISOString();
 	const baseSlug = payload.slug || deriveListingSlug(payload.item) || slugify(payload.item.title) || storefrontListingId;
+	payload.item.title = formatNumismaticTitle(payload.item.title, payload.item.countryName) || payload.item.title;
 	let uniqueSlug = baseSlug;
 	const slugConflict = db.select().from(listings).where(eq(listings.slug, uniqueSlug)).get();
 	if (slugConflict && slugConflict.id !== storefrontListingId) {
@@ -179,6 +187,8 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			})
 			.run();
 	}
+
+	invalidateCatalogCache();
 
 	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
 		/\/$/,
@@ -231,6 +241,8 @@ export const DELETE: RequestHandler = async ({ request, platform, url }) => {
 			})
 			.run();
 	}
+
+	invalidateCatalogCache();
 
 	return json({
 		clearedCount: activeRows.length,

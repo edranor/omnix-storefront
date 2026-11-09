@@ -7,7 +7,8 @@ import { getDb } from '$lib/server/db';
 import { listings, syncEvents } from '$lib/server/db/schema';
 import { createUlid } from '$lib/server/utils/ulid';
 import { slugify, deriveListingSlug } from '$lib/utils/slug';
-import { getDisplayFaceValue } from '$lib/utils/numismatics';
+import { getDisplayFaceValue, formatNumismaticTitle } from '$lib/utils/numismatics';
+import { invalidateCatalogCache } from '$lib/server/catalogCache';
 
 export const POST: RequestHandler = async ({ request, platform }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -138,6 +139,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		}
 
 		const baseSlug = payload.slug || deriveListingSlug(payload.item) || slugify(payload.item.title) || storefrontListingId;
+		payload.item.title = formatNumismaticTitle(payload.item.title, payload.item.countryName) || payload.item.title;
 		let uniqueSlug = baseSlug;
 		const slugConflict = db.select().from(listings).where(eq(listings.slug, uniqueSlug)).get();
 		if ((slugConflict && slugConflict.id !== storefrontListingId) || assignedSlugs.has(uniqueSlug)) {
@@ -215,6 +217,8 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			}
 		}
 	});
+
+	invalidateCatalogCache();
 
 	const results = validOps.map((op) => ({
 		storefrontListingId: op.storefrontListingId,

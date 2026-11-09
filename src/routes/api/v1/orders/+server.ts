@@ -136,6 +136,8 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 			customerName: existing.customerName,
 			shippingMethod: existing.shippingLabel,
 			trackingInfo: trackingLine,
+			taxAmount: (existing.taxAmount ?? 0).toFixed(2),
+			taxLabel: existing.taxLabel ?? 'Exempt',
 			totalAmount: existing.totalAmount.toFixed(2),
 			paymentMethod: existing.paymentMethod
 		};
@@ -151,6 +153,8 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 			storeName: config.branding.storeName,
 			orderNumber: existing.orderNumber,
 			customerName: existing.customerName,
+			taxAmount: (existing.taxAmount ?? 0).toFixed(2),
+			taxLabel: existing.taxLabel ?? 'Exempt',
 			totalAmount: existing.totalAmount.toFixed(2)
 		};
 		const subTpl = config.emailTemplates?.invoiceSubject || `${config.branding.storeName} — Invoice for Order ${existing.orderNumber}`;

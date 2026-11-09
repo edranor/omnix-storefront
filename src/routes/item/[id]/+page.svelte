@@ -14,6 +14,23 @@
 	const termsConfig = $derived(data.storefront.termsPage);
 	const shippingRates = $derived(data.storefront.shippingRates);
 	const isInBundle = $derived($bundleStore.some((b) => b.inventoryItemId === listing.inventoryItemId));
+	const bundleSubtotal = $derived(
+		$bundleStore.reduce((sum, b) => sum + Number(b.askingPrice || 0), 0)
+	);
+	const effectivePurchaseTotal = $derived(
+		isInBundle ? bundleSubtotal : bundleSubtotal + Number(listing.askingPrice || 0)
+	);
+	const minimumBundleValue = $derived(
+		typeof shippingRates?.minimumBundleValue === 'number' && shippingRates.minimumBundleValue > 0
+			? shippingRates.minimumBundleValue
+			: 0
+	);
+	const purchaseMeetsMinimum = $derived(
+		minimumBundleValue <= 0 || effectivePurchaseTotal + 0.0001 >= minimumBundleValue
+	);
+	const amountNeededForPurchase = $derived(
+		Math.max(0, minimumBundleValue - effectivePurchaseTotal)
+	);
 
 	let inquiryModalOpen = $state(false);
 	let inquiryModalMode = $state<'PURCHASE' | 'QUESTION'>('QUESTION');
@@ -54,6 +71,7 @@
 	const timeOnHoldLabel = $derived(formatHoldTimeRemaining(effectiveReservedAt, effectiveHoldDurationDays));
 
 	async function openPurchaseModal() {
+		if (!purchaseMeetsMinimum) return;
 		if (!isInBundle) {
 			bundleStore.add({
 				inventoryItemId: listing.inventoryItemId,
@@ -107,7 +125,7 @@
 			item.issueYear ? String(item.issueYear) : null,
 			getDisplayFaceValue(item)
 		].filter(Boolean);
-		return parts.length > 0 ? parts.join(' ') : formatNumismaticTitle(item.title);
+		return parts.length > 0 ? parts.join(' ') : formatNumismaticTitle(item.title, item.countryName);
 	});
 
 	const displayNotes = $derived.by(() => {
@@ -400,7 +418,11 @@
 							<button
 								type="button"
 								onclick={openPurchaseModal}
-								class="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1976D2] px-4 py-3 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1565C0]"
+								disabled={!purchaseMeetsMinimum}
+								title={!purchaseMeetsMinimum
+									? `Minimum order is ${formatPrice(minimumBundleValue, listing.currency)}. Add items to your basket to reach the minimum order.`
+									: undefined}
+								class="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1976D2] px-4 py-3 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1565C0] disabled:opacity-50 disabled:cursor-not-allowed"
 							>
 								<span>
 									{$bundleStore.length > 1 || (isInBundle && $bundleStore.length === 1)
@@ -410,6 +432,16 @@
 								<span class="text-xs">→</span>
 							</button>
 						</div>
+						{#if !purchaseMeetsMinimum}
+							<p class="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900">
+								Minimum order value is <strong>{formatPrice(minimumBundleValue, listing.currency)}</strong>.
+								{#if isInBundle}
+									Add <strong>{formatPrice(amountNeededForPurchase, listing.currency)}</strong> more to your basket to proceed to checkout.
+								{:else}
+									Click <strong>+ Add to Basket</strong> and add <strong>{formatPrice(amountNeededForPurchase, listing.currency)}</strong> more to reach the minimum order.
+								{/if}
+							</p>
+						{/if}
 					{/if}
 
 					<button
@@ -502,10 +534,10 @@
 						</dd>
 					</div>
 				{/if}
-				{#if item.title && item.title !== derivedTitle}
+				{#if item.title}
 					<div class="flex justify-between py-2">
 						<dt class="text-stone-500">Detail Header Text</dt>
-						<dd class="font-medium text-stone-800">{item.title}</dd>
+						<dd class="font-medium text-stone-800">{formatNumismaticTitle(item.title, item.countryName)}</dd>
 					</div>
 				{/if}
 				{#if item.attributes}

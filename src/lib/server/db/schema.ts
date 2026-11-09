@@ -141,6 +141,8 @@ export const orders = sqliteTable('orders', {
 	shippingOptionId: text('shipping_option_id').notNull(),
 	shippingLabel: text('shipping_label').notNull(),
 	shippingAmount: real('shipping_amount').notNull(),
+	taxAmount: real('tax_amount').notNull().default(0.0),
+	taxLabel: text('tax_label'),
 	totalAmount: real('total_amount').notNull(),
 	currency: text('currency').notNull().default('GBP'),
 	shippingAddressJson: text('shipping_address_json').notNull(),
@@ -166,6 +168,17 @@ export const orderItems = sqliteTable('order_items', {
 	primaryImageHash: text('primary_image_hash')
 });
 
+export const pluginConfig = sqliteTable('plugin_config', {
+	pluginId: text('plugin_id').primaryKey(),
+	pluginType: text('plugin_type').notNull(), // SHIPPING | TAX
+	name: text('name').notNull(),
+	description: text('description'),
+	isEnabled: integer('is_enabled', { mode: 'boolean' }).notNull().default(true),
+	isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+	configJson: text('config_json').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
 export type StorefrontConfigRow = typeof storefrontConfig.$inferSelect;
 export type ListingRow = typeof listings.$inferSelect;
 export type ImageRow = typeof images.$inferSelect;
@@ -177,3 +190,4 @@ export type CustomerSessionRow = typeof customerSessions.$inferSelect;
 export type EmailVerificationCodeRow = typeof emailVerificationCodes.$inferSelect;
 export type OrderRow = typeof orders.$inferSelect;
 export type OrderItemRow = typeof orderItems.$inferSelect;
+export type PluginConfigRow = typeof pluginConfig.$inferSelect;

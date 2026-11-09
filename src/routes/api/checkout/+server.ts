@@ -11,6 +11,7 @@ import {
 	syncEvents
 } from '$lib/server/db/schema';
 import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
+import { pluginRegistry } from '$lib/server/plugins/PluginRegistry';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
@@ -332,7 +333,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	subtotalAmount = Number(subtotalAmount.toFixed(2));
-	const minBundleValue = config.shippingRates.minimumBundleValue ?? 0;
+	const currency = resolvedListings[0]?.currency || 'GBP';
+	const { plugin: shippingPlugin, config: shippingPluginConfig } =
+		pluginRegistry.getActiveShippingPlugin(db);
+	const minBundleValue = shippingPlugin.getMinimumBundleValue(shippingPluginConfig);
 	if (minBundleValue > 0 && subtotalAmount + 0.001 < minBundleValue) {
 		return json(
 			{
@@ -343,8 +347,19 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		);
 	}
 
-	// Server-side shipping option lookup
-	const shippingOptions = config.shippingRates.options;
+	// Server-side shipping option lookup via active ShippingPlugin
+	const shippingOptions = await shippingPlugin.getShippingOptions(
+		{
+			items: resolvedListings.map((l) => ({
+				inventoryItemId: l.inventoryItemId,
+				price: l.price
+			})),
+			subtotal: subtotalAmount,
+			shippingAddress,
+			currency
+		},
+		shippingPluginConfig
+	);
 	const requestedOptId = (body.shippingOptionId || '').trim();
 	const matchedShipping =
 		shippingOptions.find((o) => o.id === requestedOptId || o.label === requestedOptId) ||
@@ -355,7 +370,27 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		};
 
 	const shippingAmount = Number(matchedShipping.amount.toFixed(2));
-	const totalAmount = Number((subtotalAmount + shippingAmount).toFixed(2));
+
+	// Server-side tax calculation via active TaxPlugin (defaults to NoopTaxPlugin -> 0.00)
+	const { plugin: taxPlugin, config: taxPluginConfig } = pluginRegistry.getActiveTaxPlugin(db);
+	const taxResult = await taxPlugin.calculateTax(
+		{
+			items: resolvedListings.map((l) => ({
+				inventoryItemId: l.inventoryItemId,
+				sku: l.sku,
+				title: l.title,
+				price: l.price
+			})),
+			subtotal: subtotalAmount,
+			shippingAmount,
+			shippingAddress,
+			currency
+		},
+		taxPluginConfig
+	);
+	const taxAmount = Number(taxResult.taxAmount.toFixed(2));
+	const taxLabel = taxResult.taxLabel || 'Exempt';
+	const totalAmount = Number((subtotalAmount + shippingAmount + taxAmount).toFixed(2));
 
 	const orderId = `ord_${createUlid()}`;
 	const orderNumber = generateOrderNumber(db);
@@ -387,8 +422,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			shippingOptionId: matchedShipping.id,
 			shippingLabel: matchedShipping.label,
 			shippingAmount,
+			taxAmount,
+			taxLabel,
 			totalAmount,
-			currency: resolvedListings[0]?.currency || 'GBP',
+			currency,
 			shippingAddressJson: JSON.stringify(shippingAddress),
 			customerNote: body.customerNote?.trim() || null,
 			invoiceSentAt: null,
@@ -462,6 +499,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 						shippingZone: matchedShipping.id,
 						agreedPrice: subtotalAmount,
 						postageAmount: shippingAmount,
+						taxAmount,
+						taxLabel,
 						paymentMethod: 'Invoice',
 						postalAddress: formattedAddress,
 						holdDurationDays: 7,
@@ -481,6 +520,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			orderNumber,
 			customerName: customerRow.name,
 			itemCount: resolvedListings.length,
+			taxAmount: taxAmount.toFixed(2),
+			taxLabel,
 			totalAmount: totalAmount.toFixed(2)
 		};
 		const subTpl = config.emailTemplates?.invoiceSubject || `${config.branding.storeName} — Invoice Order Received (${orderNumber})`;
@@ -504,8 +545,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				paymentMethod,
 				subtotalAmount,
 				shippingAmount,
+				taxAmount,
+				taxLabel,
 				totalAmount,
-				currency: resolvedListings[0]?.currency || 'GBP',
+				currency,
 				expiresAt: lockExpiresAt
 			},
 			requiresOnlinePayment: !isInvoiceOrder

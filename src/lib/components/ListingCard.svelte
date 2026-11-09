@@ -50,7 +50,7 @@
 			item.issueYear ? String(item.issueYear) : null,
 			getDisplayFaceValue(item)
 		].filter(Boolean);
-		return parts.length > 0 ? parts.join(' ') : formatNumismaticTitle(item.title);
+		return parts.length > 0 ? parts.join(' ') : formatNumismaticTitle(item.title, item.countryName);
 	});
 
 	function handleToggleBundle(e: MouseEvent) {
@@ -111,7 +111,9 @@
 				{#if primaryImage}
 					<img
 						src="/api/v1/images/{primaryImage.hash}"
-						alt={item.title}
+						alt={derivedBundleTitle}
+						loading="lazy"
+						decoding="async"
 						class="max-h-full max-w-full object-contain transition duration-200 group-hover:scale-105"
 					/>
 					{#if onImageClick}
@@ -258,7 +260,9 @@
 				{#if primaryImage}
 					<img
 						src="/api/v1/images/{primaryImage.hash}"
-						alt={item.title}
+						alt={derivedBundleTitle}
+						loading="lazy"
+						decoding="async"
 						class="max-h-full max-w-full object-contain transition duration-200 group-hover:scale-105"
 					/>
 					{#if onImageClick}

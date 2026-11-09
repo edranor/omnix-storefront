@@ -5,6 +5,7 @@ import { getDb } from '$lib/server/db';
 import { customers, orderItems, orders } from '$lib/server/db/schema';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
+import { formatNumismaticTitle } from '$lib/utils/numismatics';
 
 interface DrupalCustomerEntry {
 	id?: string;
@@ -210,6 +211,8 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			for (let idx = 0; idx < lineItems.length; idx++) {
 				const li = lineItems[idx];
 				const gradeSuffix = li.conditionGrade ? ` (${li.conditionGrade})` : '';
+				const rawTitle = `${li.title}${gradeSuffix}`;
+				const formattedTitle = formatNumismaticTitle(rawTitle, li.country) || rawTitle;
 				db.insert(orderItems)
 					.values({
 						id: `${orderRowId}_item_${idx + 1}`,
@@ -217,7 +220,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 						inventoryItemId: li.referenceItemId || `drupal_${li.drupalNid || idx}`,
 						listingId: null,
 						sku: li.sku ? String(li.sku) : null,
-						title: `${li.title}${gradeSuffix}`,
+						title: formattedTitle,
 						price: Number(li.soldPrice) || 0,
 						currency: li.currency || ord.currency || 'GBP',
 						primaryImageHash: null

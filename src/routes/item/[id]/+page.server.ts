@@ -4,6 +4,7 @@ import type { PageServerLoad } from './$types';
 import type { ListingItemDetails, ListingPricing } from '$lib/server/adapters/StoreAdapter';
 import { getDb } from '$lib/server/db';
 import { listings, syncEvents } from '$lib/server/db/schema';
+import { formatNumismaticTitle } from '$lib/utils/numismatics';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const db = getDb();
@@ -25,6 +26,9 @@ export const load: PageServerLoad = async ({ params }) => {
 
 	const pricing = JSON.parse(row.pricingJson) as ListingPricing;
 	const item = JSON.parse(row.itemJson) as ListingItemDetails;
+	if (item.title) {
+		item.title = formatNumismaticTitle(item.title, item.countryName);
+	}
 
 	let reservedAt: string | null = row.status === 'RESERVED' ? row.updatedAt : null;
 	let holdDurationDays = 7;
