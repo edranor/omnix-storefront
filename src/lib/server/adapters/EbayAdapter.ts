@@ -53,9 +53,10 @@ export class EbayAdapter implements StoreAdapter {
 			.from(adapterCredentials)
 			.where(eq(adapterCredentials.adapterId, 'ebay'))
 			.get();
-		if (row?.isConfigured) return true;
-		// Default to true in showcase/sandbox mode unless explicitly disabled
-		return process.env.EBAY_ADAPTER_DISABLED !== 'true';
+		if (row) {
+			return Boolean(row.isConfigured);
+		}
+		return false;
 	}
 
 	async provides(): Promise<StoreCapabilities> {
