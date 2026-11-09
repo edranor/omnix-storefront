@@ -1,11 +1,9 @@
 import { ColnectAdapter } from './ColnectAdapter';
-import { EbayAdapter } from './EbayAdapter';
 import { ShowcaseAdapter } from './ShowcaseAdapter';
 import type { StoreAdapter, StoreCapabilities } from './StoreAdapter';
 
 export class AdapterRegistry {
 	private static adapters: Map<string, StoreAdapter> = new Map<string, StoreAdapter>([
-		['ebay', new EbayAdapter()],
 		['colnect', new ColnectAdapter()],
 		['showcase', new ShowcaseAdapter()]
 	]);

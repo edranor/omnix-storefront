@@ -353,15 +353,7 @@
 				</div>
 			{:else}
 				<div class="mt-5 rounded-xl border border-stone-200 bg-stone-50/80 p-4 text-xs text-stone-700">
-					{#if listing.targetChannel === 'ebay'}
-						<div class="flex items-center gap-2 font-medium text-stone-900">
-							<span class="inline-block h-2 w-2 rounded-full bg-blue-600"></span>
-							<span>Purchase Method: eBay Direct Checkout</span>
-						</div>
-						<p class="mt-1 text-stone-600">
-							This item is listed on eBay with buyer protection, automated currency conversion, and tracked dispatch.
-						</p>
-					{:else if listing.targetChannel === 'colnect'}
+					{#if listing.targetChannel === 'colnect'}
 						<div class="flex items-center gap-2 font-medium text-stone-900">
 							<span class="inline-block h-2 w-2 rounded-full bg-blue-700"></span>
 							<span>Purchase Method: Colnect Marketplace (0% Fee P2P)</span>
@@ -381,17 +373,7 @@
 				</div>
 
 				<div class="mt-4 space-y-2.5">
-					{#if listing.targetChannel === 'ebay' && listing.externalUrl}
-						<a
-							href={listing.externalUrl}
-							target="_blank"
-							rel="noopener noreferrer"
-							class="flex w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-3 text-center text-sm font-medium text-white shadow-2xs transition hover:bg-stone-800"
-						>
-							<span>Complete Purchase on eBay</span>
-							<span class="text-xs opacity-80">↗</span>
-						</a>
-					{:else if listing.targetChannel === 'colnect' && listing.externalUrl}
+					{#if listing.targetChannel === 'colnect' && listing.externalUrl}
 						<a
 							href={listing.externalUrl}
 							target="_blank"
@@ -403,45 +385,43 @@
 						</a>
 					{/if}
 
-					{#if listing.targetChannel !== 'ebay'}
-						<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-							<button
-								type="button"
-								onclick={toggleBundleSelection}
-								class="flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold shadow-2xs transition cursor-pointer {isInBundle
-									? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
-									: 'border-[#1976D2] bg-[#E8F2FF] text-[#041E49] hover:bg-[#D8E6FD]'}"
-							>
-								<span>{isInBundle ? 'In Basket ✓ (Click to Remove)' : '+ Add to Basket'}</span>
-							</button>
+					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+						<button
+							type="button"
+							onclick={toggleBundleSelection}
+							class="flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold shadow-2xs transition cursor-pointer {isInBundle
+								? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+								: 'border-[#1976D2] bg-[#E8F2FF] text-[#041E49] hover:bg-[#D8E6FD]'}"
+						>
+							<span>{isInBundle ? 'In Basket ✓ (Click to Remove)' : '+ Add to Basket'}</span>
+						</button>
 
-							<button
-								type="button"
-								onclick={openPurchaseModal}
-								disabled={!purchaseMeetsMinimum}
-								title={!purchaseMeetsMinimum
-									? `Minimum order is ${formatPrice(minimumBundleValue, listing.currency)}. Add items to your basket to reach the minimum order.`
-									: undefined}
-								class="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1976D2] px-4 py-3 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1565C0] disabled:opacity-50 disabled:cursor-not-allowed"
-							>
-								<span>
-									{$bundleStore.length > 1 || (isInBundle && $bundleStore.length === 1)
-										? `Complete Basket (${$bundleStore.length})`
-										: 'Complete Direct Purchase'}
-								</span>
-								<span class="text-xs">→</span>
-							</button>
-						</div>
-						{#if !purchaseMeetsMinimum}
-							<p class="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900">
-								Minimum order value is <strong>{formatPrice(minimumBundleValue, listing.currency)}</strong>.
-								{#if isInBundle}
-									Add <strong>{formatPrice(amountNeededForPurchase, listing.currency)}</strong> more to your basket to proceed to checkout.
-								{:else}
-									Click <strong>+ Add to Basket</strong> and add <strong>{formatPrice(amountNeededForPurchase, listing.currency)}</strong> more to reach the minimum order.
-								{/if}
-							</p>
-						{/if}
+						<button
+							type="button"
+							onclick={openPurchaseModal}
+							disabled={!purchaseMeetsMinimum}
+							title={!purchaseMeetsMinimum
+								? `Minimum order is ${formatPrice(minimumBundleValue, listing.currency)}. Add items to your basket to reach the minimum order.`
+								: undefined}
+							class="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1976D2] px-4 py-3 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1565C0] disabled:opacity-50 disabled:cursor-not-allowed"
+						>
+							<span>
+								{$bundleStore.length > 1 || (isInBundle && $bundleStore.length === 1)
+									? `Complete Basket (${$bundleStore.length})`
+									: 'Complete Direct Purchase'}
+							</span>
+							<span class="text-xs">→</span>
+						</button>
+					</div>
+					{#if !purchaseMeetsMinimum}
+						<p class="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900">
+							Minimum order value is <strong>{formatPrice(minimumBundleValue, listing.currency)}</strong>.
+							{#if isInBundle}
+								Add <strong>{formatPrice(amountNeededForPurchase, listing.currency)}</strong> more to your basket to proceed to checkout.
+							{:else}
+								Click <strong>+ Add to Basket</strong> and add <strong>{formatPrice(amountNeededForPurchase, listing.currency)}</strong> more to reach the minimum order.
+							{/if}
+						</p>
 					{/if}
 
 					<button

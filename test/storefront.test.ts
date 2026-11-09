@@ -2,9 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { getDb, resetDbForTesting, getStorefrontConfigPayload } from '$lib/server/db';
 import { listings, syncEvents } from '$lib/server/db/schema';
 import { ImageStore } from '$lib/server/storage/ImageStore';
-import { verifyBearerToken, verifyEbayWebhookSignature, computeEbayWebhookHmac, getConfiguredApiKey } from '$lib/server/auth/apiAuth';
+import { verifyBearerToken, getConfiguredApiKey } from '$lib/server/auth/apiAuth';
 import { AdapterRegistry } from '$lib/server/adapters/AdapterRegistry';
-import { EbayAdapter } from '$lib/server/adapters/EbayAdapter';
 import { ColnectAdapter } from '$lib/server/adapters/ColnectAdapter';
 import { ShowcaseAdapter } from '$lib/server/adapters/ShowcaseAdapter';
 import type { ListingPayload } from '$lib/server/adapters/StoreAdapter';
@@ -66,16 +65,6 @@ describe('Omnix Storefront Core Specifications', () => {
 			const result = verifyBearerToken(authReq);
 			expect(result.valid).toBe(true);
 		});
-
-		it('verifies valid HMAC signatures for eBay webhooks', () => {
-			const payload = JSON.stringify({
-				topic: 'ITEM.SOLD',
-				data: { inventoryItemId: 'inv_123', soldPrice: 100 }
-			});
-			const sig = computeEbayWebhookHmac(payload);
-			expect(verifyEbayWebhookSignature(payload, sig)).toBe(true);
-			expect(verifyEbayWebhookSignature(payload, 'invalid-signature')).toBe(false);
-		});
 	});
 
 	describe('Content-Addressed Image Store (SHA-256)', () => {
@@ -96,22 +85,17 @@ describe('Omnix Storefront Core Specifications', () => {
 	});
 
 	describe('Adapter Registry & Capabilities Discovery', () => {
-		it('registers all 3 adapters: eBay, Colnect, Showcase', async () => {
+		it('registers adapters: Colnect, Showcase', async () => {
 			const caps = await AdapterRegistry.getAllCapabilities();
 			const adapterIds = caps.map((c) => c.adapterId);
-			expect(adapterIds).toContain('ebay');
+			expect(adapterIds).not.toContain('ebay');
 			expect(adapterIds).toContain('colnect');
 			expect(adapterIds).toContain('showcase');
 		});
 
 		it('declares capability features and specifics constraints accurately', async () => {
-			const ebay = AdapterRegistry.getAdapter('ebay');
 			const colnect = AdapterRegistry.getAdapter('colnect');
 			const showcase = AdapterRegistry.getAdapter('showcase');
-
-			const ebayCaps = await ebay!.provides();
-			expect(ebayCaps.features).toContain('AUTO_DELIST_ON_SOLD');
-			expect(ebayCaps.features).toContain('OFFERS_ENABLED');
 
 			const colnectCaps = await colnect!.provides();
 			expect(colnectCaps.requiredDataSource).toBe('COLNECT');
@@ -162,19 +146,6 @@ describe('Omnix Storefront Core Specifications', () => {
 			}
 		};
 
-		it('publishes listing through EbayAdapter and maps item specifics', async () => {
-			const ebay = new EbayAdapter();
-			const result = await ebay.publishListing(sampleCoinPayload);
-			expect(result.channel).toBe('ebay');
-			expect(result.externalListingId).toMatch(/^\d{12}$/);
-			expect(result.externalUrl).toContain('https://www.ebay.co.uk/itm/');
-
-			const offer = ebay.mapToEbayInventoryOffer(sampleCoinPayload);
-			expect(offer.categoryId).toBe('3394'); // British Coins
-			expect(offer.aspects['Certification']).toEqual(['PCGS']);
-			expect(offer.bestOfferTerms?.bestOfferEnabled).toBe(true);
-		});
-
 		it('publishes catalog-anchored listing through ColnectAdapter', async () => {
 			const colnect = new ColnectAdapter();
 			const result = await colnect.publishListing(sampleCoinPayload);
@@ -217,27 +188,6 @@ describe('Omnix Storefront Core Specifications', () => {
 	});
 
 	describe('24/7 Sentinel Queue & Webhook Order Processing', () => {
-		it('processes eBay webhook ITEM.SOLD and queues event for client pull', () => {
-			const webhookBody = {
-				topic: 'ITEM.SOLD',
-				data: {
-					inventoryItemId: 'inv_8f92a1c0-4b3d-4e1a-9c2b-112233445566',
-					externalListingId: '123456789012',
-					amount: 470.0,
-					currency: 'GBP',
-					buyerUsername: 'numis_collector_uk',
-					orderId: '22-98765-43210'
-				}
-			};
-
-			const events = EbayAdapter.processWebhookPayload(webhookBody);
-			expect(events.length).toBe(1);
-			expect(events[0].type).toBe('ITEM_SOLD');
-			expect(events[0].inventoryItemId).toBe('inv_8f92a1c0-4b3d-4e1a-9c2b-112233445566');
-			expect(events[0].saleDetails?.soldPrice).toBe(470.0);
-			expect(events[0].saleDetails?.buyerHandle).toBe('numis_collector_uk');
-		});
-
 		it('queues direct collector inquiry with terms acknowledgement', () => {
 			const event = ShowcaseAdapter.createInquiryEvent({
 				inventoryItemId: 'inv_8f92a1c0-4b3d-4e1a-9c2b-112233445566',

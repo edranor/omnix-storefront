@@ -206,14 +206,6 @@
 				<span class="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold leading-none text-amber-800">
 					On Hold
 				</span>
-			{:else if targetChannel === 'ebay'}
-				<span
-					class="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-bold leading-none text-stone-800 shadow-xs transition group-hover:border-[#1976D2] group-hover:bg-blue-50/40 group-hover:text-[#1976D2] sm:text-sm"
-					title="Listed on eBay"
-				>
-					<span>eBay</span>
-					<span class="text-xs text-stone-400 group-hover:text-[#1976D2]">↗</span>
-				</span>
 			{:else if targetChannel === 'colnect'}
 				<span
 					class="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-bold leading-none text-blue-700 shadow-xs transition group-hover:bg-blue-100 sm:text-sm"
@@ -358,11 +350,6 @@
 			{:else if status === 'RESERVED'}
 				<span class="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800 sm:text-sm">
 					On Hold
-				</span>
-			{:else if targetChannel === 'ebay'}
-				<span class="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-bold text-stone-800 shadow-xs transition group-hover:border-[#1976D2] group-hover:bg-blue-50/40 group-hover:text-[#1976D2] sm:text-sm" title="Listed on eBay">
-					<span>eBay</span>
-					<span class="text-xs text-stone-400 group-hover:text-[#1976D2]">↗</span>
 				</span>
 			{:else if targetChannel === 'colnect'}
 				<span class="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-bold text-blue-700 shadow-xs transition group-hover:bg-blue-100 sm:text-sm" title="Listed on Colnect">
