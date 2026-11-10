@@ -1,5 +1,5 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { and, eq, or } from 'drizzle-orm';
+import { and, count, eq, or } from 'drizzle-orm';
 import { expireStaleCheckoutLocks } from '$lib/server/auth/customerAuth';
 import { DEFAULT_PAYMENT_METHODS, getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import {
@@ -18,8 +18,9 @@ import { formatNumismaticTitle } from '$lib/utils/numismatics';
 
 function generateOrderNumber(db: ReturnType<typeof getDb>): string {
 	const year = new Date().getUTCFullYear();
-	const count = db.select().from(orders).all().length + 1;
-	return `ORD-${year}-${String(count).padStart(4, '0')}`;
+	const countResult = db.select({ total: count() }).from(orders).get();
+	const countVal = (countResult?.total ?? 0) + 1;
+	return `ORD-${year}-${String(countVal).padStart(4, '0')}`;
 }
 
 export const POST: RequestHandler = async ({ request, locals }) => {
@@ -408,59 +409,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		(customerRow.abandonedLocksCount || 0) >= 3 &&
 		Boolean(customerRow.lastAbandonedLockAt && customerRow.lastAbandonedLockAt > recentAbandonmentWindow);
 
-	db.insert(orders)
-		.values({
-			id: orderId,
-			orderNumber,
-			customerId: customerRow.id,
-			customerEmail: customerRow.email,
-			customerName: customerRow.name,
-			status: orderStatus,
-			paymentMethod,
-			paymentReference: null,
-			subtotalAmount,
-			shippingOptionId: matchedShipping.id,
-			shippingLabel: matchedShipping.label,
-			shippingAmount,
-			taxAmount,
-			taxLabel,
-			totalAmount,
-			currency,
-			shippingAddressJson: JSON.stringify(shippingAddress),
-			customerNote: body.customerNote?.trim() || null,
-			invoiceSentAt: null,
-			paidAt: null,
-			dispatchedAt: null,
-			trackingNumber: null,
-			expiresAt: lockExpiresAt,
-			createdAt: nowIso,
-			updatedAt: nowIso
-		})
-		.run();
-
-	for (const item of resolvedListings) {
-		db.insert(orderItems)
-			.values({
-				id: `ori_${createUlid()}`,
-				orderId,
-				inventoryItemId: item.inventoryItemId,
-				listingId: item.listingId,
-				sku: item.sku,
-				title: item.title,
-				price: item.price,
-				currency: item.currency,
-				primaryImageHash: item.primaryImageHash
-			})
-			.run();
-
-		if (!inAbandonmentCooldown) {
-			db.update(listings)
-				.set({ status: 'RESERVED', updatedAt: nowIso })
-				.where(eq(listings.id, item.listingId))
-				.run();
-		}
-	}
-
 	const formattedAddress = [
 		shippingAddress.recipientName,
 		shippingAddress.line1,
@@ -473,48 +421,129 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		.filter(Boolean)
 		.join(', ');
 
-	if (isInvoiceOrder) {
-		// Emit sync event for Backoffice immediately for Invoice orders
-		const eventId = `evt_${createUlid()}`;
-		db.insert(syncEvents)
-			.values({
-				eventId,
-				timestamp: nowIso,
-				type: 'INQUIRY_RECEIVED',
-				inventoryItemId: resolvedListings[0].inventoryItemId,
-				channel: 'showcase',
-				externalListingId: resolvedListings[0].listingId,
-				payloadJson: JSON.stringify({
-					inquiryDetails: {
-						orderId,
-						orderNumber,
-						customerId: customerRow.id,
-						senderName: customerRow.name,
-						senderEmail: customerRow.email,
-						message:
-							body.customerNote?.trim() ||
-							`Invoice Order ${orderNumber} (${resolvedListings.length} item(s)). Shipping: ${matchedShipping.label} (£${shippingAmount.toFixed(2)}). Total: £${totalAmount.toFixed(2)}.`,
-						termsAccepted: true,
-						inquiryType: 'PURCHASE',
-						shippingZone: matchedShipping.id,
-						agreedPrice: subtotalAmount,
-						postageAmount: shippingAmount,
-						taxAmount,
-						taxLabel,
-						paymentMethod: 'Invoice',
-						postalAddress: formattedAddress,
-						holdDurationDays: 7,
-						reservedUntil: lockExpiresAt,
-						bundleItems: resolvedListings.map((l) => ({
-							inventoryItemId: l.inventoryItemId,
-							title: l.title,
-							askingPrice: l.price
-						}))
-					}
-				})
-			})
-			.run();
+	try {
+		db.transaction((tx) => {
+			for (const item of resolvedListings) {
+				const current = tx
+					.select()
+					.from(listings)
+					.where(eq(listings.id, item.listingId))
+					.get();
+				if (!current || current.status === 'SOLD' || current.status === 'RESERVED') {
+					throw new Error('CONFLICT_LISTING_UNAVAILABLE');
+				}
+			}
 
+			tx.insert(orders)
+				.values({
+					id: orderId,
+					orderNumber,
+					customerId: customerRow.id,
+					customerEmail: customerRow.email,
+					customerName: customerRow.name,
+					status: orderStatus,
+					paymentMethod,
+					paymentReference: null,
+					subtotalAmount,
+					shippingOptionId: matchedShipping.id,
+					shippingLabel: matchedShipping.label,
+					shippingAmount,
+					taxAmount,
+					taxLabel,
+					totalAmount,
+					currency,
+					shippingAddressJson: JSON.stringify(shippingAddress),
+					customerNote: body.customerNote?.trim() || null,
+					invoiceSentAt: null,
+					paidAt: null,
+					dispatchedAt: null,
+					trackingNumber: null,
+					expiresAt: lockExpiresAt,
+					createdAt: nowIso,
+					updatedAt: nowIso
+				})
+				.run();
+
+			for (const item of resolvedListings) {
+				tx.insert(orderItems)
+					.values({
+						id: `ori_${createUlid()}`,
+						orderId,
+						inventoryItemId: item.inventoryItemId,
+						listingId: item.listingId,
+						sku: item.sku,
+						title: item.title,
+						price: item.price,
+						currency: item.currency,
+						primaryImageHash: item.primaryImageHash
+					})
+					.run();
+
+				if (!inAbandonmentCooldown) {
+					tx.update(listings)
+						.set({ status: 'RESERVED', updatedAt: nowIso })
+						.where(eq(listings.id, item.listingId))
+						.run();
+				}
+			}
+
+			if (isInvoiceOrder) {
+				// Emit sync event for Backoffice immediately for Invoice orders
+				const eventId = `evt_${createUlid()}`;
+				tx.insert(syncEvents)
+					.values({
+						eventId,
+						timestamp: nowIso,
+						type: 'INQUIRY_RECEIVED',
+						inventoryItemId: resolvedListings[0].inventoryItemId,
+						channel: 'showcase',
+						externalListingId: resolvedListings[0].listingId,
+						payloadJson: JSON.stringify({
+							inquiryDetails: {
+								orderId,
+								orderNumber,
+								customerId: customerRow.id,
+								senderName: customerRow.name,
+								senderEmail: customerRow.email,
+								message:
+									body.customerNote?.trim() ||
+									`Invoice Order ${orderNumber} (${resolvedListings.length} item(s)). Shipping: ${matchedShipping.label} (£${shippingAmount.toFixed(2)}). Total: £${totalAmount.toFixed(2)}.`,
+								termsAccepted: true,
+								inquiryType: 'PURCHASE',
+								shippingZone: matchedShipping.id,
+								agreedPrice: subtotalAmount,
+								postageAmount: shippingAmount,
+								taxAmount,
+								taxLabel,
+								paymentMethod: 'Invoice',
+								postalAddress: formattedAddress,
+								holdDurationDays: 7,
+								reservedUntil: lockExpiresAt,
+								bundleItems: resolvedListings.map((l) => ({
+									inventoryItemId: l.inventoryItemId,
+									title: l.title,
+									askingPrice: l.price
+								}))
+							}
+						})
+					})
+					.run();
+			}
+		});
+	} catch (err: any) {
+		if (err?.message === 'CONFLICT_LISTING_UNAVAILABLE') {
+			return json(
+				{
+					error: 'Conflict',
+					message: 'One or more items in your basket have just been reserved or purchased by another collector.'
+				},
+				{ status: 409 }
+			);
+		}
+		throw err;
+	}
+
+	if (isInvoiceOrder) {
 		const placeholders = {
 			storeName: config.branding.storeName,
 			orderNumber,

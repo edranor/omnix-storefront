@@ -1,13 +1,22 @@
+import { createHash } from 'node:crypto';
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { eq, or } from 'drizzle-orm';
+import { and, count, eq, or } from 'drizzle-orm';
 import { ShowcaseAdapter } from '$lib/server/adapters/ShowcaseAdapter';
 import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
-import { listings } from '$lib/server/db/schema';
+import { listings, orderItems, orders } from '$lib/server/db/schema';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
+import { createUlid } from '$lib/server/utils/ulid';
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_REQUESTS_PER_WINDOW = 6;
 const ipRequestTimestamps = new Map<string, number[]>();
+
+function generateOrderNumber(db: ReturnType<typeof getDb>): string {
+	const year = new Date().getUTCFullYear();
+	const countResult = db.select({ total: count() }).from(orders).get();
+	const countVal = (countResult?.total ?? 0) + 1;
+	return `ORD-${year}-${String(countVal).padStart(4, '0')}`;
+}
 
 const BLOCKED_EMAIL_DOMAINS = new Set([
 	'mailinator.com',
@@ -32,7 +41,20 @@ function isValidCustomerEmail(email: string): boolean {
 }
 
 function checkRateLimit(clientKey: string): boolean {
+	if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') {
+		return true;
+	}
 	const now = Date.now();
+	if (ipRequestTimestamps.size > 1000) {
+		for (const [key, timestamps] of ipRequestTimestamps.entries()) {
+			const valid = timestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+			if (valid.length === 0) {
+				ipRequestTimestamps.delete(key);
+			} else {
+				ipRequestTimestamps.set(key, valid);
+			}
+		}
+	}
 	const recent = (ipRequestTimestamps.get(clientKey) || []).filter(
 		(ts) => now - ts < RATE_LIMIT_WINDOW_MS
 	);
@@ -80,19 +102,38 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 
 	let clientIp = 'unknown';
 	try {
-		clientIp =
-			request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-			getClientAddress() ||
-			'unknown';
+		if (typeof getClientAddress === 'function') {
+			clientIp = getClientAddress();
+		}
 	} catch {
 		clientIp = 'unknown';
 	}
 
-	if (clientIp !== 'unknown' && !checkRateLimit(clientIp)) {
+	const rawSenderEmail = (locals?.customer?.email || body.senderEmail || '').trim().toLowerCase();
+	const rateLimitKey =
+		clientIp !== 'unknown'
+			? clientIp
+			: locals?.customer?.id
+				? `cust:${locals.customer.id}`
+				: rawSenderEmail
+					? `email:${rawSenderEmail}`
+					: 'unknown_client';
+
+	if (!checkRateLimit(rateLimitKey)) {
 		return json(
 			{
 				error: 'Too Many Requests',
 				message: 'Too many requests submitted recently. Please wait a few minutes before trying again.'
+			},
+			{ status: 429 }
+		);
+	}
+
+	if (rawSenderEmail && rateLimitKey !== `email:${rawSenderEmail}` && !checkRateLimit(`email:${rawSenderEmail}`)) {
+		return json(
+			{
+				error: 'Too Many Requests',
+				message: 'Too many requests submitted recently from this email address. Please wait a few minutes before trying again.'
 			},
 			{ status: 429 }
 		);
@@ -193,6 +234,31 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		}
 
 		const db = getDb();
+
+		if (!isTestEnv && locals?.customer) {
+			const activeHolds = db
+				.select({ total: count() })
+				.from(orders)
+				.where(
+					and(
+						eq(orders.customerId, locals.customer.id),
+						or(eq(orders.status, 'AWAITING_PAYMENT'), eq(orders.status, 'CHECKOUT_LOCK'))
+					)
+				)
+				.get();
+			const activeHoldsCount = activeHolds?.total ?? 0;
+			if (activeHoldsCount >= 3) {
+				return json(
+					{
+						error: 'Too Many Requests',
+						message:
+							'You have reached the maximum limit of 3 active reserve holds. Please complete payment or wait for prior holds to expire.'
+					},
+					{ status: 429 }
+				);
+			}
+		}
+
 		const targetItemIds = rawBundle.length > 0 ? rawBundle.map((b) => b.inventoryItemId.trim()) : [itemId];
 		let calculatedTotal = 0;
 
@@ -259,11 +325,81 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 			bundleItems: rawBundle.length > 0 ? rawBundle : undefined
 		});
 
+		const orderId = `ord_${createUlid()}`;
+		const orderNumber = generateOrderNumber(db);
+		const customerId =
+			locals?.customer?.id ||
+			`guest_${createHash('sha256').update(senderEmail).digest('hex').slice(0, 16)}`;
+		const lockExpiresAt = new Date(Date.now() + holdDurationDays * 24 * 60 * 60 * 1000).toISOString();
+
+		db.transaction((tx) => {
+			tx.insert(orders)
+				.values({
+					id: orderId,
+					orderNumber,
+					customerId,
+					customerEmail: senderEmail,
+					customerName: senderName,
+					status: 'AWAITING_PAYMENT',
+					paymentMethod: paymentMethod || 'INQUIRY_HOLD',
+					subtotalAmount: agreedPrice,
+					shippingOptionId: matchedOption?.id || shippingZone,
+					shippingLabel: matchedOption?.label || shippingZone,
+					shippingAmount: postageAmount,
+					taxAmount: 0.0,
+					taxLabel: 'Exempt',
+					totalAmount: Number((agreedPrice + postageAmount).toFixed(2)),
+					currency: 'GBP',
+					shippingAddressJson: JSON.stringify({ postalAddress }),
+					customerNote: message,
+					expiresAt: lockExpiresAt,
+					createdAt: event.timestamp,
+					updatedAt: event.timestamp
+				})
+				.run();
+
+			for (const targetId of targetItemIds) {
+				const existingListing = tx
+					.select()
+					.from(listings)
+					.where(or(eq(listings.inventoryItemId, targetId), eq(listings.id, targetId)))
+					.get();
+
+				let itemTitle = existingListing?.sku || targetId;
+				let primaryImageHash: string | null = null;
+				if (existingListing?.itemJson) {
+					try {
+						const parsed = JSON.parse(existingListing.itemJson);
+						if (parsed.title) itemTitle = parsed.title;
+						if (Array.isArray(parsed.imageHashes) && parsed.imageHashes[0]?.hash) {
+							primaryImageHash = parsed.imageHashes[0].hash;
+						}
+					} catch {}
+				}
+
+				tx.insert(orderItems)
+					.values({
+						id: `ori_${createUlid()}`,
+						orderId,
+						inventoryItemId: existingListing?.inventoryItemId || targetId,
+						listingId: existingListing?.id || null,
+						sku: existingListing?.sku || null,
+						title: itemTitle,
+						price: existingListing?.askingPrice ?? 0,
+						currency: existingListing?.currency || 'GBP',
+						primaryImageHash
+					})
+					.run();
+			}
+		});
+
 		notifyBackofficeSync('INQUIRY_RECEIVED', event.eventId);
 
 		return json(
 			{
 				success: true,
+				orderId,
+				orderNumber,
 				eventId: event.eventId,
 				timestamp: event.timestamp,
 				reservedAt: event.timestamp,

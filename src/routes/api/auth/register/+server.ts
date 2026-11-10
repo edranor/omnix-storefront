@@ -76,7 +76,12 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 
 	const db = getDb();
 	const existing = db.select().from(customers).where(eq(customers.email, email)).get();
-	if (existing && existing.passwordHash !== 'LEGACY_UNCLAIMED') {
+	const isLegacyClaim = Boolean(
+		existing &&
+		(existing.passwordHash === 'LEGACY_UNCLAIMED' || existing.passwordHash.startsWith('CLAIM_PENDING:'))
+	);
+
+	if (existing && !isLegacyClaim) {
 		return json(
 			{
 				error: 'Conflict',
@@ -93,7 +98,7 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 	if (existing) {
 		db.update(customers)
 			.set({
-				passwordHash,
+				passwordHash: `CLAIM_PENDING:${passwordHash}`,
 				name,
 				phone: phone ?? existing.phone,
 				updatedAt: now
@@ -152,14 +157,16 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 		verificationCode: code
 	});
 
-	const session = createCustomerSession(customerId);
-	cookies.set(SESSION_COOKIE_NAME, session.token, {
-		path: '/',
-		httpOnly: true,
-		sameSite: 'lax',
-		secure: process.env.NODE_ENV === 'production',
-		expires: session.expiresAt
-	});
+	if (!isLegacyClaim) {
+		const session = createCustomerSession(customerId);
+		cookies.set(SESSION_COOKIE_NAME, session.token, {
+			path: '/',
+			httpOnly: true,
+			sameSite: 'lax',
+			secure: process.env.NODE_ENV === 'production',
+			expires: session.expiresAt
+		});
+	}
 
 	notifyBackofficeSync('CUSTOMER_UPDATED', customerId);
 

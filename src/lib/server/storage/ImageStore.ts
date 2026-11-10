@@ -15,6 +15,13 @@ function isTestMode(): boolean {
 	return process.env.NODE_ENV === 'test' || process.env.VITEST === 'true';
 }
 
+export const ALLOWED_IMAGE_MIME_TYPES = new Set([
+	'image/jpeg',
+	'image/png',
+	'image/webp',
+	'image/gif'
+]);
+
 export class ImageStore {
 	static computeSha256(bytes: Uint8Array): string {
 		return createHash('sha256').update(bytes).digest('hex');
@@ -40,6 +47,11 @@ export class ImageStore {
 		mimeType = 'image/jpeg',
 		expectedHash?: string
 	): { sha256Hash: string; sizeBytes: number; mimeType: string; storageKey: string } {
+		const cleanMimeType = mimeType.split(';')[0].trim().toLowerCase();
+		if (!ALLOWED_IMAGE_MIME_TYPES.has(cleanMimeType)) {
+			throw new Error(`Unsupported or unsafe image MIME type "${cleanMimeType}". Allowed types: image/jpeg, image/png, image/webp, image/gif`);
+		}
+
 		const computedHash = this.computeSha256(bytes);
 		const normalizedExpected = expectedHash?.trim().toLowerCase();
 
@@ -89,6 +101,10 @@ export class ImageStore {
 
 	static getImage(sha256Hash: string): { data: Uint8Array; mimeType: string } | null {
 		const hash = sha256Hash.trim().toLowerCase();
+		if (!/^[0-9a-f]{64}$/i.test(hash)) {
+			return null;
+		}
+
 		const db = getDb();
 		const meta = db.select().from(images).where(eq(images.sha256Hash, hash)).get();
 

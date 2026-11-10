@@ -27,5 +27,34 @@ export const handle = async ({
 	const sessionToken = event.cookies.get(SESSION_COOKIE_NAME);
 	event.locals.customer = getCustomerFromSessionToken(sessionToken);
 
-	return resolve(event);
+	const response = await resolve(event);
+	response.headers.set('X-Content-Type-Options', 'nosniff');
+	response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+	response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+	response.headers.set('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+
+	if (!response.headers.has('Content-Security-Policy')) {
+		const cspDirectives = [
+			"default-src 'self'",
+			"script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://js.stripe.com https://www.paypal.com",
+			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+			"font-src 'self' https://fonts.gstatic.com data:",
+			"img-src 'self' data: blob: https://flagcdn.com https://*.stripe.com https://*.paypal.com",
+			"connect-src 'self' https://api.stripe.com https://www.paypal.com",
+			"frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://www.paypal.com",
+			"object-src 'none'",
+			"base-uri 'self'",
+			"form-action 'self'"
+		].join('; ');
+		response.headers.set('Content-Security-Policy', cspDirectives);
+	}
+
+	if (process.env.NODE_ENV === 'production') {
+		response.headers.set(
+			'Strict-Transport-Security',
+			'max-age=31536000; includeSubDomains; preload'
+		);
+	}
+
+	return response;
 };

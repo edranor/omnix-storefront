@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
-import { and, eq, isNull, lte } from 'drizzle-orm';
+import { and, eq, isNull, lte, or } from 'drizzle-orm';
 import { getDb } from '$lib/server/db';
 import {
 	customers,
@@ -101,6 +101,19 @@ export function checkAuthRateLimit(
 		return true;
 	}
 	const now = Date.now();
+
+	// Periodically prune stale keys to prevent unbounded memory growth
+	if (authRateMap.size > 2000) {
+		for (const [k, timestamps] of authRateMap.entries()) {
+			const valid = timestamps.filter((ts) => now - ts < windowMs);
+			if (valid.length === 0) {
+				authRateMap.delete(k);
+			} else {
+				authRateMap.set(k, valid);
+			}
+		}
+	}
+
 	const recent = (authRateMap.get(key) || []).filter((ts) => now - ts < windowMs);
 	if (recent.length >= maxAttempts) {
 		authRateMap.set(key, recent);
@@ -178,8 +191,9 @@ export function revokeCustomerSession(token: string | undefined | null): void {
 }
 
 export function revokeAllCustomerSessions(customerId: string): void {
+	if (!customerId || !customerId.trim()) return;
 	const db = getDb();
-	db.delete(customerSessions).where(eq(customerSessions.customerId, customerId)).run();
+	db.delete(customerSessions).where(eq(customerSessions.customerId, customerId.trim())).run();
 }
 
 export function issueEmailVerificationCode(
@@ -309,8 +323,22 @@ export function verifyEmailCode(
 		.run();
 
 	if (purpose === 'VERIFY_EMAIL') {
+		const customerRow = db
+			.select()
+			.from(customers)
+			.where(eq(customers.id, record.customerId))
+			.get();
+
+		const nextHash = customerRow?.passwordHash?.startsWith('CLAIM_PENDING:')
+			? customerRow.passwordHash.slice('CLAIM_PENDING:'.length)
+			: customerRow?.passwordHash;
+
 		db.update(customers)
-			.set({ emailVerified: true, updatedAt: nowIso })
+			.set({
+				emailVerified: true,
+				...(nextHash ? { passwordHash: nextHash } : {}),
+				updatedAt: nowIso
+			})
 			.where(eq(customers.id, record.customerId))
 			.run();
 	}
@@ -319,7 +347,7 @@ export function verifyEmailCode(
 }
 
 /**
- * Automatically expires any CHECKOUT_LOCK orders whose expiresAt timestamp has passed,
+ * Automatically expires any CHECKOUT_LOCK or AWAITING_PAYMENT orders whose expiresAt timestamp has passed,
  * releasing their reserved listings back to ACTIVE and tracking customer lock abandonments.
  */
 export function expireStaleCheckoutLocks(): number {
@@ -329,7 +357,12 @@ export function expireStaleCheckoutLocks(): number {
 	const expiredOrders = db
 		.select()
 		.from(orders)
-		.where(and(eq(orders.status, 'CHECKOUT_LOCK'), lte(orders.expiresAt, nowIso)))
+		.where(
+			and(
+				or(eq(orders.status, 'CHECKOUT_LOCK'), eq(orders.status, 'AWAITING_PAYMENT')),
+				lte(orders.expiresAt, nowIso)
+			)
+		)
 		.all();
 
 	for (const ord of expiredOrders) {
@@ -356,20 +389,22 @@ export function expireStaleCheckoutLocks(): number {
 			.where(eq(orders.id, ord.id))
 			.run();
 
-		const cust = db
-			.select()
-			.from(customers)
-			.where(eq(customers.id, ord.customerId))
-			.get();
-		if (cust) {
-			db.update(customers)
-				.set({
-					abandonedLocksCount: (cust.abandonedLocksCount || 0) + 1,
-					lastAbandonedLockAt: nowIso,
-					updatedAt: nowIso
-				})
-				.where(eq(customers.id, cust.id))
-				.run();
+		if (ord.status === 'CHECKOUT_LOCK') {
+			const cust = db
+				.select()
+				.from(customers)
+				.where(eq(customers.id, ord.customerId))
+				.get();
+			if (cust) {
+				db.update(customers)
+					.set({
+						abandonedLocksCount: (cust.abandonedLocksCount || 0) + 1,
+						lastAbandonedLockAt: nowIso,
+						updatedAt: nowIso
+					})
+					.where(eq(customers.id, cust.id))
+					.run();
+			}
 		}
 	}
 

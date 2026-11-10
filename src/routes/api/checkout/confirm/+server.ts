@@ -1,5 +1,6 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
+import { verifyBearerToken } from '$lib/server/auth/apiAuth';
 import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import {
 	customers,
@@ -14,8 +15,11 @@ import { createUlid } from '$lib/server/utils/ulid';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-	if (!locals.customer) {
-		return json({ error: 'Unauthorized', message: 'Please sign in first.' }, { status: 401 });
+	const auth = verifyBearerToken(request);
+	const hasCustomer = Boolean(locals.customer);
+
+	if (!hasCustomer && !auth.valid) {
+		return json({ error: 'Unauthorized', message: 'Authentication required.' }, { status: 401 });
 	}
 
 	let body: {
@@ -35,10 +39,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const db = getDb();
+	const orderQuery = auth.valid
+		? eq(orders.id, orderId)
+		: and(eq(orders.id, orderId), eq(orders.customerId, locals.customer!.id));
+
 	const orderRow = db
 		.select()
 		.from(orders)
-		.where(and(eq(orders.id, orderId), eq(orders.customerId, locals.customer.id)))
+		.where(orderQuery)
 		.get();
 
 	if (!orderRow) {
@@ -57,11 +65,23 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const isProd = process.env.NODE_ENV === 'production';
-	if (isProd && body.simulatedDevPayment) {
-		return json(
-			{ error: 'Forbidden', message: 'Simulated payments are disabled in production.' },
-			{ status: 403 }
-		);
+	if (isProd) {
+		if (body.simulatedDevPayment) {
+			return json(
+				{ error: 'Forbidden', message: 'Simulated payments are disabled in production.' },
+				{ status: 403 }
+			);
+		}
+		const auth = verifyBearerToken(request);
+		if (!auth.valid && !process.env.ALLOW_UNVERIFIED_PRODUCTION_PAYMENTS) {
+			return json(
+				{
+					error: 'Forbidden',
+					message: 'In production, online payment confirmation must be processed via authorized payment gateway webhook.'
+				},
+				{ status: 403 }
+			);
+		}
 	}
 
 	// Verify items are still available if the order was subject to abandonment cooldown
@@ -90,33 +110,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		body.paymentReference?.trim() ||
 		`${orderRow.paymentMethod.toLowerCase()}_${createUlid().slice(0, 12)}`;
 
-	db.update(orders)
-		.set({
-			status: 'PAID',
-			paymentReference: paymentRef,
-			paidAt: nowIso,
-			expiresAt: null,
-			updatedAt: nowIso
-		})
-		.where(eq(orders.id, orderRow.id))
-		.run();
-
-	// Reset customer abandoned lock counter on successful payment
-	db.update(customers)
-		.set({
-			abandonedLocksCount: 0,
-			updatedAt: nowIso
-		})
-		.where(eq(customers.id, locals.customer.id))
-		.run();
-
-	for (const item of items) {
-		db.update(listings)
-			.set({ status: 'SOLD', updatedAt: nowIso })
-			.where(eq(listings.inventoryItemId, item.inventoryItemId))
-			.run();
-	}
-
 	let parsedAddress: Record<string, any> = {};
 	try {
 		parsedAddress = JSON.parse(orderRow.shippingAddressJson);
@@ -133,45 +126,76 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		.filter(Boolean)
 		.join(', ');
 
-	// Emit sync event so Backoffice creates/updates the Paid Order in Fulfillment
 	const eventId = `evt_${createUlid()}`;
-	db.insert(syncEvents)
-		.values({
-			eventId,
-			timestamp: nowIso,
-			type: 'INQUIRY_RECEIVED',
-			inventoryItemId: items[0]?.inventoryItemId ?? null,
-			channel: 'showcase',
-			externalListingId: items[0]?.listingId ?? null,
-			payloadJson: JSON.stringify({
-				inquiryDetails: {
-					orderId: orderRow.id,
-					orderNumber: orderRow.orderNumber,
-					customerId: orderRow.customerId,
-					senderName: orderRow.customerName,
-					senderEmail: orderRow.customerEmail,
-					message: `Paid Online Order ${orderRow.orderNumber} via ${orderRow.paymentMethod} (Ref: ${paymentRef}). Shipping: ${orderRow.shippingLabel} (£${orderRow.shippingAmount.toFixed(2)}). Total Paid: £${orderRow.totalAmount.toFixed(2)}.`,
-					termsAccepted: true,
-					inquiryType: 'PURCHASE',
-					orderStatus: 'PAID',
-					paymentReference: paymentRef,
-					shippingZone: orderRow.shippingOptionId,
-					agreedPrice: orderRow.subtotalAmount,
-					postageAmount: orderRow.shippingAmount,
-					taxAmount: orderRow.taxAmount ?? 0,
-					taxLabel: orderRow.taxLabel ?? 'Exempt',
-					paymentMethod: orderRow.paymentMethod,
-					postalAddress: formattedAddress,
-					holdDurationDays: 7,
-					bundleItems: items.map((i) => ({
-						inventoryItemId: i.inventoryItemId,
-						title: formatNumismaticTitle(i.title) || i.title,
-						askingPrice: i.price
-					}))
-				}
+
+	db.transaction((tx) => {
+		tx.update(orders)
+			.set({
+				status: 'PAID',
+				paymentReference: paymentRef,
+				paidAt: nowIso,
+				expiresAt: null,
+				updatedAt: nowIso
 			})
-		})
-		.run();
+			.where(eq(orders.id, orderRow.id))
+			.run();
+
+		// Reset customer abandoned lock counter on successful payment if customer exists
+		if (orderRow.customerId) {
+			tx.update(customers)
+				.set({
+					abandonedLocksCount: 0,
+					updatedAt: nowIso
+				})
+				.where(eq(customers.id, orderRow.customerId))
+				.run();
+		}
+
+		for (const item of items) {
+			tx.update(listings)
+				.set({ status: 'SOLD', updatedAt: nowIso })
+				.where(eq(listings.inventoryItemId, item.inventoryItemId))
+				.run();
+		}
+
+		tx.insert(syncEvents)
+			.values({
+				eventId,
+				timestamp: nowIso,
+				type: 'INQUIRY_RECEIVED',
+				inventoryItemId: items[0]?.inventoryItemId ?? null,
+				channel: 'showcase',
+				externalListingId: items[0]?.listingId ?? null,
+				payloadJson: JSON.stringify({
+					inquiryDetails: {
+						orderId: orderRow.id,
+						orderNumber: orderRow.orderNumber,
+						customerId: orderRow.customerId,
+						senderName: orderRow.customerName,
+						senderEmail: orderRow.customerEmail,
+						message: `Paid Online Order ${orderRow.orderNumber} via ${orderRow.paymentMethod} (Ref: ${paymentRef}). Shipping: ${orderRow.shippingLabel} (£${orderRow.shippingAmount.toFixed(2)}). Total Paid: £${orderRow.totalAmount.toFixed(2)}.`,
+						termsAccepted: true,
+						inquiryType: 'PURCHASE',
+						orderStatus: 'PAID',
+						paymentReference: paymentRef,
+						shippingZone: orderRow.shippingOptionId,
+						agreedPrice: orderRow.subtotalAmount,
+						postageAmount: orderRow.shippingAmount,
+						taxAmount: orderRow.taxAmount ?? 0,
+						taxLabel: orderRow.taxLabel ?? 'Exempt',
+						paymentMethod: orderRow.paymentMethod,
+						postalAddress: formattedAddress,
+						holdDurationDays: 7,
+						bundleItems: items.map((i) => ({
+							inventoryItemId: i.inventoryItemId,
+							title: formatNumismaticTitle(i.title) || i.title,
+							askingPrice: i.price
+						}))
+					}
+				})
+			})
+			.run();
+	});
 
 	const config = getStorefrontConfigPayload(db);
 	const placeholders = {

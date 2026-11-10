@@ -3,6 +3,8 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { bundleStore } from '$lib/stores/bundleStore';
 	import { formatNumismaticTitle } from '$lib/utils/numismatics';
+	import { COUNTRIES } from '$lib/constants/countries';
+	import AddressForm from '$lib/components/AddressForm.svelte';
 
 	let { data } = $props();
 	const branding = $derived(data.storefront.branding);
@@ -99,29 +101,6 @@
 	let addrPostcode = $state('');
 	let addrCountryCode = $state('GB');
 	let addrDefault = $state(true);
-
-	const COUNTRIES = [
-		{ code: 'GB', name: 'United Kingdom' },
-		{ code: 'IE', name: 'Ireland' },
-		{ code: 'FR', name: 'France' },
-		{ code: 'DE', name: 'Germany' },
-		{ code: 'BE', name: 'Belgium' },
-		{ code: 'NL', name: 'Netherlands' },
-		{ code: 'ES', name: 'Spain' },
-		{ code: 'IT', name: 'Italy' },
-		{ code: 'PT', name: 'Portugal' },
-		{ code: 'AT', name: 'Austria' },
-		{ code: 'CH', name: 'Switzerland' },
-		{ code: 'SE', name: 'Sweden' },
-		{ code: 'DK', name: 'Denmark' },
-		{ code: 'NO', name: 'Norway' },
-		{ code: 'PL', name: 'Poland' },
-		{ code: 'US', name: 'United States' },
-		{ code: 'CA', name: 'Canada' },
-		{ code: 'AU', name: 'Australia' },
-		{ code: 'NZ', name: 'New Zealand' },
-		{ code: 'JP', name: 'Japan' }
-	];
 
 	async function loadAccount() {
 		loading = true;
@@ -369,36 +348,17 @@
 
 				{#if showAddressForm}
 					<form onsubmit={handleSaveAddress} class="mt-4 space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4">
-						<div>
-							<label for="addr-recipient" class="block text-xs font-medium text-stone-700">Recipient Name *</label>
-							<input id="addr-recipient" type="text" required bind:value={addrRecipient} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm" />
-						</div>
-						<div>
-							<label for="addr-line1" class="block text-xs font-medium text-stone-700">Address Line 1 *</label>
-							<input id="addr-line1" type="text" required bind:value={addrLine1} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm" />
-						</div>
-						<div>
-							<label for="addr-line2" class="block text-xs font-medium text-stone-700">Address Line 2</label>
-							<input id="addr-line2" type="text" bind:value={addrLine2} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm" />
-						</div>
-						<div class="grid grid-cols-2 gap-2">
-							<div>
-								<label for="addr-city" class="block text-xs font-medium text-stone-700">Town / City *</label>
-								<input id="addr-city" type="text" required bind:value={addrCity} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm" />
-							</div>
-							<div>
-								<label for="addr-postcode" class="block text-xs font-medium text-stone-700">Postcode *</label>
-								<input id="addr-postcode" type="text" required bind:value={addrPostcode} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm" />
-							</div>
-						</div>
-						<div>
-							<label for="addr-country" class="block text-xs font-medium text-stone-700">Country *</label>
-							<select id="addr-country" bind:value={addrCountryCode} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm">
-								{#each COUNTRIES as c}
-									<option value={c.code}>{c.name}</option>
-								{/each}
-							</select>
-						</div>
+						<AddressForm
+							bind:recipientName={addrRecipient}
+							bind:line1={addrLine1}
+							bind:line2={addrLine2}
+							bind:city={addrCity}
+							bind:county={addrCounty}
+							bind:postcode={addrPostcode}
+							bind:countryCode={addrCountryCode}
+							idPrefix="addr"
+							required={true}
+						/>
 						<label class="flex items-center gap-2 text-xs text-stone-700">
 							<input type="checkbox" bind:checked={addrDefault} />
 							<span>Set as default delivery address</span>

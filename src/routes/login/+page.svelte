@@ -1,12 +1,20 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto, invalidateAll } from '$app/navigation';
+	import { COUNTRIES } from '$lib/constants/countries';
+	import AddressForm from '$lib/components/AddressForm.svelte';
 
 	let { data } = $props();
 	const branding = $derived(data.storefront.branding);
-	const redirectTarget = $derived(page.url.searchParams.get('redirect') || '/account');
+	const rawRedirect = $derived(page.url.searchParams.get('redirect') || '/account');
+	const redirectTarget = $derived(
+		rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.includes('\\')
+			? rawRedirect
+			: '/account'
+	);
+	const isCheckoutRedirect = $derived(redirectTarget.startsWith('/checkout'));
 
-	let activeTab = $state<'login' | 'register' | 'verify'>('login');
+	let activeTab = $state<'login' | 'register' | 'verify' | 'forgot' | 'reset'>('login');
 
 	// Login state
 	let loginEmail = $state('');
@@ -28,34 +36,19 @@
 	// Verification state
 	let verifyEmail = $state('');
 	let verifyCode = $state('');
+
+	// Forgot / Reset password state
+	let forgotEmail = $state('');
+	let resetEmail = $state('');
+	let resetCode = $state('');
+	let resetNewPassword = $state('');
+	let resetConfirmPassword = $state('');
+
 	let devCodeHint = $state<string | null>(null);
 
 	let loading = $state(false);
 	let errorMsg = $state('');
 	let infoMsg = $state('');
-
-	const COUNTRIES = [
-		{ code: 'GB', name: 'United Kingdom' },
-		{ code: 'IE', name: 'Ireland' },
-		{ code: 'FR', name: 'France' },
-		{ code: 'DE', name: 'Germany' },
-		{ code: 'BE', name: 'Belgium' },
-		{ code: 'NL', name: 'Netherlands' },
-		{ code: 'ES', name: 'Spain' },
-		{ code: 'IT', name: 'Italy' },
-		{ code: 'PT', name: 'Portugal' },
-		{ code: 'AT', name: 'Austria' },
-		{ code: 'CH', name: 'Switzerland' },
-		{ code: 'SE', name: 'Sweden' },
-		{ code: 'DK', name: 'Denmark' },
-		{ code: 'NO', name: 'Norway' },
-		{ code: 'PL', name: 'Poland' },
-		{ code: 'US', name: 'United States' },
-		{ code: 'CA', name: 'Canada' },
-		{ code: 'AU', name: 'Australia' },
-		{ code: 'NZ', name: 'New Zealand' },
-		{ code: 'JP', name: 'Japan' }
-	];
 
 	$effect(() => {
 		if (data.customer) {
@@ -204,6 +197,72 @@
 			loading = false;
 		}
 	}
+
+	async function handleForgotPassword(e: SubmitEvent) {
+		e.preventDefault();
+		errorMsg = '';
+		infoMsg = '';
+		loading = true;
+		try {
+			const res = await fetch('/api/auth/forgot-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: forgotEmail })
+			});
+			const result = await res.json();
+			if (!res.ok) {
+				errorMsg = result.message || 'Could not send reset code.';
+			} else {
+				resetEmail = forgotEmail;
+				if (result.devVerificationCode) {
+					devCodeHint = result.devVerificationCode;
+				}
+				activeTab = 'reset';
+				infoMsg = result.message || `A 6-digit reset code has been sent to ${forgotEmail}.`;
+			}
+		} catch {
+			errorMsg = 'Network error while requesting password reset.';
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function handleResetPassword(e: SubmitEvent) {
+		e.preventDefault();
+		errorMsg = '';
+		infoMsg = '';
+		if (resetNewPassword !== resetConfirmPassword) {
+			errorMsg = 'Passwords do not match.';
+			return;
+		}
+		if (resetNewPassword.length < 8) {
+			errorMsg = 'Password must be at least 8 characters long.';
+			return;
+		}
+		loading = true;
+		try {
+			const res = await fetch('/api/auth/reset-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: resetEmail,
+					code: resetCode,
+					newPassword: resetNewPassword
+				})
+			});
+			const result = await res.json();
+			if (!res.ok) {
+				errorMsg = result.message || 'Password reset failed.';
+			} else {
+				await invalidateAll();
+				await goto(redirectTarget);
+			}
+		} catch {
+			errorMsg = 'Network error while resetting password.';
+		} finally {
+			loading = false;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -218,21 +277,46 @@
 				{#if activeTab === 'verify'}
 					Verify Your Email Address
 				{:else if activeTab === 'register'}
-					Create a Collector Account
+					{isCheckoutRedirect ? 'Create Account to Complete Checkout' : 'Create a Collector Account'}
+				{:else if activeTab === 'forgot'}
+					Reset Your Password
+				{:else if activeTab === 'reset'}
+					Set New Password
 				{:else}
-					Sign In to {branding.storeName}
+					{isCheckoutRedirect ? 'Sign In to Complete Checkout' : `Sign In to ${branding.storeName}`}
 				{/if}
 			</h1>
 			<p class="mt-1 text-xs text-blue-100/90">
 				{#if activeTab === 'verify'}
-					Enter the 6-digit security code sent to your email to unlock ordering and enquiries.
+					{isCheckoutRedirect
+						? 'Enter the 6-digit security code sent to your email to verify your account and proceed to checkout.'
+						: 'Enter the 6-digit security code sent to your email to unlock ordering and enquiries.'}
+				{:else if activeTab === 'forgot'}
+					Enter your registered email address and we'll send you a 6-digit code to reset your password.
+				{:else if activeTab === 'reset'}
+					Enter the 6-digit reset code sent to your email along with your new password.
+				{:else if activeTab === 'register'}
+					{isCheckoutRedirect
+						? 'Register a verified collector account to place your order and secure your reserved items.'
+						: 'Register a verified collector account to place orders, submit enquiries, and manage your delivery details.'}
 				{:else}
-					Save your delivery address, view your order history, and check out securely.
+					{isCheckoutRedirect
+						? 'Sign in to your verified collector account to complete checkout and place your order.'
+						: 'Sign in to your verified collector account to place orders, submit purchase holds, and view your order history.'}
 				{/if}
 			</p>
 		</div>
 
-		{#if activeTab !== 'verify'}
+		{#if isCheckoutRedirect}
+			<div class="border-b border-amber-200 bg-amber-50 px-6 py-3 text-xs font-medium text-amber-900 flex items-center gap-2">
+				<svg class="h-4 w-4 shrink-0 text-amber-600" viewBox="0 0 20 20" fill="currentColor">
+					<path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd" />
+				</svg>
+				<span>Collector sign-in is required to check out and reserve numismatic items.</span>
+			</div>
+		{/if}
+
+		{#if activeTab === 'login' || activeTab === 'register'}
 			<div class="grid grid-cols-2 border-b border-stone-200 bg-stone-50 text-xs font-bold">
 				<button
 					type="button"
@@ -294,9 +378,23 @@
 					</div>
 
 					<div>
-						<label for="login-password" class="block text-xs font-semibold text-stone-700">
-							Password
-						</label>
+						<div class="flex items-center justify-between">
+							<label for="login-password" class="block text-xs font-semibold text-stone-700">
+								Password
+							</label>
+							<button
+								type="button"
+								onclick={() => {
+									forgotEmail = loginEmail;
+									activeTab = 'forgot';
+									errorMsg = '';
+									infoMsg = '';
+								}}
+								class="text-xs font-medium text-[#1976D2] hover:text-[#1565C0] hover:underline cursor-pointer"
+							>
+								Forgot password?
+							</button>
+						</div>
 						<input
 							id="login-password"
 							type="password"
@@ -393,96 +491,18 @@
 							Enter your postal address once and it will be pre-selected for all future orders.
 						</p>
 
-						<div class="mt-3 space-y-3">
-							<div>
-								<label for="reg-line1" class="block text-xs font-medium text-stone-600">
-									Address Line 1 *
-								</label>
-								<input
-									id="reg-line1"
-									type="text"
-									required
-									autocomplete="address-line1"
-									bind:value={regLine1}
-									placeholder="House number and street name"
-									class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
-								/>
-							</div>
-
-							<div>
-								<label for="reg-line2" class="block text-xs font-medium text-stone-600">
-									Address Line 2 (Optional)
-								</label>
-								<input
-									id="reg-line2"
-									type="text"
-									autocomplete="address-line2"
-									bind:value={regLine2}
-									placeholder="Apartment, suite, village, etc."
-									class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
-								/>
-							</div>
-
-							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-								<div>
-									<label for="reg-city" class="block text-xs font-medium text-stone-600">
-										Town / City *
-									</label>
-									<input
-										id="reg-city"
-										type="text"
-										required
-										autocomplete="address-level2"
-										bind:value={regCity}
-										placeholder="Town or City"
-										class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
-									/>
-								</div>
-								<div>
-									<label for="reg-county" class="block text-xs font-medium text-stone-600">
-										County / State (Optional)
-									</label>
-									<input
-										id="reg-county"
-										type="text"
-										autocomplete="address-level1"
-										bind:value={regCounty}
-										placeholder="County or State"
-										class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
-									/>
-								</div>
-							</div>
-
-							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-								<div>
-									<label for="reg-postcode" class="block text-xs font-medium text-stone-600">
-										Postcode / ZIP *
-									</label>
-									<input
-										id="reg-postcode"
-										type="text"
-										required
-										autocomplete="postal-code"
-										bind:value={regPostcode}
-										placeholder="Postcode"
-										class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
-									/>
-								</div>
-								<div>
-									<label for="reg-country" class="block text-xs font-medium text-stone-600">
-										Country *
-									</label>
-									<select
-										id="reg-country"
-										bind:value={regCountryCode}
-										class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
-									>
-										{#each COUNTRIES as c}
-											<option value={c.code}>{c.name}</option>
-										{/each}
-									</select>
-								</div>
-							</div>
+						<div class="mt-3">
+							<AddressForm
+								showRecipient={false}
+								bind:line1={regLine1}
+								bind:line2={regLine2}
+								bind:city={regCity}
+								bind:county={regCounty}
+								bind:postcode={regPostcode}
+								bind:countryCode={regCountryCode}
+								idPrefix="reg"
+								required={true}
+							/>
 						</div>
 					</div>
 
@@ -493,6 +513,165 @@
 					>
 						{loading ? 'Creating Account...' : 'Create Account & Send Verification Code'}
 					</button>
+				</form>
+			{:else if activeTab === 'forgot'}
+				<form onsubmit={handleForgotPassword} class="space-y-4">
+					<div>
+						<label for="forgot-email" class="block text-xs font-semibold text-stone-700">
+							Registered Email Address
+						</label>
+						<input
+							id="forgot-email"
+							type="email"
+							required
+							autocomplete="email"
+							bind:value={forgotEmail}
+							placeholder="collector@example.com"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+						/>
+					</div>
+
+					<button
+						type="submit"
+						disabled={loading}
+						class="w-full rounded-lg bg-[#1976D2] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0] disabled:opacity-50 cursor-pointer"
+					>
+						{loading ? 'Sending Code...' : 'Send Password Reset Code'}
+					</button>
+
+					<div class="pt-2 text-center">
+						<button
+							type="button"
+							onclick={() => {
+								activeTab = 'login';
+								errorMsg = '';
+								infoMsg = '';
+							}}
+							class="text-xs font-medium text-stone-600 hover:text-stone-900 underline cursor-pointer"
+						>
+							← Back to Sign In
+						</button>
+					</div>
+				</form>
+			{:else if activeTab === 'reset'}
+				<form onsubmit={handleResetPassword} class="space-y-4">
+					{#if devCodeHint}
+						<div class="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+							<span class="font-bold">Local Dev Email Preview:</span> Your 6-digit reset code is
+							<code class="ml-1 rounded bg-amber-200/80 px-2 py-0.5 font-mono text-sm font-bold">{devCodeHint}</code>
+						</div>
+					{/if}
+
+					<div>
+						<label for="reset-email" class="block text-xs font-semibold text-stone-700">
+							Email Address
+						</label>
+						<input
+							id="reset-email"
+							type="email"
+							required
+							autocomplete="email"
+							bind:value={resetEmail}
+							placeholder="collector@example.com"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+						/>
+					</div>
+
+					<div>
+						<label for="reset-code" class="block text-xs font-semibold text-stone-700">
+							6-Digit Reset Code
+						</label>
+						<input
+							id="reset-code"
+							type="text"
+							inputmode="numeric"
+							maxlength="6"
+							required
+							bind:value={resetCode}
+							placeholder="123456"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 font-mono text-lg tracking-widest text-center focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+						/>
+					</div>
+
+					<div>
+						<label for="reset-new-password" class="block text-xs font-semibold text-stone-700">
+							New Password (min. 8 characters)
+						</label>
+						<input
+							id="reset-new-password"
+							type="password"
+							required
+							minlength="8"
+							autocomplete="new-password"
+							bind:value={resetNewPassword}
+							placeholder="••••••••"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+						/>
+					</div>
+
+					<div>
+						<label for="reset-confirm-password" class="block text-xs font-semibold text-stone-700">
+							Confirm New Password
+						</label>
+						<input
+							id="reset-confirm-password"
+							type="password"
+							required
+							minlength="8"
+							autocomplete="new-password"
+							bind:value={resetConfirmPassword}
+							placeholder="••••••••"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+						/>
+					</div>
+
+					<button
+						type="submit"
+						disabled={loading}
+						class="w-full rounded-lg bg-[#1976D2] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0] disabled:opacity-50 cursor-pointer"
+					>
+						{loading ? 'Resetting Password...' : 'Reset Password & Sign In'}
+					</button>
+
+					<div class="flex items-center justify-between pt-2 text-xs">
+						<button
+							type="button"
+							onclick={async () => {
+								errorMsg = '';
+								infoMsg = '';
+								loading = true;
+								try {
+									const res = await fetch('/api/auth/forgot-password', {
+										method: 'POST',
+										headers: { 'Content-Type': 'application/json' },
+										body: JSON.stringify({ email: resetEmail })
+									});
+									const r = await res.json();
+									if (r.devVerificationCode) devCodeHint = r.devVerificationCode;
+									infoMsg = 'A new 6-digit reset code has been sent.';
+								} catch {
+									errorMsg = 'Could not resend reset code.';
+								} finally {
+									loading = false;
+								}
+							}}
+							disabled={loading}
+							class="font-semibold text-[#1976D2] underline hover:text-[#041E49] cursor-pointer"
+						>
+							Resend reset code
+						</button>
+						<button
+							type="button"
+							onclick={() => {
+								activeTab = 'login';
+								errorMsg = '';
+								infoMsg = '';
+							}}
+							class="text-stone-500 hover:text-stone-800 cursor-pointer"
+						>
+							Back to Sign In
+						</button>
+					</div>
 				</form>
 			{:else}
 				<!-- 6-Digit Email Verification Step -->

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { resetDbForTesting } from '$lib/server/db';
+import { getDb, resetDbForTesting } from '$lib/server/db';
 import {
 	createCustomerSession,
+	expireStaleCheckoutLocks,
 	getCustomerFromSessionToken,
 	hashPassword,
 	issueEmailVerificationCode,
@@ -11,13 +12,19 @@ import {
 import { POST as registerPost } from '../../../routes/api/auth/register/+server';
 import { POST as loginPost } from '../../../routes/api/auth/login/+server';
 import { POST as verifyPost } from '../../../routes/api/auth/verify-email/+server';
+import { POST as forgotPasswordPost } from '../../../routes/api/auth/forgot-password/+server';
+import { POST as resetPasswordPost } from '../../../routes/api/auth/reset-password/+server';
 import { POST as checkoutPost } from '../../../routes/api/checkout/+server';
 import { POST as checkoutConfirmPost } from '../../../routes/api/checkout/confirm/+server';
 import { GET as v1CustomersGet, PATCH as v1CustomersPatch } from '../../../routes/api/v1/customers/+server';
 import { GET as v1OrdersGet, PATCH as v1OrdersPatch } from '../../../routes/api/v1/orders/+server';
 import { POST as drupalMigratePost } from '../../../routes/api/v1/migration/drupal/+server';
 import { getConfiguredApiKey } from '$lib/server/auth/apiAuth';
-import { listings } from '$lib/server/db/schema';
+import { listings, orderItems, orders } from '$lib/server/db/schema';
+import { renderMarkdown, sanitizeUrl } from '$lib/utils/markdown';
+import { ImageStore } from '$lib/server/storage/ImageStore';
+import { eq } from 'drizzle-orm';
+import { handle as serverHandle } from '../../../hooks.server';
 
 describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 	beforeEach(() => {
@@ -413,7 +420,7 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		const loginAttemptData = await loginAttempt.json();
 		expect(loginAttemptData.error).toBe('LegacyAccountUnclaimed');
 
-		// Registering with the migrated email claims the existing account ID and preserves invoiceApproved = true
+		// Registering with the migrated email initiates claiming with CLAIM_PENDING and sends verification code
 		const claimRes = await registerPost({
 			request: new Request('http://localhost/api/auth/register', {
 				method: 'POST',
@@ -431,5 +438,348 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		const claimData = await claimRes.json();
 		expect(claimData.customer.id).toBe('cust_7e45076d');
 		expect(claimData.customer.invoiceApproved).toBe(true);
+		expect(claimData.customer.emailVerified).toBe(false);
+
+		// Before verification code is confirmed, login is still blocked
+		const loginBeforeVerify = await loginPost({
+			request: new Request('http://localhost/api/auth/login', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'boundsfamily@btinternet.com',
+					password: 'NewSecurePassword123!'
+				})
+			}),
+			cookies: { set: () => {} },
+			getClientAddress: () => '10.0.0.55'
+		} as any);
+		expect(loginBeforeVerify.status).toBe(403);
+		expect((await loginBeforeVerify.json()).error).toBe('LegacyAccountUnclaimed');
+
+		// Verify 6-digit email code to finalize claim
+		const verifyResult = verifyEmailCode('boundsfamily@btinternet.com', claimData.devVerificationCode, 'VERIFY_EMAIL');
+		expect(verifyResult.valid).toBe(true);
+
+		// Now login succeeds with the claimed credentials
+		const loginAfterVerify = await loginPost({
+			request: new Request('http://localhost/api/auth/login', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'boundsfamily@btinternet.com',
+					password: 'NewSecurePassword123!'
+				})
+			}),
+			cookies: { set: () => {} },
+			getClientAddress: () => '10.0.0.55'
+		} as any);
+		expect(loginAfterVerify.status).toBe(200);
+	});
+
+	it('automatically expires stale AWAITING_PAYMENT orders and restores listing to ACTIVE', () => {
+		const db = getDb();
+		const pastIso = new Date(Date.now() - 3600 * 1000).toISOString();
+
+		// Set listing to RESERVED
+		db.update(listings)
+			.set({ status: 'RESERVED' })
+			.where(eq(listings.id, 'lst_test_1'))
+			.run();
+
+		// Insert expired AWAITING_PAYMENT order
+		db.insert(orders)
+			.values({
+				id: 'ord_stale_hold',
+				orderNumber: 'ORD-2026-9999',
+				customerId: 'cust_anon_hold',
+				customerEmail: 'buyer@example.com',
+				customerName: 'Buyer',
+				status: 'AWAITING_PAYMENT',
+				paymentMethod: 'CHEQUE',
+				subtotalAmount: 12.5,
+				shippingOptionId: 'uk_1st',
+				shippingLabel: 'Royal Mail 1st Class',
+				shippingAmount: 1.25,
+				totalAmount: 13.75,
+				currency: 'GBP',
+				shippingAddressJson: JSON.stringify({ line1: '1 High St' }),
+				expiresAt: pastIso,
+				createdAt: pastIso,
+				updatedAt: pastIso
+			})
+			.run();
+
+		db.insert(orderItems)
+			.values({
+				id: 'ori_stale_1',
+				orderId: 'ord_stale_hold',
+				inventoryItemId: 'inv_test_1',
+				listingId: 'lst_test_1',
+				title: 'Belgium 10 Francs 1974',
+				price: 12.5,
+				currency: 'GBP'
+			})
+			.run();
+
+		const expiredCount = expireStaleCheckoutLocks();
+		expect(expiredCount).toBe(1);
+
+		const updatedOrder = db.select().from(orders).where(eq(orders.id, 'ord_stale_hold')).get();
+		expect(updatedOrder?.status).toBe('CANCELLED');
+
+		const updatedListing = db.select().from(listings).where(eq(listings.id, 'lst_test_1')).get();
+		expect(updatedListing?.status).toBe('ACTIVE');
+	});
+
+	it('sanitizes markdown URLs and rejects javascript: and data: links', () => {
+		const unsafeMarkdown = '[Click Me](javascript:alert("XSS")) and [Malicious](data:text/html;base64,PHNjcmlwdD4=) and [Valid](https://example.com)';
+		const html = renderMarkdown(unsafeMarkdown);
+
+		expect(html).not.toContain('href="javascript:');
+		expect(html).not.toContain('href="data:');
+		expect(html).toContain('href="https://example.com"');
+
+		expect(sanitizeUrl('javascript:alert(1)')).toBe('#');
+		expect(sanitizeUrl('data:text/html;base64,abc')).toBe('#');
+		expect(sanitizeUrl('//evil.com')).toBe('#');
+		expect(sanitizeUrl('/safe/path')).toBe('/safe/path');
+		expect(sanitizeUrl('https://example.com/item')).toBe('https://example.com/item');
+	});
+
+	it('ImageStore enforces strict image MIME types and rejects SVG / HTML or invalid hashes', () => {
+		const svgBytes = new TextEncoder().encode('<svg onload="alert(1)"></svg>');
+		expect(() => ImageStore.storeImage(svgBytes, 'image/svg+xml')).toThrow(/Unsupported or unsafe image MIME type/);
+		expect(() => ImageStore.storeImage(svgBytes, 'text/html')).toThrow(/Unsupported or unsafe image MIME type/);
+
+		const validBytes = new TextEncoder().encode('valid image bytes');
+		const stored = ImageStore.storeImage(validBytes, 'image/jpeg');
+		expect(stored.sha256Hash).toMatch(/^[0-9a-f]{64}$/i);
+
+		expect(ImageStore.getImage('../etc/passwd')).toBeNull();
+		expect(ImageStore.getImage('not-a-hash')).toBeNull();
+	});
+
+	it('handles complete forgot password and password reset flow with verification code and session issuance', async () => {
+		// 1. Register and verify a customer
+		const cookiesJar = new Map<string, string>();
+		const mockCookies = {
+			set: (k: string, v: string) => cookiesJar.set(k, v),
+			get: (k: string) => cookiesJar.get(k),
+			delete: (k: string) => cookiesJar.delete(k)
+		} as any;
+
+		const regRes = await registerPost({
+			request: new Request('http://localhost/api/auth/register', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					name: 'Bob Numismatist',
+					email: 'bob@example.com',
+					password: 'OriginalPassword123!'
+				})
+			}),
+			cookies: mockCookies,
+			getClientAddress: () => '127.0.0.1'
+		} as any);
+		expect(regRes.status).toBe(201);
+		const regData = await regRes.json();
+
+		// Verify email so account is active
+		verifyEmailCode('bob@example.com', regData.devVerificationCode, 'VERIFY_EMAIL');
+
+		// 2. Request forgot-password with unknown email -> returns 200 without leaking existence
+		const unknownRes = await forgotPasswordPost({
+			request: new Request('http://localhost/api/auth/forgot-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: 'nonexistent@example.com' })
+			}),
+			getClientAddress: () => '127.0.0.1'
+		} as any);
+		expect(unknownRes.status).toBe(200);
+		const unknownData = await unknownRes.json();
+		expect(unknownData.success).toBe(true);
+		expect(unknownData.devVerificationCode).toBeUndefined();
+
+		// 3. Request forgot-password with registered email -> issues 6-digit RESET_PASSWORD code
+		const forgotRes = await forgotPasswordPost({
+			request: new Request('http://localhost/api/auth/forgot-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: 'bob@example.com' })
+			}),
+			getClientAddress: () => '127.0.0.1'
+		} as any);
+		expect(forgotRes.status).toBe(200);
+		const forgotData = await forgotRes.json();
+		expect(forgotData.success).toBe(true);
+		const resetCode = forgotData.devVerificationCode;
+		expect(resetCode).toMatch(/^\d{6}$/);
+
+		// 4. Attempt reset with short password (< 8 chars) -> 400
+		const shortPassRes = await resetPasswordPost({
+			request: new Request('http://localhost/api/auth/reset-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'bob@example.com',
+					code: resetCode,
+					newPassword: 'short'
+				})
+			}),
+			cookies: mockCookies,
+			getClientAddress: () => '127.0.0.1'
+		} as any);
+		expect(shortPassRes.status).toBe(400);
+
+		// 5. Attempt reset with wrong code -> 400
+		const wrongCodeRes = await resetPasswordPost({
+			request: new Request('http://localhost/api/auth/reset-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'bob@example.com',
+					code: '000000' === resetCode ? '111111' : '000000',
+					newPassword: 'BrandNewPassword123!'
+				})
+			}),
+			cookies: mockCookies,
+			getClientAddress: () => '127.0.0.1'
+		} as any);
+		expect(wrongCodeRes.status).toBe(400);
+
+		// 6. Valid reset -> updates password, issues new session cookie
+		const validResetRes = await resetPasswordPost({
+			request: new Request('http://localhost/api/auth/reset-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'bob@example.com',
+					code: resetCode,
+					newPassword: 'BrandNewPassword123!'
+				})
+			}),
+			cookies: mockCookies,
+			getClientAddress: () => '127.0.0.1'
+		} as any);
+		expect(validResetRes.status).toBe(200);
+		const validResetData = await validResetRes.json();
+		expect(validResetData.success).toBe(true);
+		expect(mockCookies.get('omnix_session')).toBeDefined();
+
+		// 7. Old password no longer works
+		const oldLogin = await loginPost({
+			request: new Request('http://localhost/api/auth/login', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'bob@example.com',
+					password: 'OriginalPassword123!'
+				})
+			}),
+			cookies: mockCookies,
+			getClientAddress: () => '127.0.0.1'
+		} as any);
+		expect(oldLogin.status).toBe(401);
+
+		// 8. New password logs in successfully
+		const newLogin = await loginPost({
+			request: new Request('http://localhost/api/auth/login', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'bob@example.com',
+					password: 'BrandNewPassword123!'
+				})
+			}),
+			cookies: mockCookies,
+			getClientAddress: () => '127.0.0.1'
+		} as any);
+		expect(newLogin.status).toBe(200);
+		const newLoginData = await newLogin.json();
+		expect(newLoginData.customer.email).toBe('bob@example.com');
+	});
+
+	it('allows payment gateway webhooks to confirm orders via Bearer token without a customer session', async () => {
+		const db = getDb();
+		const nowIso = new Date().toISOString();
+
+		// Create an order in CHECKOUT_LOCK state
+		db.insert(orders)
+			.values({
+				id: 'ord_webhook_test',
+				orderNumber: 'ORD-2026-8888',
+				customerId: 'cust_webhook_cust',
+				customerEmail: 'webhook_test@example.com',
+				customerName: 'Webhook Buyer',
+				status: 'CHECKOUT_LOCK',
+				paymentMethod: 'STRIPE',
+				subtotalAmount: 15.0,
+				shippingOptionId: 'uk_1st',
+				shippingLabel: 'Royal Mail 1st Class',
+				shippingAmount: 1.25,
+				totalAmount: 16.25,
+				currency: 'GBP',
+				shippingAddressJson: JSON.stringify({ line1: '12 Downing St' }),
+				expiresAt: new Date(Date.now() + 1000 * 600).toISOString(),
+				createdAt: nowIso,
+				updatedAt: nowIso
+			})
+			.run();
+
+		db.insert(orderItems)
+			.values({
+				id: 'ori_webhook_1',
+				orderId: 'ord_webhook_test',
+				inventoryItemId: 'inv_test_2',
+				listingId: 'lst_test_2',
+				title: 'Belgium 20 Francs 1980',
+				price: 15.0,
+				currency: 'GBP'
+			})
+			.run();
+
+		// Webhook calls confirm with Bearer token and NO customer session
+		const webhookRes = await checkoutConfirmPost({
+			request: new Request('http://localhost/api/checkout/confirm', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					Authorization: `Bearer ${getConfiguredApiKey()}`
+				},
+				body: JSON.stringify({
+					orderId: 'ord_webhook_test',
+					paymentReference: 'pi_stripe_webhook_9999'
+				})
+			}),
+			locals: {}
+		} as any);
+
+		expect(webhookRes.status).toBe(200);
+		const webhookData = await webhookRes.json();
+		expect(webhookData.success).toBe(true);
+		expect(webhookData.order.status).toBe('PAID');
+		expect(webhookData.order.paymentReference).toBe('pi_stripe_webhook_9999');
+
+		const listingRow = db.select().from(listings).where(eq(listings.id, 'lst_test_2')).get();
+		expect(listingRow?.status).toBe('SOLD');
+	});
+
+	it('serverHandle injects strict security headers including Content-Security-Policy', async () => {
+		const mockEvent: any = {
+			cookies: { get: () => undefined },
+			locals: {}
+		};
+		const response = await serverHandle({
+			event: mockEvent,
+			resolve: async () => new Response('<!DOCTYPE html><html><body>Test</body></html>', { status: 200 })
+		});
+
+		expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+		expect(response.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
+		expect(response.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+		expect(response.headers.get('Permissions-Policy')).toBe('geolocation=(), microphone=(), camera=()');
+		expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'self'");
+		expect(response.headers.get('Content-Security-Policy')).toContain("object-src 'none'");
 	});
 });

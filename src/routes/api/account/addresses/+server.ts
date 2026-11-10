@@ -9,6 +9,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.customer) {
 		return json({ error: 'Unauthorized', message: 'Please sign in first.' }, { status: 401 });
 	}
+	if (!locals.customer.emailVerified) {
+		return json({ error: 'Forbidden', message: 'Please verify your email address to manage addresses.' }, { status: 403 });
+	}
 
 	let body: {
 		id?: string;
@@ -130,6 +133,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 export const DELETE: RequestHandler = async ({ url, locals }) => {
 	if (!locals.customer) {
 		return json({ error: 'Unauthorized', message: 'Please sign in first.' }, { status: 401 });
+	}
+	if (!locals.customer.emailVerified) {
+		return json({ error: 'Forbidden', message: 'Please verify your email address to manage addresses.' }, { status: 403 });
 	}
 	const id = url.searchParams.get('id')?.trim();
 	if (!id) {

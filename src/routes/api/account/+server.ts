@@ -26,6 +26,13 @@ export const GET: RequestHandler = async ({ locals }) => {
 		return json({ error: 'Forbidden', message: 'Account unavailable.' }, { status: 403 });
 	}
 
+	if (!customerRow.emailVerified) {
+		return json(
+			{ error: 'Forbidden', message: 'Please verify your email address to access your account.' },
+			{ status: 403 }
+		);
+	}
+
 	const addresses = db
 		.select()
 		.from(customerAddresses)
@@ -70,6 +77,13 @@ export const GET: RequestHandler = async ({ locals }) => {
 export const PATCH: RequestHandler = async ({ request, locals }) => {
 	if (!locals.customer) {
 		return json({ error: 'Unauthorized', message: 'Please sign in first.' }, { status: 401 });
+	}
+
+	if (!locals.customer.emailVerified) {
+		return json(
+			{ error: 'Forbidden', message: 'Please verify your email address to access your account.' },
+			{ status: 403 }
+		);
 	}
 
 	let body: {

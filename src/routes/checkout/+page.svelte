@@ -3,6 +3,8 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { bundleStore } from '$lib/stores/bundleStore';
 	import { formatNumismaticTitle } from '$lib/utils/numismatics';
+	import { COUNTRIES, EUROPE_CODES } from '$lib/constants/countries';
+	import AddressForm from '$lib/components/AddressForm.svelte';
 
 	let { data } = $props();
 	const branding = $derived(data.storefront.branding);
@@ -29,33 +31,6 @@
 		countryName: string;
 		isDefault: boolean;
 	}
-
-	const EUROPE_CODES = new Set([
-		'IE', 'FR', 'DE', 'BE', 'NL', 'ES', 'IT', 'PT', 'AT', 'CH', 'SE', 'DK', 'NO', 'FI', 'PL', 'CZ', 'GR'
-	]);
-
-	const COUNTRIES = [
-		{ code: 'GB', name: 'United Kingdom' },
-		{ code: 'IE', name: 'Ireland' },
-		{ code: 'FR', name: 'France' },
-		{ code: 'DE', name: 'Germany' },
-		{ code: 'BE', name: 'Belgium' },
-		{ code: 'NL', name: 'Netherlands' },
-		{ code: 'ES', name: 'Spain' },
-		{ code: 'IT', name: 'Italy' },
-		{ code: 'PT', name: 'Portugal' },
-		{ code: 'AT', name: 'Austria' },
-		{ code: 'CH', name: 'Switzerland' },
-		{ code: 'SE', name: 'Sweden' },
-		{ code: 'DK', name: 'Denmark' },
-		{ code: 'NO', name: 'Norway' },
-		{ code: 'PL', name: 'Poland' },
-		{ code: 'US', name: 'United States' },
-		{ code: 'CA', name: 'Canada' },
-		{ code: 'AU', name: 'Australia' },
-		{ code: 'NZ', name: 'New Zealand' },
-		{ code: 'JP', name: 'Japan' }
-	];
 
 	let customerOverride = $state<typeof data.customer>(null);
 	const customer = $derived(customerOverride ?? data.customer);
@@ -447,43 +422,19 @@
 					{/if}
 
 					{#if selectedAddressId === 'NEW'}
-						<div class="mt-4 space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4">
-							<div>
-								<label for="chk-recipient" class="block text-xs font-medium text-stone-700">Recipient Name *</label>
-								<input id="chk-recipient" type="text" required bind:value={newRecipient} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
-							</div>
-							<div>
-								<label for="chk-line1" class="block text-xs font-medium text-stone-700">Address Line 1 *</label>
-								<input id="chk-line1" type="text" required bind:value={newLine1} placeholder="House number and street" class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
-							</div>
-							<div>
-								<label for="chk-line2" class="block text-xs font-medium text-stone-700">Address Line 2 (Optional)</label>
-								<input id="chk-line2" type="text" bind:value={newLine2} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
-							</div>
-							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-								<div>
-									<label for="chk-city" class="block text-xs font-medium text-stone-700">Town / City *</label>
-									<input id="chk-city" type="text" required bind:value={newCity} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
-								</div>
-								<div>
-									<label for="chk-county" class="block text-xs font-medium text-stone-700">County / State</label>
-									<input id="chk-county" type="text" bind:value={newCounty} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
-								</div>
-							</div>
-							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-								<div>
-									<label for="chk-postcode" class="block text-xs font-medium text-stone-700">Postcode / ZIP *</label>
-									<input id="chk-postcode" type="text" required bind:value={newPostcode} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
-								</div>
-								<div>
-									<label for="chk-country" class="block text-xs font-medium text-stone-700">Country *</label>
-									<select id="chk-country" bind:value={newCountryCode} class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm">
-										{#each COUNTRIES as c}
-											<option value={c.code}>{c.name}</option>
-										{/each}
-									</select>
-								</div>
-							</div>
+						<div class="mt-4 rounded-xl border border-stone-200 bg-stone-50 p-4">
+							<AddressForm
+								bind:recipientName={newRecipient}
+								bind:line1={newLine1}
+								bind:line2={newLine2}
+								bind:city={newCity}
+								bind:county={newCounty}
+								bind:postcode={newPostcode}
+								bind:countryCode={newCountryCode}
+								idPrefix="chk"
+								required={true}
+								recipientLabel="Recipient Name"
+							/>
 						</div>
 					{/if}
 				</div>

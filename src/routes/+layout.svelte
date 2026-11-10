@@ -6,6 +6,7 @@
 	import OmnixLogo from '$lib/components/OmnixLogo.svelte';
 	import HeaderSearchBar from '$lib/components/HeaderSearchBar.svelte';
 	import InquiryModal from '$lib/components/InquiryModal.svelte';
+	import StickyBasketBar from '$lib/components/StickyBasketBar.svelte';
 	import { advancedSearchModalOpen } from '$lib/stores/uiState';
 	import { bundleStore, bundleCheckoutModalOpen } from '$lib/stores/bundleStore';
 
@@ -161,65 +162,15 @@
 		</div>
 	</footer>
 
-	{#if $bundleStore.length > 0}
-		<div class="sticky bottom-0 z-40 border-t border-[#B0C7EA] bg-white/95 px-4 py-3 shadow-2xl backdrop-blur-xs">
-			<div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 sm:px-2">
-				<div class="flex flex-wrap items-center gap-3">
-					<span class="inline-flex items-center gap-1.5 rounded-full bg-[#041E49] px-3 py-1 text-xs font-bold text-white">
-						<span>Basket: {$bundleStore.length} {$bundleStore.length === 1 ? 'item' : 'items'}</span>
-					</span>
-					<span class="text-sm font-bold text-[#041E49]">
-						Subtotal: <span class="font-mono">{formatCurrency(bundleSubtotal, $bundleStore[0]?.currency || 'GBP')}</span>
-					</span>
-					{#if minimumBundleValue > 0}
-						{#if bundleMeetsMinimum}
-							<span class="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
-								Minimum order ({formatCurrency(minimumBundleValue)}) met ✓
-							</span>
-						{:else}
-							<span class="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
-								Add <strong>{formatCurrency(Math.max(0, minimumBundleValue - bundleSubtotal))}</strong> more to reach {formatCurrency(minimumBundleValue)} minimum order
-							</span>
-						{/if}
-					{/if}
-				</div>
-
-				<div class="flex items-center gap-2">
-					<a
-						href="/basket"
-						class="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 hover:text-stone-900"
-					>
-						View Basket
-					</a>
-					<button
-						type="button"
-						onclick={() => bundleStore.clear()}
-						class="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-600 transition hover:bg-stone-100 hover:text-stone-900 cursor-pointer"
-					>
-						Clear Basket
-					</button>
-					{#if bundleMeetsMinimum}
-						<a
-							href={data.customer && data.customer.emailVerified ? '/checkout' : '/login?redirect=/checkout'}
-							class="rounded-lg bg-[#1976D2] px-4 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#1565C0]"
-						>
-							Proceed to Checkout ({formatCurrency(bundleSubtotal)}) →
-						</a>
-					{:else}
-						<button
-							type="button"
-							disabled
-							aria-disabled="true"
-							title="Add {formatCurrency(Math.max(0, minimumBundleValue - bundleSubtotal))} more to reach {formatCurrency(minimumBundleValue)} minimum order"
-							class="rounded-lg bg-[#1976D2] px-4 py-1.5 text-xs font-bold text-white shadow-2xs opacity-50 cursor-not-allowed"
-						>
-							Proceed to Checkout ({formatCurrency(bundleSubtotal)}) →
-						</button>
-					{/if}
-				</div>
-			</div>
-		</div>
-	{/if}
+	<StickyBasketBar
+		itemCount={$bundleStore.length}
+		subtotal={bundleSubtotal}
+		currency={$bundleStore[0]?.currency || 'GBP'}
+		{minimumBundleValue}
+		{bundleMeetsMinimum}
+		isLoggedIn={Boolean(data.customer && data.customer.emailVerified)}
+		onClear={() => bundleStore.clear()}
+	/>
 
 	<InquiryModal
 		open={$bundleCheckoutModalOpen}

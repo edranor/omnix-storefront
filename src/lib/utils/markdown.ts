@@ -7,11 +7,37 @@ function escapeHtml(text: string): string {
 		.replace(/'/g, '&#39;');
 }
 
+export function sanitizeUrl(url: string): string {
+	const trimmed = url.trim();
+	if (!trimmed) return '#';
+	// Reject protocol-relative URLs (e.g. //evil.com) and backslashes
+	if (trimmed.startsWith('//') || trimmed.includes('\\')) return '#';
+	// Allow safe relative URLs starting with single / or #
+	if (trimmed.startsWith('/') || trimmed.startsWith('#')) return trimmed;
+	// Allow safe explicit protocols
+	const lower = trimmed.toLowerCase();
+	if (
+		lower.startsWith('http://') ||
+		lower.startsWith('https://') ||
+		lower.startsWith('mailto:') ||
+		lower.startsWith('tel:')
+	) {
+		return trimmed;
+	}
+	return '#';
+}
+
 function formatInline(text: string): string {
 	const escaped = escapeHtml(text);
 	return escaped
-		.replace(/!\[(.*?)\]\((.*?)\)/g, '<img src="$2" alt="$1" class="my-2 inline-block rounded-lg border border-stone-200" />')
-		.replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2" class="font-medium text-stone-800 underline hover:text-stone-900">$1</a>')
+		.replace(/!\[(.*?)\]\((.*?)\)/g, (_, alt, url) => {
+			const safeUrl = sanitizeUrl(url);
+			return `<img src="${safeUrl}" alt="${alt}" class="my-2 inline-block rounded-lg border border-stone-200" />`;
+		})
+		.replace(/\[(.*?)\]\((.*?)\)/g, (_, label, url) => {
+			const safeUrl = sanitizeUrl(url);
+			return `<a href="${safeUrl}" class="font-medium text-stone-800 underline hover:text-stone-900">${label}</a>`;
+		})
 		.replace(/\*\*(.+?)\*\*/g, '<strong class="font-medium text-stone-900">$1</strong>')
 		.replace(/\*(.+?)\*/g, '<em class="italic text-stone-800">$1</em>')
 		.replace(/`(.+?)`/g, '<code class="rounded bg-stone-200 px-1.5 py-0.5 text-sm font-normal">$1</code>');
@@ -47,7 +73,8 @@ export function renderMarkdown(markdown: string): string {
 					const floatClass = isFloat
 						? 'my-3 sm:float-right sm:ml-6 sm:mb-4'
 						: 'my-4 inline-block';
-					return `<figure class="${floatClass} overflow-hidden rounded-xl border border-stone-200/90 bg-[#FAFAFA] p-1.5 shadow-2xs"><img src="${escapeHtml(match[2])}" alt="${escapeHtml(alt.trim())}" class="h-auto max-w-[200px] rounded-lg object-cover" />${alt.trim() ? `<figcaption class="pt-1.5 text-center text-xs font-normal text-stone-500">${escapeHtml(alt.trim())}</figcaption>` : ''}</figure>`;
+					const safeImgSrc = sanitizeUrl(match[2]);
+					return `<figure class="${floatClass} overflow-hidden rounded-xl border border-stone-200/90 bg-[#FAFAFA] p-1.5 shadow-2xs"><img src="${escapeHtml(safeImgSrc)}" alt="${escapeHtml(alt.trim())}" class="h-auto max-w-[200px] rounded-lg object-cover" />${alt.trim() ? `<figcaption class="pt-1.5 text-center text-xs font-normal text-stone-500">${escapeHtml(alt.trim())}</figcaption>` : ''}</figure>`;
 				}
 			}
 			const lines = trimmed.split('\n');

@@ -59,7 +59,7 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 		);
 	}
 
-	if (customerRow.passwordHash === 'LEGACY_UNCLAIMED') {
+	if (customerRow.passwordHash === 'LEGACY_UNCLAIMED' || customerRow.passwordHash.startsWith('CLAIM_PENDING:')) {
 		return json(
 			{
 				error: 'LegacyAccountUnclaimed',

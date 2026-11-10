@@ -4,6 +4,8 @@
 	import CoinLightboxModal from '$lib/components/CoinLightboxModal.svelte';
 	import AdvancedSearchModal from '$lib/components/AdvancedSearchModal.svelte';
 	import CatalogSidebar from '$lib/components/CatalogSidebar.svelte';
+	import CatalogToolbar from '$lib/components/CatalogToolbar.svelte';
+	import Pagination from '$lib/components/Pagination.svelte';
 	import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
 	import { page } from '$app/state';
 	import { advancedSearchModalOpen } from '$lib/stores/uiState';
@@ -257,19 +259,6 @@
 		const qs = params.toString();
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
-
-	function getVisiblePages(current: number, total: number): (number | '...')[] {
-		if (total <= 7) {
-			return Array.from({ length: total }, (_, i) => i + 1);
-		}
-		if (current <= 4) {
-			return [1, 2, 3, 4, 5, '...', total];
-		}
-		if (current >= total - 3) {
-			return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
-		}
-		return [1, '...', current - 1, current, current + 1, '...', total];
-	}
 </script>
 
 <svelte:head>
@@ -367,215 +356,34 @@
 	<div class="flex-1 min-w-0">
 		<!-- Pinned Catalog Header (Toolbar + Active Country / Section / Index Banner) -->
 		<div class="sticky top-[61px] z-30 -mx-4 -mt-3 space-y-2.5 bg-[#F4F6F9]/95 px-4 pt-3 pb-3 backdrop-blur-xs sm:-mx-6 sm:px-6 lg:-mx-2 lg:px-2">
-			<!-- Unified Catalog Toolbar (Mobile Filter button, Back button, Active Chips, Sort, Pager, View Switcher) -->
-			<div class="flex flex-wrap items-center justify-between gap-y-2 gap-x-4 rounded-xl border border-stone-200/80 bg-white/90 px-3.5 py-2 shadow-2xs {activeView === 'countries' && !hasExtraFilters ? 'lg:hidden' : ''}">
-				<!-- Left Side: Mobile Filter Button + Back Button + Active Filter Chips -->
-				<div class="flex flex-wrap items-center gap-2 min-w-0">
-					<!-- Mobile Filter Trigger (Hidden on Desktop) -->
-					<button
-						type="button"
-						onclick={() => (isMobileFilterOpen = true)}
-						class="inline-flex lg:hidden items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50"
-					>
-						<svg class="h-3.5 w-3.5 text-stone-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
-						</svg>
-						<span>Filters</span>
-						{#if activeFilterCount > 0}
-							<span class="flex h-4 w-4 items-center justify-center rounded-full bg-[#1976D2] text-[10px] font-bold text-white">
-								{activeFilterCount}
-							</span>
-						{/if}
-					</button>
-
-					{#if activeView !== 'countries'}
-						<button
-							type="button"
-							onclick={selectBrowseByCountryView}
-							class="inline-flex items-center gap-1.5 rounded-lg border border-stone-300/80 bg-white px-2.5 py-1 text-xs font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50 hover:text-[#1976D2]"
-						>
-							<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-								<line x1="19" y1="12" x2="5" y2="12"></line>
-								<polyline points="12 19 5 12 12 5"></polyline>
-							</svg>
-							<span>Back to Country Index</span>
-						</button>
-					{/if}
-
-					{#if hasExtraFilters}
-						<div class="flex flex-wrap items-center gap-1.5">
-							{#if selectedCategory !== 'ALL'}
-								<button
-									type="button"
-									onclick={clearCategory}
-									class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-white px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-50 shadow-2xs"
-									title="Remove department filter ({selectedCategory})"
-								>
-									<span>{selectedCategory}</span>
-									<span class="font-bold text-stone-400 hover:text-stone-700">×</span>
-								</button>
-							{/if}
-
-							{#if searchQuery.trim()}
-								<button
-									type="button"
-									onclick={clearSearchQuery}
-									class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-white px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-50 shadow-2xs"
-									title="Remove search query"
-								>
-									<span>"{searchQuery}"</span>
-									<span class="font-bold text-stone-400 hover:text-stone-700">×</span>
-								</button>
-							{/if}
-
-							{#if minPrice || maxPrice}
-								<button
-									type="button"
-									onclick={clearPriceFilter}
-									class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-white px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-50 shadow-2xs"
-									title="Remove price filter"
-								>
-									<span>
-										{#if minPrice && maxPrice}
-											Price: £{minPrice}–£{maxPrice}
-										{:else if maxPrice}
-											Price: ≤ £{maxPrice}
-										{:else}
-											Price: ≥ £{minPrice}
-										{/if}
-									</span>
-									<span class="font-bold text-stone-400 hover:text-stone-700">×</span>
-								</button>
-							{/if}
-
-							{#if selectedSet !== 'ALL'}
-								<button
-									type="button"
-									onclick={clearSet}
-									class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-[#E8F2FF] px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-100 shadow-2xs"
-									title="Remove Set filter"
-								>
-									<span>Set: {selectedSet}</span>
-									<span class="font-bold text-stone-500 hover:text-stone-800">×</span>
-								</button>
-							{/if}
-
-							{#if selectedTheme !== 'ALL'}
-								<button
-									type="button"
-									onclick={clearTheme}
-									class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-[#E8F2FF] px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-100 shadow-2xs"
-									title="Remove Theme filter"
-								>
-									<span>Theme: {selectedTheme}</span>
-									<span class="font-bold text-stone-500 hover:text-stone-800">×</span>
-								</button>
-							{/if}
-						</div>
-					{/if}
-				</div>
-
-				<div class="flex items-center gap-2.5">
-					{#if activeView !== 'countries'}
-						<!-- Sort Dropdown Selector -->
-						<div class="flex items-center gap-1.5 shrink-0">
-							<label for="catalog-sort" class="text-xs font-semibold text-stone-500 hidden sm:inline">Sort:</label>
-							<div class="relative">
-								<select
-									id="catalog-sort"
-									value={sortBy}
-									onchange={(e) => handleSortChange((e.currentTarget as HTMLSelectElement).value)}
-									class="h-8 cursor-pointer appearance-none rounded-lg border border-stone-300/80 bg-white pl-2.5 pr-7 text-xs font-medium text-stone-800 shadow-2xs transition hover:bg-stone-50 hover:border-stone-400 focus:border-[#1976D2] focus:outline-hidden"
-									aria-label="Sort catalog items"
-									title="Sort items"
-								>
-									<option value="newest">Recently Listed</option>
-									<option value="price-asc">Price: Low to High</option>
-									<option value="price-desc">Price: High to Low</option>
-									<option value="year-asc">Year: Oldest First</option>
-									<option value="year-desc">Year: Newest First</option>
-									<option value="section-asc">Section / Reign</option>
-									<option value="title-asc">Title: A to Z</option>
-								</select>
-								<div class="pointer-events-none absolute inset-y-0 right-2 flex items-center text-stone-400">
-									<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-										<polyline points="6 9 12 15 18 9"></polyline>
-									</svg>
-								</div>
-							</div>
-						</div>
-
-						<!-- Compact Prev/Next Pager -->
-						{#if totalFilteredCount > itemsPerPage}
-							<div class="inline-flex rounded-lg border border-stone-300/80 bg-white p-0.5 shadow-2xs text-xs">
-								<button
-									type="button"
-									onclick={() => changePage(currentPage - 1)}
-									disabled={currentPage === 1}
-									class="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-stone-700 transition hover:bg-stone-50 disabled:opacity-30 disabled:cursor-not-allowed"
-									aria-label="Previous Page"
-									title="Previous Page"
-								>
-									<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-										<polyline points="15 18 9 12 15 6"></polyline>
-									</svg>
-									<span class="hidden sm:inline">Prev</span>
-								</button>
-								<div class="my-1 w-[1px] bg-stone-200"></div>
-								<button
-									type="button"
-									onclick={() => changePage(currentPage + 1)}
-									disabled={currentPage === totalPages}
-									class="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-stone-700 transition hover:bg-stone-50 disabled:opacity-30 disabled:cursor-not-allowed"
-									aria-label="Next Page"
-									title="Next Page"
-								>
-									<span class="hidden sm:inline">Next</span>
-									<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-										<polyline points="9 18 15 12 9 6"></polyline>
-									</svg>
-								</button>
-							</div>
-						{/if}
-
-						<!-- View Switcher Segmented Control (Omnix Desktop Inspired) -->
-						<div class="inline-flex rounded-lg border border-stone-300/80 bg-white p-0.5 shadow-2xs">
-							<button
-								type="button"
-								onclick={() => (layoutMode = 'grid')}
-								class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition {layoutMode === 'grid' ? 'bg-[#D8E6FD] text-[#041E49] shadow-2xs font-semibold' : 'text-stone-600 hover:text-stone-900'}"
-								title="Catalog Gallery View"
-								aria-label="Catalog Gallery View"
-							>
-								<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-									<rect x="3" y="3" width="7" height="7"></rect>
-									<rect x="14" y="3" width="7" height="7"></rect>
-									<rect x="14" y="14" width="7" height="7"></rect>
-									<rect x="3" y="14" width="7" height="7"></rect>
-								</svg>
-								<span class="hidden sm:inline">Gallery</span>
-							</button>
-							<button
-								type="button"
-								onclick={() => (layoutMode = 'list')}
-								class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition {layoutMode === 'list' ? 'bg-[#D8E6FD] text-[#041E49] shadow-2xs font-semibold' : 'text-stone-600 hover:text-stone-900'}"
-								title="Card List View"
-								aria-label="Card List View"
-							>
-								<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-									<line x1="8" y1="6" x2="21" y2="6"></line>
-									<line x1="8" y1="12" x2="21" y2="12"></line>
-									<line x1="8" y1="18" x2="21" y2="18"></line>
-									<line x1="3" y1="6" x2="3.01" y2="6"></line>
-									<line x1="3" y1="12" x2="3.01" y2="12"></line>
-									<line x1="3" y1="18" x2="3.01" y2="18"></line>
-								</svg>
-								<span class="hidden sm:inline">List</span>
-							</button>
-						</div>
-					{/if}
-				</div>
-			</div>
+			<!-- Unified Catalog Toolbar -->
+			<CatalogToolbar
+				{activeView}
+				{hasExtraFilters}
+				{activeFilterCount}
+				{selectedCategory}
+				{searchQuery}
+				{minPrice}
+				{maxPrice}
+				{selectedSet}
+				{selectedTheme}
+				{sortBy}
+				{totalFilteredCount}
+				{itemsPerPage}
+				{currentPage}
+				{totalPages}
+				{layoutMode}
+				onOpenMobileFilter={() => (isMobileFilterOpen = true)}
+				onBackToCountryIndex={selectBrowseByCountryView}
+				onClearCategory={clearCategory}
+				onClearSearchQuery={clearSearchQuery}
+				onClearPriceFilter={clearPriceFilter}
+				onClearSet={clearSet}
+				onClearTheme={clearTheme}
+				onSortChange={handleSortChange}
+				onPageChange={changePage}
+				onLayoutModeChange={(mode) => (layoutMode = mode)}
+			/>
 
 			{#if activeView === 'countries'}
 				<div class="flex items-center justify-between gap-3 rounded-2xl border border-stone-200/90 bg-white px-5 py-3.5 shadow-2xs">
@@ -765,64 +573,15 @@
 
 		<!-- Numbered Pagination Bar -->
 		{#if activeView !== 'countries' && (totalFilteredCount > itemsPerPage || totalFilteredCount > 12)}
-			<div class="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-stone-200/80 pt-4">
-				<div class="flex items-center gap-2 text-xs text-stone-500">
-					<span>
-						Showing {((currentPage - 1) * itemsPerPage) + 1}–{Math.min(currentPage * itemsPerPage, totalFilteredCount)} of {totalFilteredCount} items
-					</span>
-					<span>•</span>
-					<label class="flex items-center gap-1.5">
-						<span>Per page:</span>
-						<select
-							value={itemsPerPage}
-							onchange={(e) => handlePerPageChange(Number((e.currentTarget as HTMLSelectElement).value))}
-							class="rounded border border-stone-300 bg-white px-2 py-1 text-xs text-stone-700 shadow-2xs focus:border-[#1976D2] focus:outline-hidden"
-						>
-							<option value={12}>12</option>
-							<option value={24}>24</option>
-							<option value={48}>48</option>
-							<option value={96}>96</option>
-						</select>
-					</label>
-				</div>
-
-				<nav class="flex items-center gap-1" aria-label="Catalog Pagination">
-					<button
-						type="button"
-						onclick={() => changePage(currentPage - 1)}
-						disabled={currentPage === 1}
-						class="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed"
-						aria-label="Previous Page"
-					>
-						‹ Prev
-					</button>
-
-					{#each getVisiblePages(currentPage, totalPages) as p}
-						{#if p === '...'}
-							<span class="px-2 text-xs text-stone-400">…</span>
-						{:else}
-							<button
-								type="button"
-								onclick={() => changePage(Number(p))}
-								class="min-w-[32px] rounded-lg border px-2.5 py-1 text-xs font-semibold transition {currentPage === p
-									? 'border-[#1976D2] bg-[#1976D2] text-white shadow-2xs'
-									: 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'}"
-							>
-								{p}
-							</button>
-						{/if}
-					{/each}
-
-					<button
-						type="button"
-						onclick={() => changePage(currentPage + 1)}
-						disabled={currentPage === totalPages}
-						class="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed"
-						aria-label="Next Page"
-					>
-						Next ›
-					</button>
-				</nav>
+			<div class="mt-8">
+				<Pagination
+					{currentPage}
+					{totalPages}
+					{totalFilteredCount}
+					{itemsPerPage}
+					onPageChange={changePage}
+					onPerPageChange={handlePerPageChange}
+				/>
 			</div>
 		{/if}
 	</div>
