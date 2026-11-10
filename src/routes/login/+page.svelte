@@ -385,23 +385,9 @@
 					</div>
 
 					<div>
-						<div class="flex items-center justify-between">
-							<label for="login-password" class="block text-xs font-semibold text-stone-700">
-								Password
-							</label>
-							<button
-								type="button"
-								onclick={() => {
-									forgotEmail = loginEmail;
-									activeTab = 'forgot';
-									errorMsg = '';
-									infoMsg = '';
-								}}
-								class="text-xs font-medium text-[#1976D2] hover:text-[#1565C0] hover:underline cursor-pointer"
-							>
-								Forgot password?
-							</button>
-						</div>
+						<label for="login-password" class="block text-xs font-semibold text-stone-700">
+							Password
+						</label>
 						<input
 							id="login-password"
 							type="password"
@@ -420,6 +406,21 @@
 					>
 						{loading ? 'Signing In...' : 'Sign In'}
 					</button>
+
+					<div class="flex justify-end pt-1">
+						<button
+							type="button"
+							onclick={() => {
+								forgotEmail = loginEmail;
+								activeTab = 'forgot';
+								errorMsg = '';
+								infoMsg = '';
+							}}
+							class="text-xs font-medium text-[#1976D2] hover:text-[#1565C0] hover:underline cursor-pointer"
+						>
+							Forgot password?
+						</button>
+					</div>
 				</form>
 			{:else if activeTab === 'register'}
 				<form onsubmit={handleRegister} class="space-y-4">
