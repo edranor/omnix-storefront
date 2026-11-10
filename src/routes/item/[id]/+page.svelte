@@ -365,10 +365,10 @@
 					{:else}
 						<div class="flex items-center gap-2 font-medium text-stone-900">
 							<span class="inline-block h-2 w-2 rounded-full bg-emerald-600"></span>
-							<span>Purchase Method: Direct Purchase</span>
+							<span>Purchase Method: Secure Online Checkout</span>
 						</div>
 						<p class="mt-1 text-stone-600">
-							Direct transaction with the seller via Cheque, Postal Order, or Bank Transfer / BACS. Submitting a purchase request places the item on hold.
+							Order directly via Debit/Credit Card (Stripe) or PayPal. Direct Bank Transfer / BACS, Cheque, and Postal Order available upon approval.
 						</p>
 					{/if}
 				</div>
@@ -408,8 +408,8 @@
 						>
 							<span>
 								{$bundleStore.length > 1 || (isInBundle && $bundleStore.length === 1)
-									? `Complete Basket (${$bundleStore.length})`
-									: 'Complete Direct Purchase'}
+									? `Checkout Basket (${$bundleStore.length})`
+									: 'Buy Now / Checkout'}
 							</span>
 							<span class="text-xs">→</span>
 						</button>
@@ -455,12 +455,13 @@
 	sku={listing.sku || item.sku}
 	itemPrice={listing.askingPrice}
 	currency={listing.currency}
+	customer={data.customer}
 	{shippingRates}
 	requireTermsAck={termsConfig.requireTermsAcknowledgementOnInquiry}
 	bundleItems={inquiryModalMode === 'PURCHASE' ? $bundleStore : undefined}
-	onRemoveBundleItem={(invId) => bundleStore.remove(invId)}
+	onRemoveBundleItem={(invId: string) => bundleStore.remove(invId)}
 	onClose={() => (inquiryModalOpen = false)}
-	onReserved={(reservedAt, holdDurationDays) => {
+	onReserved={(reservedAt: string, holdDurationDays: number) => {
 		localReservedOverride = true;
 		localReservedAt = reservedAt;
 		localHoldDurationDays = holdDurationDays;

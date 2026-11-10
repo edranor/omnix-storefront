@@ -21,7 +21,7 @@
 		viewMode?: 'grid' | 'list';
 		fromView?: 'countries' | 'new-arrivals' | 'items';
 		showCountry?: boolean;
-		onImageClick?: (item: ListingItemDetails, askingPrice: number, currency: string, slug?: string) => void;
+		onImageClick?: (item: ListingItemDetails, askingPrice: number, currency: string, slug?: string, status?: string) => void;
 	}
 
 	let {
@@ -122,9 +122,9 @@
 							onclick={(e) => {
 								e.preventDefault();
 								e.stopPropagation();
-								onImageClick(item, askingPrice, currency, slug || id);
+								onImageClick(item, askingPrice, currency, slug || id, status);
 							}}
-							class="absolute bottom-1 right-1 flex items-center justify-center rounded-md bg-stone-900/75 p-1 text-white opacity-0 shadow-xs backdrop-blur-xs transition group-hover/img:opacity-100 hover:bg-stone-900 cursor-pointer"
+							class="absolute bottom-1 right-1 flex items-center justify-center rounded-md bg-stone-900/75 p-1.5 text-white opacity-80 sm:opacity-0 shadow-xs backdrop-blur-xs transition sm:group-hover/img:opacity-100 hover:bg-stone-900 cursor-pointer"
 							title="Quick zoom"
 							aria-label="Quick zoom"
 						>
@@ -263,9 +263,9 @@
 							onclick={(e) => {
 								e.preventDefault();
 								e.stopPropagation();
-								onImageClick(item, askingPrice, currency, slug || id);
+								onImageClick(item, askingPrice, currency, slug || id, status);
 							}}
-							class="absolute bottom-1 right-1 flex items-center justify-center rounded-md bg-stone-900/75 p-1 text-white opacity-0 shadow-xs backdrop-blur-xs transition group-hover/img:opacity-100 hover:bg-stone-900 cursor-pointer"
+							class="absolute bottom-1 right-1 flex items-center justify-center rounded-md bg-stone-900/75 p-1.5 text-white opacity-80 sm:opacity-0 shadow-xs backdrop-blur-xs transition sm:group-hover/img:opacity-100 hover:bg-stone-900 cursor-pointer"
 							title="Quick zoom"
 							aria-label="Quick zoom"
 						>

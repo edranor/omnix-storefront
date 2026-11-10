@@ -30,6 +30,12 @@
 		minimumBundleValue <= 0 || bundleSubtotal + 0.0001 >= minimumBundleValue
 	);
 
+	const isBasketOrCheckoutPage = $derived(
+		page.url.pathname === '/basket' ||
+		page.url.pathname.startsWith('/checkout') ||
+		page.url.pathname.startsWith('/login')
+	);
+
 	function formatCurrency(amount: number, curr: string = 'GBP'): string {
 		const symbols: Record<string, string> = { GBP: '£', USD: '$', EUR: '€' };
 		const sym = symbols[curr] || `${curr} `;
@@ -162,15 +168,17 @@
 		</div>
 	</footer>
 
-	<StickyBasketBar
-		itemCount={$bundleStore.length}
-		subtotal={bundleSubtotal}
-		currency={$bundleStore[0]?.currency || 'GBP'}
-		{minimumBundleValue}
-		{bundleMeetsMinimum}
-		isLoggedIn={Boolean(data.customer && data.customer.emailVerified)}
-		onClear={() => bundleStore.clear()}
-	/>
+	{#if !isBasketOrCheckoutPage}
+		<StickyBasketBar
+			itemCount={$bundleStore.length}
+			subtotal={bundleSubtotal}
+			currency={$bundleStore[0]?.currency || 'GBP'}
+			{minimumBundleValue}
+			{bundleMeetsMinimum}
+			isLoggedIn={Boolean(data.customer && data.customer.emailVerified)}
+			onClear={() => bundleStore.clear()}
+		/>
+	{/if}
 
 	<InquiryModal
 		open={$bundleCheckoutModalOpen}
@@ -180,10 +188,11 @@
 		sku={$bundleStore[0]?.sku}
 		itemPrice={bundleSubtotal}
 		currency={$bundleStore[0]?.currency || 'GBP'}
+		customer={data.customer}
 		{shippingRates}
 		requireTermsAck={termsConfig?.requireTermsAcknowledgementOnInquiry ?? true}
 		bundleItems={$bundleStore}
-		onRemoveBundleItem={(invId) => bundleStore.remove(invId)}
+		onRemoveBundleItem={(invId: string) => bundleStore.remove(invId)}
 		onClose={() => bundleCheckoutModalOpen.set(false)}
 		onReserved={() => {
 			bundleStore.clear();

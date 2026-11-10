@@ -31,6 +31,18 @@
 
 	function handleKeydown(e: KeyboardEvent) {
 		if (images.length <= 1) return;
+		// Do not intercept if focus is inside an input, textarea, or select
+		const activeEl = document.activeElement;
+		const isFormElement =
+			activeEl instanceof HTMLInputElement ||
+			activeEl instanceof HTMLTextAreaElement ||
+			activeEl instanceof HTMLSelectElement ||
+			(activeEl as HTMLElement)?.isContentEditable;
+		if (isFormElement) return;
+
+		// Do not intercept if a modal (dialog) is currently open on top
+		if (document.querySelector('[role="dialog"]')) return;
+
 		if (e.key === 'ArrowLeft') {
 			prevImage();
 		} else if (e.key === 'ArrowRight') {

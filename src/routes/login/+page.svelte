@@ -75,7 +75,14 @@
 			});
 			const result = await res.json();
 			if (!res.ok) {
-				errorMsg = result.message || 'Sign in failed.';
+				if (result.error === 'LegacyAccountUnclaimed') {
+					forgotEmail = loginEmail;
+					activeTab = 'forgot';
+					infoMsg =
+						'Welcome back! Your historical account and orders have been migrated. Please enter your email below to receive a password reset code and activate your account.';
+				} else {
+					errorMsg = result.message || 'Sign in failed.';
+				}
 			} else {
 				await invalidateAll();
 				if (result.devVerificationCode) {

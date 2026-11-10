@@ -212,11 +212,12 @@
 	let lightboxStatus = $state<string>('ACTIVE');
 	let lightboxSlug = $state<string | undefined>(undefined);
 
-	function openLightbox(item: ListingItemDetails, askingPrice: number, currency: string, slug?: string) {
+	function openLightbox(item: ListingItemDetails, askingPrice: number, currency: string, slug?: string, status: string = 'ACTIVE') {
 		lightboxItem = item;
 		lightboxPrice = askingPrice;
 		lightboxCurrency = currency;
 		lightboxSlug = slug;
+		lightboxStatus = status;
 		lightboxOpen = true;
 	}
 
@@ -355,7 +356,7 @@
 	<!-- Main Catalog Column -->
 	<div class="flex-1 min-w-0">
 		<!-- Pinned Catalog Header (Toolbar + Active Country / Section / Index Banner) -->
-		<div class="sticky top-[61px] z-30 -mx-4 -mt-3 space-y-2.5 bg-[#F4F6F9]/95 px-4 pt-3 pb-3 backdrop-blur-xs sm:-mx-6 sm:px-6 lg:-mx-2 lg:px-2">
+		<div class="sticky top-[108px] md:top-[61px] z-30 -mx-4 -mt-3 space-y-2.5 bg-[#F4F6F9]/95 px-4 pt-3 pb-3 backdrop-blur-xs sm:-mx-6 sm:px-6 lg:-mx-2 lg:px-2">
 			<!-- Unified Catalog Toolbar -->
 			<CatalogToolbar
 				{activeView}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { formatCurrency } from '$lib/utils/numismatics';
+
 	interface Props {
 		itemCount: number;
 		subtotal: number;
@@ -19,10 +21,18 @@
 		onClear
 	}: Props = $props();
 
-	function formatCurrency(amount: number, curr: string = 'GBP'): string {
-		const symbols: Record<string, string> = { GBP: '£', USD: '$', EUR: '€' };
-		const sym = symbols[curr] || `${curr} `;
-		return `${sym}${amount.toFixed(2)}`;
+	let confirmClear = $state(false);
+
+	function handleClearClick() {
+		if (confirmClear) {
+			onClear();
+			confirmClear = false;
+		} else {
+			confirmClear = true;
+			setTimeout(() => {
+				confirmClear = false;
+			}, 3000);
+		}
 	}
 </script>
 
@@ -58,10 +68,11 @@
 				</a>
 				<button
 					type="button"
-					onclick={onClear}
-					class="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-600 transition hover:bg-stone-100 hover:text-stone-900 cursor-pointer"
+					onclick={handleClearClick}
+					class="rounded-lg border {confirmClear ? 'border-red-400 bg-red-50 text-red-700' : 'border-stone-300 bg-white text-stone-600'} px-3 py-1.5 text-xs font-semibold transition hover:bg-stone-100 cursor-pointer"
+					title={confirmClear ? 'Click again to confirm clear basket' : 'Clear all items from basket'}
 				>
-					Clear Basket
+					{confirmClear ? 'Confirm Clear?' : 'Clear Basket'}
 				</button>
 				{#if bundleMeetsMinimum}
 					<a

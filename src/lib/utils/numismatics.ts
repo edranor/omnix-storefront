@@ -459,3 +459,14 @@ export function formatNumismaticTitle(
 
 	return `${matchedCountry} ${year} ${faceValue}${suffix}`;
 }
+
+/**
+ * Format currency amount with appropriate currency symbol.
+ */
+export function formatCurrency(amount: number | undefined | null, currency: string = 'GBP'): string {
+	if (amount === undefined || amount === null || isNaN(amount)) return '';
+	const symbols: Record<string, string> = { GBP: '£', USD: '$', EUR: '€' };
+	const sym = symbols[currency?.toUpperCase()] || `${currency} `;
+	return `${sym}${Number(amount).toFixed(2)}`;
+}
+

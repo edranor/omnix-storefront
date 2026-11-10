@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { bundleStore } from '$lib/stores/bundleStore';
-	import { formatNumismaticTitle } from '$lib/utils/numismatics';
+	import { formatNumismaticTitle, formatCurrency } from '$lib/utils/numismatics';
 	import { COUNTRIES, EUROPE_CODES } from '$lib/constants/countries';
 	import AddressForm from '$lib/components/AddressForm.svelte';
 
@@ -115,6 +115,8 @@
 			else if (paymentMethodsConfig.enableInvoice && customer?.invoiceApproved) selectedPaymentMethod = 'INVOICE';
 		}
 	});
+
+	const checkoutCurrency = $derived($bundleStore[0]?.currency || 'GBP');
 
 	const basketSubtotal = $derived(
 		$bundleStore.reduce((sum, item) => sum + Number(item.askingPrice || 0), 0)
@@ -268,7 +270,21 @@
 </svelte:head>
 
 <div class="mx-auto max-w-5xl">
-	{#if completedOrder}
+	{#if loadingAccount}
+		<div class="space-y-6 animate-pulse">
+			<div class="h-8 w-48 rounded-lg bg-stone-200"></div>
+			<div class="grid grid-cols-1 gap-8 lg:grid-cols-12">
+				<div class="space-y-6 lg:col-span-7">
+					<div class="h-44 rounded-2xl bg-stone-200"></div>
+					<div class="h-32 rounded-2xl bg-stone-200"></div>
+					<div class="h-32 rounded-2xl bg-stone-200"></div>
+				</div>
+				<div class="lg:col-span-5">
+					<div class="h-72 rounded-2xl bg-stone-200"></div>
+				</div>
+			</div>
+		</div>
+	{:else if completedOrder}
 		<div class="rounded-2xl border border-emerald-200 bg-white p-8 text-center shadow-sm">
 			<div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
 				✓
@@ -282,9 +298,9 @@
 			</h1>
 			<p class="mx-auto mt-2 max-w-lg text-sm text-stone-600">
 				{#if completedOrder.status === 'PAID'}
-					Thank you! Your {completedOrder.paymentMethod} payment of <strong>£{completedOrder.totalAmount.toFixed(2)}</strong> has been received and your coins are now queued for dispatch.
+					Thank you! Your {completedOrder.paymentMethod} payment of <strong>{formatCurrency(completedOrder.totalAmount, completedOrder.currency)}</strong> has been received and your coins are now queued for dispatch.
 				{:else}
-					Thank you! Your items have been reserved under Order <strong>{completedOrder.orderNumber}</strong> (Total: <strong>£{completedOrder.totalAmount.toFixed(2)}</strong>). We will issue your invoice shortly.
+					Thank you! Your items have been reserved under Order <strong>{completedOrder.orderNumber}</strong> (Total: <strong>{formatCurrency(completedOrder.totalAmount, completedOrder.currency)}</strong>). We will issue your invoice shortly.
 				{/if}
 			</p>
 			<div class="mt-6 flex justify-center gap-3">
@@ -314,7 +330,7 @@
 			<div class="mt-5 rounded-xl border border-blue-200 bg-blue-50/60 p-4 text-sm text-[#041E49]">
 				<div class="flex items-center justify-between font-bold">
 					<span>Total Due ({pendingOnlineOrder.paymentMethod})</span>
-					<span class="font-mono text-base">£{pendingOnlineOrder.totalAmount.toFixed(2)}</span>
+					<span class="font-mono text-base">{formatCurrency(pendingOnlineOrder.totalAmount, pendingOnlineOrder.currency)}</span>
 				</div>
 			</div>
 
@@ -460,7 +476,7 @@
 									/>
 									<span>{opt.label}</span>
 								</div>
-								<span class="font-mono font-bold">£{opt.amount.toFixed(2)}</span>
+								<span class="font-mono font-bold">{formatCurrency(opt.amount, checkoutCurrency)}</span>
 							</label>
 						{/each}
 					</div>
@@ -604,7 +620,7 @@
 									{/if}
 								</div>
 								<div class="flex items-center gap-2">
-									<span class="font-mono font-bold text-stone-900">£{Number(item.askingPrice).toFixed(2)}</span>
+									<span class="font-mono font-bold text-stone-900">{formatCurrency(item.askingPrice, item.currency || checkoutCurrency)}</span>
 									<button
 										type="button"
 										onclick={() => bundleStore.remove(item.inventoryItemId)}
@@ -621,15 +637,15 @@
 					<div class="mt-4 space-y-2 border-t border-stone-200 pt-4 text-xs">
 						<div class="flex justify-between text-stone-600">
 							<span>Items Subtotal</span>
-							<span class="font-mono font-semibold">£{basketSubtotal.toFixed(2)}</span>
+							<span class="font-mono font-semibold">{formatCurrency(basketSubtotal, checkoutCurrency)}</span>
 						</div>
 						<div class="flex justify-between text-stone-600">
 							<span>{selectedShippingOption?.label || 'Postage'}</span>
-							<span class="font-mono font-semibold">£{shippingAmount.toFixed(2)}</span>
+							<span class="font-mono font-semibold">{formatCurrency(shippingAmount, checkoutCurrency)}</span>
 						</div>
 						<div class="flex justify-between border-t border-stone-200 pt-2.5 text-sm font-bold text-[#041E49]">
 							<span>Total Payable</span>
-							<span class="font-mono text-base">£{orderTotal.toFixed(2)}</span>
+							<span class="font-mono text-base">{formatCurrency(orderTotal, checkoutCurrency)}</span>
 						</div>
 					</div>
 
@@ -650,11 +666,11 @@
 						{#if submitting}
 							Processing Order...
 						{:else if !meetsMinimum}
-							Add £{amountNeededToMeetMinimum.toFixed(2)} to reach minimum order
+							Add {formatCurrency(amountNeededToMeetMinimum, checkoutCurrency)} to reach minimum order
 						{:else if selectedPaymentMethod === 'INVOICE'}
-							Place Invoice Order (£{orderTotal.toFixed(2)})
+							Place Invoice Order ({formatCurrency(orderTotal, checkoutCurrency)})
 						{:else}
-							Proceed to {selectedPaymentMethod === 'PAYPAL' ? 'PayPal' : 'Stripe'} Payment (£{orderTotal.toFixed(2)})
+							Proceed to {selectedPaymentMethod === 'PAYPAL' ? 'PayPal' : 'Stripe'} Payment ({formatCurrency(orderTotal, checkoutCurrency)})
 						{/if}
 					</button>
 				</div>

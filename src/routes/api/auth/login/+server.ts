@@ -64,7 +64,7 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 			{
 				error: 'LegacyAccountUnclaimed',
 				message:
-					'Welcome back! Your historical account and order archive have been migrated. Please use the "Create Account" tab with this email address to set your new password and verify your email.'
+					'Welcome back! Your historical account and order archive have been migrated. Please click "Forgot password?" below or reset your password to activate your account.'
 			},
 			{ status: 403 }
 		);

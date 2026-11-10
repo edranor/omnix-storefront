@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { bundleStore } from '$lib/stores/bundleStore';
-	import { formatNumismaticTitle } from '$lib/utils/numismatics';
+	import { formatNumismaticTitle, formatCurrency } from '$lib/utils/numismatics';
 	import { COUNTRIES } from '$lib/constants/countries';
 	import AddressForm from '$lib/components/AddressForm.svelte';
 
@@ -193,6 +193,9 @@
 	}
 
 	async function handleDeleteAddress(id: string) {
+		if (!confirm('Are you sure you want to remove this delivery address?')) {
+			return;
+		}
 		const res = await fetch(`/api/account/addresses?id=${encodeURIComponent(id)}`, {
 			method: 'DELETE'
 		});
@@ -300,7 +303,7 @@
 						type="button"
 						disabled
 						aria-disabled="true"
-						title="Minimum order is £{minimumBundleValue.toFixed(2)}"
+						title="Minimum order is {formatCurrency(minimumBundleValue)}"
 						class="rounded-lg bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-2xs opacity-50 cursor-not-allowed"
 					>
 						Go to Checkout ({$bundleStore.length})
@@ -491,7 +494,7 @@
 									</div>
 
 									<div class="flex items-center gap-3 shrink-0">
-										<span class="font-mono text-sm font-bold text-stone-900">£{ord.totalAmount.toFixed(2)}</span>
+										<span class="font-mono text-sm font-bold text-stone-900">{formatCurrency(ord.totalAmount, ord.currency)}</span>
 										<svg
 											class="h-4 w-4 text-stone-400 transition-transform duration-200 {isExpanded ? 'rotate-180 text-[#041E49]' : ''}"
 											fill="none"
@@ -515,7 +518,7 @@
 															<span class="ml-1 font-mono text-[10px] text-stone-400">#{item.sku}</span>
 														{/if}
 													</div>
-													<span class="font-mono font-semibold text-stone-900 shrink-0">£{item.price.toFixed(2)}</span>
+													<span class="font-mono font-semibold text-stone-900 shrink-0">{formatCurrency(item.price, item.currency || ord.currency)}</span>
 												</div>
 											{/each}
 										</div>
@@ -524,7 +527,7 @@
 											<div>
 												<span>Payment: <strong>{ord.paymentMethod}</strong></span>
 												<span class="mx-1.5">•</span>
-												<span>Shipping: {ord.shippingLabel} (£{ord.shippingAmount.toFixed(2)})</span>
+												<span>Shipping: {ord.shippingLabel} ({formatCurrency(ord.shippingAmount, ord.currency)})</span>
 												{#if ord.trackingNumber}
 													<div class="mt-1 font-medium text-blue-800">
 														Tracking Reference: <span class="font-mono">{ord.trackingNumber}</span>
@@ -532,7 +535,7 @@
 												{/if}
 											</div>
 											<div class="text-xs text-stone-600">
-												Subtotal: <span class="font-mono">£{ord.subtotalAmount.toFixed(2)}</span>
+												Subtotal: <span class="font-mono">{formatCurrency(ord.subtotalAmount, ord.currency)}</span>
 											</div>
 										</div>
 									</div>

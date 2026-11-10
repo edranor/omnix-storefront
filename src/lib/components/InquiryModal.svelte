@@ -28,6 +28,7 @@
 		sku?: string;
 		itemPrice?: number;
 		currency?: string;
+		customer?: { id: string; email: string; name: string; emailVerified: boolean } | null;
 		shippingRates?: ShippingRateConfig;
 		requireTermsAck: boolean;
 		bundleItems?: BundleSelectionItem[];
@@ -44,6 +45,7 @@
 		sku,
 		itemPrice = 0,
 		currency = 'GBP',
+		customer,
 		shippingRates,
 		requireTermsAck,
 		bundleItems,
@@ -111,23 +113,36 @@
 	let reservedAt = $state('');
 	let holdDurationDays = $state(7);
 
+	const effectiveCustomer = $derived(customer || page.data?.customer);
+
 	$effect(() => {
-		if (open && typeof window !== 'undefined') {
-			try {
-				const raw = window.localStorage.getItem(BUYER_PROFILE_KEY);
-				if (raw) {
-					const saved = JSON.parse(raw);
-					if (!senderName && saved.senderName) senderName = saved.senderName;
-					if (!senderEmail && saved.senderEmail) senderEmail = saved.senderEmail;
-					if (!postalAddress && saved.postalAddress) postalAddress = saved.postalAddress;
-					if (saved.paymentMethod) paymentMethod = saved.paymentMethod;
-					if (saved.selectedShippingId) selectedShippingId = saved.selectedShippingId;
+		if (open) {
+			if (effectiveCustomer) {
+				senderName = effectiveCustomer.name || '';
+				senderEmail = effectiveCustomer.email || '';
+			} else if (typeof window !== 'undefined') {
+				try {
+					const raw = window.localStorage.getItem(BUYER_PROFILE_KEY);
+					if (raw) {
+						const saved = JSON.parse(raw);
+						if (!senderName && saved.senderName) senderName = saved.senderName;
+						if (!senderEmail && saved.senderEmail) senderEmail = saved.senderEmail;
+						if (!postalAddress && saved.postalAddress) postalAddress = saved.postalAddress;
+						if (saved.paymentMethod) paymentMethod = saved.paymentMethod;
+						if (saved.selectedShippingId) selectedShippingId = saved.selectedShippingId;
+					}
+				} catch {
+					// Ignore storage access errors
 				}
-			} catch {
-				// Ignore storage access errors
 			}
 		}
 	});
+
+	function handleKeydown(e: KeyboardEvent) {
+		if (open && e.key === 'Escape') {
+			resetAndClose();
+		}
+	}
 
 	$effect(() => {
 		if (shippingOptions.length > 0 && !shippingOptions.some((o) => o.id === selectedShippingId)) {
@@ -285,6 +300,8 @@
 	}
 </script>
 
+<svelte:window onkeydown={handleKeydown} />
+
 {#if open}
 	<div
 		class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-stone-950/70 p-4 backdrop-blur-xs"
@@ -386,6 +403,28 @@
 						</button>
 					</div>
 				{/if}
+			{:else if mode === 'QUESTION' && (!effectiveCustomer || !effectiveCustomer.emailVerified)}
+				<div class="mt-5 rounded-xl border border-blue-200 bg-blue-50/70 p-5 text-xs text-[#041E49]">
+					<div class="font-bold text-sm">Verified Collector Account Required</div>
+					<p class="mt-1.5 leading-relaxed text-stone-600">
+						To protect the store against automated spam, please sign in with your verified Collector Account before sending an enquiry about this item.
+					</p>
+					<div class="mt-4 flex gap-3">
+						<a
+							href="/login?redirect={encodeURIComponent(page.url.pathname)}"
+							class="rounded-lg bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#1565C0]"
+						>
+							Sign In / Create Collector Account →
+						</a>
+						<button
+							type="button"
+							onclick={resetAndClose}
+							class="rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+						>
+							Cancel
+						</button>
+					</div>
+				</div>
 			{:else if mode === 'PURCHASE'}
 				<form onsubmit={handleSubmit} class="mt-4 space-y-4">
 					{#if errorMsg}

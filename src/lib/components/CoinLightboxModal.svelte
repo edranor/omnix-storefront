@@ -67,12 +67,22 @@
 		}
 	}
 
-	function handlePointerMove(e: MouseEvent) {
+	function handlePointerMove(e: MouseEvent | PointerEvent | TouchEvent) {
 		if (zoomLevel <= 1) return;
-		const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		const target = e.currentTarget as HTMLElement;
+		const rect = target.getBoundingClientRect();
 		if (rect.width > 0 && rect.height > 0) {
-			panX = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
-			panY = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+			let clientX = 0;
+			let clientY = 0;
+			if ('touches' in e && e.touches.length > 0) {
+				clientX = e.touches[0].clientX;
+				clientY = e.touches[0].clientY;
+			} else if ('clientX' in e) {
+				clientX = (e as MouseEvent).clientX;
+				clientY = (e as MouseEvent).clientY;
+			}
+			panX = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+			panY = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
 		}
 	}
 
@@ -100,13 +110,19 @@
 {#if open && item}
 	<!-- Modal Backdrop -->
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div
-		class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-3 sm:p-6 animate-fade-in"
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-3 sm:p-6 animate-fade-in outline-hidden"
+		role="dialog"
+		tabindex="-1"
+		aria-modal="true"
+		aria-label="Image inspection lightbox"
 		onclick={(e) => {
 			if (e.target === e.currentTarget) onClose();
 		}}
 	>
+		<!-- svelte-ignore a11y_click_events_have_key_events -->
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<!-- Modal Container -->
 		<div
 			class="relative flex flex-col h-[90vh] w-[95vw] max-w-5xl overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl"
@@ -145,6 +161,7 @@
 				class="relative flex flex-1 min-h-0 w-full items-center justify-center overflow-hidden bg-white p-4 sm:p-6 select-none {zoomLevel > 1 ? 'cursor-zoom-out' : 'cursor-zoom-in'}"
 				onclick={toggleZoom}
 				onmousemove={handlePointerMove}
+				ontouchmove={handlePointerMove}
 			>
 				{#if activeImage}
 					<img
@@ -233,6 +250,10 @@
 						{#if status === 'SOLD'}
 							<span class="rounded bg-red-600 px-2 py-0.5 text-xs font-bold text-white uppercase">
 								SOLD
+							</span>
+						{:else if status === 'RESERVED'}
+							<span class="rounded border border-amber-300 bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900 uppercase">
+								ON HOLD
 							</span>
 						{/if}
 					</div>
