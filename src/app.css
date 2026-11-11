@@ -53,6 +53,40 @@
 	--store-surface-tint: #F8FAFF;
 }
 
+[data-theme="DARK_VELVET"] {
+	--store-accent: #1B4D3E;
+	--store-accent-dark: #113329;
+	--store-teal: #2E7D32;
+	--store-container: #F2F7F4;
+	--store-card-bg: #FCFDFC;
+	--store-header-start: #D1E7DD;
+	--store-header-end: #E6F2EC;
+	--store-header-border: rgba(27, 77, 62, 0.08);
+	--store-header-text: #1B4D3E;
+	--store-header-subtext: #2E6B56;
+	--store-chip-active-bg: #D1E7DD;
+	--store-chip-active-text: #113329;
+	--store-chip-active-border: #A3CFBB;
+	--store-surface-tint: #EDF7F2;
+}
+
+[data-theme="ROYAL_GOLD"] {
+	--store-accent: #8B0000;
+	--store-accent-dark: #5C0000;
+	--store-teal: #B45309;
+	--store-container: #FAF6F0;
+	--store-card-bg: #FFFDF9;
+	--store-header-start: #FDE68A;
+	--store-header-end: #FEF3C7;
+	--store-header-border: rgba(139, 0, 0, 0.08);
+	--store-header-text: #6B0F1A;
+	--store-header-subtext: #92400E;
+	--store-chip-active-bg: #FEF3C7;
+	--store-chip-active-text: #6B0F1A;
+	--store-chip-active-border: #FCD34D;
+	--store-surface-tint: #FFFBEB;
+}
+
 [data-theme="HERITAGE_GOLD"] {
 	--store-accent: #B45309;
 	--store-accent-dark: #78350F;
@@ -104,7 +138,8 @@
 	--store-surface-tint: #FFF1F2;
 }
 
-[data-theme="MODERN_SLATE"] {
+[data-theme="MODERN_SLATE"],
+[data-theme="SLATE_MODERN"] {
 	--store-accent: #334155;
 	--store-accent-dark: #0F172A;
 	--store-teal: #0D9488;

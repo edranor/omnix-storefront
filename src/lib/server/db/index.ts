@@ -50,7 +50,15 @@ export interface StorefrontConfigPayload {
 		tagline: string;
 		logoImageHash: string | null;
 		heroBannerImageHash: string | null;
-		themePreset: 'OMNIX_CLASSIC' | 'HERITAGE_GOLD' | 'ROYAL_NAVY' | 'PHILATELIC_CRIMSON' | 'MODERN_SLATE';
+		themePreset:
+			| 'OMNIX_CLASSIC'
+			| 'DARK_VELVET'
+			| 'ROYAL_GOLD'
+			| 'SLATE_MODERN'
+			| 'HERITAGE_GOLD'
+			| 'ROYAL_NAVY'
+			| 'PHILATELIC_CRIMSON'
+			| 'MODERN_SLATE';
 		accentColorHex: string;
 	};
 	contactPage: {

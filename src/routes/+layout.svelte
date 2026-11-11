@@ -55,13 +55,27 @@
 		const sym = symbols[curr] || `${curr} `;
 		return `${sym}${amount.toFixed(2)}`;
 	}
-	const customAccentStyle = $derived(
-		branding.accentColorHex &&
-			branding.accentColorHex.toUpperCase() !== '#1976D2' &&
-			branding.themePreset === 'OMNIX_CLASSIC'
-			? `--store-accent: ${branding.accentColorHex};`
-			: ''
-	);
+	const PRESET_DEFAULT_ACCENTS: Record<string, string[]> = {
+		OMNIX_CLASSIC: ['#1976D2', '#041E49'],
+		DARK_VELVET: ['#1B4D3E', '#2E7D32'],
+		ROYAL_GOLD: ['#8B0000', '#DAA520'],
+		HERITAGE_GOLD: ['#B45309', '#78350F'],
+		ROYAL_NAVY: ['#1D4ED8', '#1E3A8A'],
+		PHILATELIC_CRIMSON: ['#9F1239', '#881337'],
+		SLATE_MODERN: ['#334155', '#1E3A8A', '#64748B'],
+		MODERN_SLATE: ['#334155', '#1E293B', '#64748B']
+	};
+
+	const customAccentStyle = $derived.by(() => {
+		const rawHex = (branding.accentColorHex || '').trim();
+		if (!rawHex) return '';
+		const upperHex = rawHex.toUpperCase();
+		const presetDefaults = PRESET_DEFAULT_ACCENTS[branding.themePreset] || [];
+		if (presetDefaults.includes(upperHex)) {
+			return '';
+		}
+		return `--store-accent: ${rawHex};`;
+	});
 </script>
 
 <svelte:head>
