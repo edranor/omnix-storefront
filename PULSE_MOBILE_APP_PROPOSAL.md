@@ -76,11 +76,28 @@ Designed for one-handed phone use with pull-to-refresh and automatic foreground 
 4. **Tier 3 — System Integrity (Collapsible Footer)**:
    - Catalog cache status & age, disk/image storage usage, email delivery rate, active payment gateways, and uptime.
 
-### Local Change Notifications (Phase 2 Enhancement)
-- Periodic background fetch (`WorkManager` on Android / `BGAppRefreshTask` on iOS) that triggers a local phone notification when:
-  - `awaitingDispatch` increases (new paid order)
-  - `invoiceRequested` increases (new invoice request)
-  - `unreadEnquiries` increases (new buyer message)
+### Local Change Notifications & Critical Event Alerts
+A major advantage of a native phone app over a desktop dashboard is alerting the dealer while the phone is in their pocket.
+
+#### Critical Events Worthy of Notification
+| Category | Event Trigger | Default Priority | Example Notification |
+| :--- | :--- | :--- | :--- |
+| **Immediate Action** | **New Sale (`PAID`)** (`awaitingDispatch` increased) | High (Sound + Banner) | *"💰 New Sale (£385.00) — 2 orders now awaiting dispatch"* |
+| **Immediate Action** | **Invoice Requested** (`invoiceRequested` increased) | High (Sound + Banner) | *"🧾 Invoice Requested — A buyer is waiting for shipping & payment details"* |
+| **Immediate Action** | **New Buyer Enquiry** (`unreadEnquiries` increased) | High (Banner) | *"✉️ New Buyer Enquiry — 1 unread question on your storefront"* |
+| **System Critical** | **Storefront Unreachable / Offline** | Critical Alert | *"🚨 Storefront Offline — Health check failed 3 times in a row"* |
+| **System Critical** | **Email Delivery Failure** (`email.failed24h` increased) | High (Banner) | *"⚠️ Email Delivery Failed — Order confirmation or enquiry email bounced"* |
+| **System Critical** | **Degraded Integrity** (`status == "degraded"` / low disk) | Warning | *"⚠️ Storefront Degraded — Catalog cache stale or disk space low"* |
+| **Live Activity (Opt-in)** | **Buyer Entered Checkout** (`activeCheckoutLocks` 0 $\rightarrow$ 1) | Silent / Subtle | *"🔒 A buyer is currently in checkout"* |
+
+#### Delivery Modes (Android vs. iPhone)
+1. **Mode 1 — On-Device Background Diffing (Zero External Infrastructure)**
+   - The app stores the last known [`HealthResponse`](file:///home/robert/IdeaProjects/omnix-backoffice/shared/src/commonMain/kotlin/org/edranor/omnix/backoffice/storefront/domain/StorefrontModels.kt#L688-L699) snapshot locally.
+   - Background tasks (`WorkManager` / optional persistent foreground service on Android; `BGAppRefreshTask` on iOS) poll `GET /api/v1/health`, compare counters against the previous snapshot, and trigger native local notifications when critical counters rise or health degrades.
+   - *Note on iPhone*: iOS schedules background refresh intervals dynamically (typically 15–45 minutes), whereas Android allows tighter background polling or an optional "Fair Mode" persistent notification service.
+2. **Mode 2 — Instant Push via Outbound Storefront Webhook (APNs / FCM)**
+   - For sub-second alerts on a locked iPhone or Android phone, [`omnix-storefront`](file:///home/robert/IdeaProjects/omnix-storefront/src/lib/server/backofficeSync.ts) already has an outbound event hook ([`notifyBackofficeSync`](file:///home/robert/IdeaProjects/omnix-storefront/src/lib/server/backofficeSync.ts#L19-L55)).
+   - Extending this outbound-only pattern to push a lightweight encrypted payload (e.g. `ORDER_PAID`, `INVOICE_REQUESTED`, `ENQUIRY_CREATED`, `EMAIL_FAILED`) to Firebase Cloud Messaging (FCM) / Apple Push Notification service (APNs) delivers instant lock-screen notifications **without opening any inbound port or admin surface on the storefront**.
 
 ---
 
