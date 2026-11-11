@@ -72,6 +72,7 @@ export interface StorefrontHealthMetrics {
 }
 
 const SLOW_METRICS_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const CHECKOUT_PRESENCE_TTL_MS = 2 * 60 * 1000; // 2 minutes heartbeat TTL
 const MAX_ZERO_SEARCH_TERMS = 100;
 
 interface CachedSlowInspection {
@@ -85,6 +86,36 @@ interface CachedSlowInspection {
 
 let cachedSlowInspection: CachedSlowInspection | null = null;
 const zeroResultSearches = new Map<string, { count: number; lastSearchedAt: string }>();
+const activeCheckoutPresences = new Map<string, { itemCount: number; expiresAtMs: number }>();
+
+export function recordCheckoutPresence(visitorId: string, itemCount: number): void {
+	const key = visitorId.trim();
+	if (!key) return;
+	if (itemCount <= 0) {
+		activeCheckoutPresences.delete(key);
+		return;
+	}
+	activeCheckoutPresences.set(key, {
+		itemCount,
+		expiresAtMs: Date.now() + CHECKOUT_PRESENCE_TTL_MS
+	});
+}
+
+export function clearCheckoutPresence(visitorId: string): void {
+	const key = visitorId.trim();
+	if (!key) return;
+	activeCheckoutPresences.delete(key);
+}
+
+function getActiveCheckoutPresenceCount(): number {
+	const now = Date.now();
+	for (const [key, val] of activeCheckoutPresences.entries()) {
+		if (val.expiresAtMs <= now) {
+			activeCheckoutPresences.delete(key);
+		}
+	}
+	return activeCheckoutPresences.size;
+}
 
 export function invalidateSlowMetricsCache(): void {
 	cachedSlowInspection = null;
@@ -93,6 +124,7 @@ export function invalidateSlowMetricsCache(): void {
 export function clearMetricsForTesting(): void {
 	cachedSlowInspection = null;
 	zeroResultSearches.clear();
+	activeCheckoutPresences.clear();
 }
 
 export function recordZeroResultSearch(rawQuery: string): void {
@@ -354,8 +386,11 @@ export function getStorefrontHealthMetrics(
 		totalActionRequired: ordersReadyToDispatch + unreadInquiries + pendingInvoiceRequests
 	};
 
+	const dbActiveLocks = Number(orderAgg?.activeLocks ?? 0);
+	const presenceCount = getActiveCheckoutPresenceCount();
+
 	const shopFloor: ShopFloorMetrics = {
-		activeCheckoutLocks: Number(orderAgg?.activeLocks ?? 0),
+		activeCheckoutLocks: Math.max(dbActiveLocks, presenceCount),
 		activeCollectorSessions: Number(sessionAgg?.activeSessions ?? 0),
 		verifiedCollectors: Number(customerAgg?.verifiedCollectors ?? 0),
 		soldLast30Days: Number(orderAgg?.soldLast30Days ?? 0),

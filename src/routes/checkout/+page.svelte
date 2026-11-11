@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { bundleStore } from '$lib/stores/bundleStore';
 	import { formatNumismaticTitle, formatCurrency } from '$lib/utils/numismatics';
@@ -132,6 +132,32 @@
 	);
 	const amountNeededToMeetMinimum = $derived(Math.max(0, minimumBundleValue - basketSubtotal));
 
+	let presenceTimer: ReturnType<typeof setInterval> | null = null;
+
+	function sendCheckoutPresence(active = true) {
+		if (typeof window === 'undefined') return;
+		const count = active && !completedOrder ? $bundleStore.length : 0;
+		fetch('/api/checkout/presence', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ itemCount: count, active: count > 0 }),
+			keepalive: true
+		}).catch(() => {});
+	}
+
+	$effect(() => {
+		const count = $bundleStore.length;
+		const done = Boolean(completedOrder);
+		if (!loadingAccount) {
+			sendCheckoutPresence(!done && count > 0);
+		}
+	});
+
+	onDestroy(() => {
+		if (presenceTimer) clearInterval(presenceTimer);
+		sendCheckoutPresence(false);
+	});
+
 	onMount(async () => {
 		if (!data.customer) {
 			await goto('/login?redirect=/checkout');
@@ -141,6 +167,8 @@
 			await goto('/login?redirect=/checkout');
 			return;
 		}
+		sendCheckoutPresence(true);
+		presenceTimer = setInterval(() => sendCheckoutPresence(true), 60_000);
 		try {
 			const res = await fetch('/api/account');
 			if (res.ok) {
