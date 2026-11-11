@@ -2,6 +2,7 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import {
 	clearCheckoutPresence,
 	clearCollectorPresence,
+	isCollectorActive,
 	recordCollectorPresence
 } from '$lib/server/metrics';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
@@ -12,19 +13,25 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ ok: true });
 	}
 
-	let body: { active?: boolean } = {};
+	let body: { active?: boolean; tabId?: string } = {};
 	try {
 		body = await request.json();
 	} catch {}
 
+	const tabId = typeof body.tabId === 'string' && body.tabId.trim() ? body.tabId.trim() : 'default';
+
 	if (body.active === false) {
-		const removed = clearCollectorPresence(customer.id);
-		clearCheckoutPresence(customer.id);
-		if (removed) {
-			notifyBackofficeSync('CUSTOMER_UPDATED');
+		const becameInactive = clearCollectorPresence(customer.id, tabId);
+		if (becameInactive) {
+			setTimeout(() => {
+				if (!isCollectorActive(customer.id)) {
+					clearCheckoutPresence(customer.id);
+					notifyBackofficeSync('CUSTOMER_UPDATED');
+				}
+			}, 600);
 		}
 	} else {
-		const becameActive = recordCollectorPresence(customer.id);
+		const becameActive = recordCollectorPresence(customer.id, tabId);
 		if (becameActive) {
 			notifyBackofficeSync('CUSTOMER_UPDATED');
 		}

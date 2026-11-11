@@ -54,8 +54,13 @@
 		const customer = data.customer;
 		if (!customer || typeof window === 'undefined') return;
 
+		const tabId =
+			typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+				? crypto.randomUUID()
+				: Math.random().toString(36).slice(2);
+
 		const sendPresence = (active: boolean) => {
-			const payload = JSON.stringify({ active });
+			const payload = JSON.stringify({ active, tabId });
 			if (!active && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
 				const blob = new Blob([payload], { type: 'application/json' });
 				navigator.sendBeacon('/api/auth/presence', blob);
@@ -70,15 +75,24 @@
 		};
 
 		sendPresence(true);
-		const heartbeat = setInterval(() => sendPresence(true), 60_000);
+		const heartbeat = setInterval(() => sendPresence(true), 25_000);
 		const handlePageHide = () => sendPresence(false);
+		const handleFocusOrVisible = () => {
+			if (document.visibilityState === 'visible') {
+				sendPresence(true);
+			}
+		};
 		window.addEventListener('pagehide', handlePageHide);
 		window.addEventListener('beforeunload', handlePageHide);
+		window.addEventListener('focus', handleFocusOrVisible);
+		document.addEventListener('visibilitychange', handleFocusOrVisible);
 
 		return () => {
 			clearInterval(heartbeat);
 			window.removeEventListener('pagehide', handlePageHide);
 			window.removeEventListener('beforeunload', handlePageHide);
+			window.removeEventListener('focus', handleFocusOrVisible);
+			document.removeEventListener('visibilitychange', handleFocusOrVisible);
 		};
 	});
 

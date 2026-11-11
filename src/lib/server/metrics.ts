@@ -88,28 +88,76 @@ interface CachedSlowInspection {
 let cachedSlowInspection: CachedSlowInspection | null = null;
 const zeroResultSearches = new Map<string, { count: number; lastSearchedAt: string }>();
 const activeCheckoutPresences = new Map<string, { itemCount: number; expiresAtMs: number }>();
-const activeCollectorPresences = new Map<string, number>();
+const activeCollectorPresences = new Map<string, Map<string, number>>();
 
-export function recordCollectorPresence(customerId: string): boolean {
+function hasUnexpiredTab(tabs: Map<string, number> | undefined, now: number): boolean {
+	if (!tabs) return false;
+	for (const [tabId, exp] of tabs.entries()) {
+		if (exp <= now) {
+			tabs.delete(tabId);
+		}
+	}
+	return tabs.size > 0;
+}
+
+export function isCollectorActive(customerId: string): boolean {
 	const key = customerId.trim();
 	if (!key) return false;
 	const now = Date.now();
-	const prevExpiry = activeCollectorPresences.get(key);
-	const wasActive = prevExpiry !== undefined && prevExpiry > now;
-	activeCollectorPresences.set(key, now + COLLECTOR_PRESENCE_TTL_MS);
+	const tabs = activeCollectorPresences.get(key);
+	const active = hasUnexpiredTab(tabs, now);
+	if (!active && tabs) {
+		activeCollectorPresences.delete(key);
+	}
+	return active;
+}
+
+export function recordCollectorPresence(
+	customerId: string,
+	tabId = 'default',
+	ttlMs = COLLECTOR_PRESENCE_TTL_MS
+): boolean {
+	const key = customerId.trim();
+	if (!key) return false;
+	const now = Date.now();
+	let tabs = activeCollectorPresences.get(key);
+	const wasActive = hasUnexpiredTab(tabs, now);
+	if (!tabs) {
+		tabs = new Map<string, number>();
+		activeCollectorPresences.set(key, tabs);
+	}
+	tabs.set(tabId, now + ttlMs);
+	if (tabId !== 'ssr') {
+		tabs.delete('ssr');
+	}
 	return !wasActive;
 }
 
-export function clearCollectorPresence(customerId: string): boolean {
+export function clearCollectorPresence(customerId: string, tabId?: string): boolean {
 	const key = customerId.trim();
 	if (!key) return false;
-	return activeCollectorPresences.delete(key);
+	const now = Date.now();
+	const tabs = activeCollectorPresences.get(key);
+	if (!hasUnexpiredTab(tabs, now) || !tabs) {
+		activeCollectorPresences.delete(key);
+		return false;
+	}
+	if (!tabId) {
+		activeCollectorPresences.delete(key);
+		return true;
+	}
+	tabs.delete(tabId);
+	if (tabs.size === 0) {
+		activeCollectorPresences.delete(key);
+		return true;
+	}
+	return false;
 }
 
 function getActiveCollectorPresenceCount(): number {
 	const now = Date.now();
-	for (const [key, expiresAtMs] of activeCollectorPresences.entries()) {
-		if (expiresAtMs <= now) {
+	for (const [key, tabs] of activeCollectorPresences.entries()) {
+		if (!hasUnexpiredTab(tabs, now)) {
 			activeCollectorPresences.delete(key);
 		}
 	}

@@ -34,7 +34,7 @@ export const handle = async ({
 		event.url.pathname !== '/api/auth/logout' &&
 		event.url.pathname !== '/api/auth/presence'
 	) {
-		const becameActive = recordCollectorPresence(event.locals.customer.id);
+		const becameActive = recordCollectorPresence(event.locals.customer.id, 'ssr', 5_000);
 		if (becameActive) {
 			notifyBackofficeSync('CUSTOMER_UPDATED');
 		}
