@@ -89,9 +89,9 @@
 			onclick={(e) => e.stopPropagation()}
 		>
 			<!-- Dialog Header -->
-			<div class="flex items-center justify-between border-b border-stone-100 bg-[#F8FAFC] px-5 py-4">
+			<div class="flex items-center justify-between border-b border-stone-100 bg-store-surface-tint px-5 py-4">
 				<div class="flex items-center gap-2">
-					<div class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EBF2FD] text-[#1976D2]">
+					<div class="flex h-7 w-7 items-center justify-center rounded-lg bg-store-chip-bg text-store-accent">
 						<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							<circle cx="11" cy="11" r="8"></circle>
 							<line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -128,7 +128,7 @@
 					<select
 						id="adv-section"
 						bind:value={localSection}
-						class="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50/60 px-3 py-2 text-xs text-stone-900 focus:border-[#1976D2] focus:bg-white focus:outline-hidden"
+						class="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50/60 px-3 py-2 text-xs text-stone-900 focus:border-store-accent focus:bg-white focus:outline-hidden"
 					>
 						<option value="ALL">All Sections ({sections.length})</option>
 						{#if groupedSections.length > 1}
@@ -155,7 +155,7 @@
 					<select
 						id="adv-set"
 						bind:value={localSet}
-						class="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50/60 px-3 py-2 text-xs text-stone-900 focus:border-[#1976D2] focus:bg-white focus:outline-hidden"
+						class="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50/60 px-3 py-2 text-xs text-stone-900 focus:border-store-accent focus:bg-white focus:outline-hidden"
 					>
 						<option value="ALL">All Sets ({sets.length})</option>
 						{#each sets as s}
@@ -172,7 +172,7 @@
 					<select
 						id="adv-theme"
 						bind:value={localTheme}
-						class="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50/60 px-3 py-2 text-xs text-stone-900 focus:border-[#1976D2] focus:bg-white focus:outline-hidden"
+						class="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50/60 px-3 py-2 text-xs text-stone-900 focus:border-store-accent focus:bg-white focus:outline-hidden"
 					>
 						<option value="ALL">All Themes ({themes.length})</option>
 						{#each themes as t}
@@ -196,7 +196,7 @@
 								min="0"
 								placeholder="Min"
 								bind:value={localMinPrice}
-								class="w-full rounded-lg border border-stone-300 bg-stone-50/60 pl-6 pr-2 py-1.5 text-xs text-stone-900 placeholder:text-stone-400 focus:border-[#1976D2] focus:bg-white focus:outline-hidden"
+								class="w-full rounded-lg border border-stone-300 bg-stone-50/60 pl-6 pr-2 py-1.5 text-xs text-stone-900 placeholder:text-stone-400 focus:border-store-accent focus:bg-white focus:outline-hidden"
 								aria-label="Minimum price in pounds"
 							/>
 						</div>
@@ -210,7 +210,7 @@
 								min="0"
 								placeholder="Max"
 								bind:value={localMaxPrice}
-								class="w-full rounded-lg border border-stone-300 bg-stone-50/60 pl-6 pr-2 py-1.5 text-xs text-stone-900 placeholder:text-stone-400 focus:border-[#1976D2] focus:bg-white focus:outline-hidden"
+								class="w-full rounded-lg border border-stone-300 bg-stone-50/60 pl-6 pr-2 py-1.5 text-xs text-stone-900 placeholder:text-stone-400 focus:border-store-accent focus:bg-white focus:outline-hidden"
 								aria-label="Maximum price in pounds"
 							/>
 						</div>
@@ -253,7 +253,7 @@
 						</button>
 						<button
 							type="submit"
-							class="rounded-lg bg-[#1976D2] px-4 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-[#1565C0]"
+							class="rounded-lg bg-store-accent px-4 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-store-accent-dark"
 						>
 							Apply Filters
 						</button>

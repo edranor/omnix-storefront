@@ -37,13 +37,13 @@
 </script>
 
 {#if itemCount > 0}
-	<div class="sticky bottom-0 z-40 border-t border-[#B0C7EA] bg-white/95 px-4 py-3 shadow-2xl backdrop-blur-xs">
+	<div class="sticky bottom-0 z-40 border-t border-store-chip-border bg-white/95 px-4 py-3 shadow-2xl backdrop-blur-xs">
 		<div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 sm:px-2">
 			<div class="flex flex-wrap items-center gap-3">
-				<span class="inline-flex items-center gap-1.5 rounded-full bg-[#041E49] px-3 py-1 text-xs font-bold text-white">
+				<span class="inline-flex items-center gap-1.5 rounded-full bg-store-header-text px-3 py-1 text-xs font-bold text-white">
 					<span>Basket: {itemCount} {itemCount === 1 ? 'item' : 'items'}</span>
 				</span>
-				<span class="text-sm font-bold text-[#041E49]">
+				<span class="text-sm font-bold text-store-header-text">
 					Subtotal: <span class="font-mono">{formatCurrency(subtotal, currency)}</span>
 				</span>
 				{#if minimumBundleValue > 0}
@@ -77,7 +77,7 @@
 				{#if bundleMeetsMinimum}
 					<a
 						href={isLoggedIn ? '/checkout' : '/login?redirect=/checkout'}
-						class="rounded-lg bg-[#1976D2] px-4 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#1565C0]"
+						class="rounded-lg bg-store-accent px-4 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-store-accent-dark"
 					>
 						Proceed to Checkout ({formatCurrency(subtotal, currency)}) →
 					</a>
@@ -87,7 +87,7 @@
 						disabled
 						aria-disabled="true"
 						title="Add {formatCurrency(Math.max(0, minimumBundleValue - subtotal), currency)} more to reach {formatCurrency(minimumBundleValue, currency)} minimum order"
-						class="rounded-lg bg-[#1976D2] px-4 py-1.5 text-xs font-bold text-white shadow-2xs opacity-50 cursor-not-allowed"
+						class="rounded-lg bg-store-accent px-4 py-1.5 text-xs font-bold text-white shadow-2xs opacity-50 cursor-not-allowed"
 					>
 						Proceed to Checkout ({formatCurrency(subtotal, currency)}) →
 					</button>

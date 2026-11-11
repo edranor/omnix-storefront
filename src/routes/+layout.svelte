@@ -41,6 +41,13 @@
 		const sym = symbols[curr] || `${curr} `;
 		return `${sym}${amount.toFixed(2)}`;
 	}
+	const customAccentStyle = $derived(
+		branding.accentColorHex &&
+			branding.accentColorHex.toUpperCase() !== '#1976D2' &&
+			branding.themePreset === 'OMNIX_CLASSIC'
+			? `--store-accent: ${branding.accentColorHex};`
+			: ''
+	);
 </script>
 
 <svelte:head>
@@ -50,9 +57,9 @@
 </svelte:head>
 
 <div
-	class="flex min-h-screen flex-col bg-[#F4F6F9] text-stone-900"
+	class="flex min-h-screen flex-col bg-store-container text-stone-900 transition-colors duration-200"
 	data-theme={branding.themePreset}
-	style="--store-accent: {branding.accentColorHex};"
+	style={customAccentStyle}
 >
 	<!-- Top Navigation Bar matching Omnix Soft Horizontal Gradient Theme (Sticky) -->
 	<header
@@ -70,11 +77,11 @@
 				{/if}
 				<div>
 					<div class="flex flex-wrap items-center gap-2">
-						<a href="/" class="text-xl font-bold tracking-tight text-[#041E49] transition hover:text-[#004BA0]">
+						<a href="/" class="text-xl font-bold tracking-tight text-store-header-text transition hover:text-store-accent-dark">
 							{branding.storeName}
 						</a>
 					</div>
-					<p class="text-xs" style="color: var(--store-header-subtext, #415F85);">{branding.tagline}</p>
+					<p class="text-xs text-store-header-subtext">{branding.tagline}</p>
 				</div>
 			</div>
 
@@ -90,32 +97,32 @@
 				<a
 					href="/"
 					class="rounded-lg px-3.5 py-1.5 transition {page.url.pathname === '/'
-						? 'bg-white font-bold text-[#041E49] shadow-2xs border border-[#C2D6F6]'
-						: 'text-[#041E49]/80 hover:bg-white/60 hover:text-[#041E49]'}"
+						? 'bg-white font-bold text-store-header-text shadow-2xs border border-store-chip-border'
+						: 'text-store-header-text/80 hover:bg-white/60 hover:text-store-header-text'}"
 				>
 					Catalog
 				</a>
 				<a
 					href="/about"
 					class="rounded-lg px-3.5 py-1.5 transition {page.url.pathname === '/about'
-						? 'bg-white font-bold text-[#041E49] shadow-2xs border border-[#C2D6F6]'
-						: 'text-[#041E49]/80 hover:bg-white/60 hover:text-[#041E49]'}"
+						? 'bg-white font-bold text-store-header-text shadow-2xs border border-store-chip-border'
+						: 'text-store-header-text/80 hover:bg-white/60 hover:text-store-header-text'}"
 				>
 					About
 				</a>
 				<a
 					href="/contact"
 					class="rounded-lg px-3.5 py-1.5 transition {page.url.pathname === '/contact'
-						? 'bg-white font-bold text-[#041E49] shadow-2xs border border-[#C2D6F6]'
-						: 'text-[#041E49]/80 hover:bg-white/60 hover:text-[#041E49]'}"
+						? 'bg-white font-bold text-store-header-text shadow-2xs border border-store-chip-border'
+						: 'text-store-header-text/80 hover:bg-white/60 hover:text-store-header-text'}"
 				>
 					Contact
 				</a>
 				{#if $bundleStore.length > 0}
 					<a
 						href="/basket"
-						class="inline-flex items-center gap-1.5 rounded-lg border border-[#041E49] bg-[#041E49] px-3.5 py-1.5 font-bold text-white shadow-2xs transition hover:bg-[#004BA0] {page.url.pathname === '/basket' || page.url.pathname === '/checkout'
-							? 'ring-2 ring-[#004BA0]'
+						class="inline-flex items-center gap-1.5 rounded-lg border border-store-header-text bg-store-header-text px-3.5 py-1.5 font-bold text-white shadow-2xs transition hover:bg-store-accent-dark {page.url.pathname === '/basket' || page.url.pathname === '/checkout'
+							? 'ring-2 ring-store-accent-dark'
 							: ''}"
 					>
 						<svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -127,7 +134,7 @@
 				{#if data.customer}
 					<a
 						href="/account"
-						class="inline-flex items-center gap-1.5 rounded-lg border border-[#B0C7EA] bg-white px-3.5 py-1.5 font-bold text-[#041E49] shadow-2xs transition hover:bg-[#F0F5FC]"
+						class="inline-flex items-center gap-1.5 rounded-lg border border-store-chip-border bg-white px-3.5 py-1.5 font-bold text-store-header-text shadow-2xs transition hover:bg-store-surface-tint"
 					>
 						<span>Account ({data.customer.name.split(' ')[0]})</span>
 						{#if !data.customer.emailVerified}
@@ -137,7 +144,7 @@
 				{:else}
 					<a
 						href="/login"
-						class="rounded-lg border border-[#B0C7EA] bg-white px-3.5 py-1.5 font-bold text-[#041E49] shadow-2xs transition hover:bg-[#F0F5FC]"
+						class="rounded-lg border border-store-chip-border bg-white px-3.5 py-1.5 font-bold text-store-header-text shadow-2xs transition hover:bg-store-surface-tint"
 					>
 						Sign In / Register
 					</a>

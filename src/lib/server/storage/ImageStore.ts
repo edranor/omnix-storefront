@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { eq, inArray } from 'drizzle-orm';
 import { getDb } from '../db';
 import { images } from '../db/schema';
+import { invalidateSlowMetricsCache } from '../metrics';
 
 const memoryBlobs = new Map<string, { data: Uint8Array; mimeType: string }>();
 
@@ -89,6 +90,7 @@ export class ImageStore {
 					createdAt: now
 				})
 				.run();
+			invalidateSlowMetricsCache();
 		}
 
 		return {

@@ -312,7 +312,7 @@
 		<div class="my-auto w-full max-w-xl rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
 			<div class="flex items-start justify-between gap-4 border-b border-stone-200 pb-4">
 				<div>
-					<h2 id="inquiry-modal-title" class="text-base font-bold text-[#041E49]">
+					<h2 id="inquiry-modal-title" class="text-base font-bold text-store-header-text">
 						{mode === 'PURCHASE'
 							? effectiveBundleItems.length > 1
 								? `Direct Purchase Basket (${effectiveBundleItems.length} items)`
@@ -371,7 +371,7 @@
 								<span>Shipping ({selectedShippingOption.label}):</span>
 								<span class="font-medium text-stone-900">{formatPrice(postageAmount)}</span>
 							</div>
-							<div class="flex justify-between border-t border-stone-200 pt-1.5 text-sm font-bold text-[#041E49]">
+							<div class="flex justify-between border-t border-stone-200 pt-1.5 text-sm font-bold text-store-header-text">
 								<span>Total Payable:</span>
 								<span>{formatPrice(totalPayable)}</span>
 							</div>
@@ -382,7 +382,7 @@
 						<button
 							type="button"
 							onclick={resetAndClose}
-							class="mt-2 rounded-lg bg-[#041E49] px-4 py-2 text-sm font-semibold text-white hover:bg-[#003355]"
+							class="mt-2 rounded-lg bg-store-header-text px-4 py-2 text-sm font-semibold text-white hover:bg-store-accent-dark"
 						>
 							Return to Catalog
 						</button>
@@ -404,7 +404,7 @@
 					</div>
 				{/if}
 			{:else if mode === 'QUESTION' && (!effectiveCustomer || !effectiveCustomer.emailVerified)}
-				<div class="mt-5 rounded-xl border border-blue-200 bg-blue-50/70 p-5 text-xs text-[#041E49]">
+				<div class="mt-5 rounded-xl border border-store-chip-border bg-store-chip-bg/70 p-5 text-xs text-store-header-text">
 					<div class="font-bold text-sm">Verified Collector Account Required</div>
 					<p class="mt-1.5 leading-relaxed text-stone-600">
 						To protect the store against automated spam, please sign in with your verified Collector Account before sending an enquiry about this item.
@@ -412,7 +412,7 @@
 					<div class="mt-4 flex gap-3">
 						<a
 							href="/login?redirect={encodeURIComponent(page.url.pathname)}"
-							class="rounded-lg bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#1565C0]"
+							class="rounded-lg bg-store-accent px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-store-accent-dark"
 						>
 							Sign In / Create Collector Account →
 						</a>
@@ -437,7 +437,7 @@
 						<div class="rounded-xl border border-stone-200 bg-stone-50/80 p-3">
 							<div class="flex items-center justify-between text-xs font-semibold text-stone-700 mb-2">
 								<span>Basket Items ({effectiveBundleItems.length})</span>
-								<span class="font-mono text-[#041E49]">{formatPrice(effectiveItemPrice)}</span>
+								<span class="font-mono text-store-header-text">{formatPrice(effectiveItemPrice)}</span>
 							</div>
 							<div class="max-h-36 overflow-y-auto divide-y divide-stone-200/70 pr-1">
 								{#each effectiveBundleItems as bItem (bItem.inventoryItemId)}
@@ -487,7 +487,7 @@
 								required
 								bind:value={senderName}
 								placeholder="Your full name"
-								class="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 							/>
 						</div>
 
@@ -501,7 +501,7 @@
 								required
 								bind:value={senderEmail}
 								placeholder="your.email@example.com"
-								class="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 							/>
 						</div>
 					</div>
@@ -516,7 +516,7 @@
 							required
 							bind:value={postalAddress}
 							placeholder="Full recipient name, street address, city/town, postcode, and country..."
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						></textarea>
 					</div>
 
@@ -529,7 +529,7 @@
 							{#each PAYMENT_METHODS as pm}
 								<label
 									class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition {paymentMethod === pm.id
-										? 'border-[#1976D2] bg-[#E8F2FF] font-semibold text-[#041E49]'
+										? 'border-store-accent bg-store-chip-bg font-semibold text-store-header-text'
 										: 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'}"
 								>
 									<input
@@ -537,7 +537,7 @@
 										name="paymentMethod"
 										value={pm.id}
 										bind:group={paymentMethod}
-										class="h-3.5 w-3.5 text-[#1976D2] focus:ring-[#1976D2]"
+										class="h-3.5 w-3.5 text-store-accent focus:ring-store-accent"
 									/>
 									<span>{pm.label}</span>
 								</label>
@@ -554,7 +554,7 @@
 							{#each shippingOptions as opt (opt.id)}
 								<label
 									class="flex cursor-pointer items-center justify-between rounded-lg border px-3.5 py-2 text-xs transition {selectedShippingId === opt.id
-										? 'border-[#1976D2] bg-[#E8F2FF] font-semibold text-[#041E49]'
+										? 'border-store-accent bg-store-chip-bg font-semibold text-store-header-text'
 										: 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'}"
 								>
 									<div class="flex items-center gap-2.5">
@@ -563,7 +563,7 @@
 											name="shippingZone"
 											value={opt.id}
 											bind:group={selectedShippingId}
-											class="h-3.5 w-3.5 text-[#1976D2] focus:ring-[#1976D2]"
+											class="h-3.5 w-3.5 text-store-accent focus:ring-store-accent"
 										/>
 										<span>{opt.label}</span>
 									</div>
@@ -574,7 +574,7 @@
 					</div>
 
 					<!-- Live Total Payable Summary -->
-					<div class="rounded-xl border border-[#C2D6F6] bg-[#F4F8FE] p-3.5 space-y-1.5">
+					<div class="rounded-xl border border-store-chip-border bg-store-surface-tint p-3.5 space-y-1.5">
 						<div class="flex items-center justify-between text-xs text-stone-600">
 							<span>
 								{effectiveBundleItems.length > 1
@@ -587,7 +587,7 @@
 							<span>Postage ({selectedShippingOption.label})</span>
 							<span class="font-mono font-medium text-stone-800">{formatPrice(postageAmount)}</span>
 						</div>
-						<div class="flex items-center justify-between border-t border-[#C2D6F6] pt-2 text-sm font-bold text-[#041E49]">
+						<div class="flex items-center justify-between border-t border-store-chip-border pt-2 text-sm font-bold text-store-header-text">
 							<span>Total Payable</span>
 							<span class="font-mono text-base">{formatPrice(totalPayable)}</span>
 						</div>
@@ -610,7 +610,7 @@
 							type="text"
 							bind:value={message}
 							placeholder="Any special dispatch notes or combined order references..."
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3 py-1.5 text-xs focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3 py-1.5 text-xs focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
 
@@ -624,7 +624,7 @@
 						<input
 							type="checkbox"
 							bind:checked={rememberDetails}
-							class="h-3.5 w-3.5 rounded border-stone-300 text-[#1976D2] focus:ring-[#1976D2]"
+							class="h-3.5 w-3.5 rounded border-stone-300 text-store-accent focus:ring-store-accent"
 						/>
 						<span>Remember my name, email, and delivery address on this device for future orders</span>
 					</label>
@@ -635,7 +635,7 @@
 								type="checkbox"
 								required
 								bind:checked={termsAccepted}
-								class="mt-0.5 h-4 w-4 rounded border-stone-300 text-[#1976D2] focus:ring-[#1976D2]"
+								class="mt-0.5 h-4 w-4 rounded border-stone-300 text-store-accent focus:ring-store-accent"
 							/>
 							<span>
 								I have read and agree to the seller's
@@ -657,7 +657,7 @@
 						<button
 							type="submit"
 							disabled={submitting || isBelowMinimumOrder}
-							class="rounded-lg bg-[#1976D2] px-5 py-2.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#1565C0] disabled:opacity-50 disabled:cursor-not-allowed"
+							class="rounded-lg bg-store-accent px-5 py-2.5 text-xs font-bold text-white shadow-2xs transition hover:bg-store-accent-dark disabled:opacity-50 disabled:cursor-not-allowed"
 						>
 							{submitting ? 'Submitting Order...' : `Complete Direct Purchase (${formatPrice(totalPayable)})`}
 						</button>
@@ -687,7 +687,7 @@
 								required
 								bind:value={senderName}
 								placeholder="Your full name"
-								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 							/>
 						</div>
 
@@ -701,7 +701,7 @@
 								required
 								bind:value={senderEmail}
 								placeholder="your.email@example.com"
-								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 							/>
 						</div>
 					{/if}
@@ -716,7 +716,7 @@
 							required
 							bind:value={message}
 							placeholder={sku ? `I have a question about ${itemTitle} (${sku})...` : `I have a question about ${itemTitle}...`}
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						></textarea>
 					</div>
 
@@ -730,7 +730,7 @@
 						<input
 							type="checkbox"
 							bind:checked={rememberDetails}
-							class="h-3.5 w-3.5 rounded border-stone-300 text-[#1976D2] focus:ring-[#1976D2]"
+							class="h-3.5 w-3.5 rounded border-stone-300 text-store-accent focus:ring-store-accent"
 						/>
 						<span>Remember my name and email on this device</span>
 					</label>
@@ -741,7 +741,7 @@
 								type="checkbox"
 								required
 								bind:checked={termsAccepted}
-								class="mt-0.5 h-4 w-4 rounded border-stone-300 text-[#1976D2] focus:ring-[#1976D2]"
+								class="mt-0.5 h-4 w-4 rounded border-stone-300 text-store-accent focus:ring-store-accent"
 							/>
 							<span>
 								I have read and agree to the seller's
@@ -763,7 +763,7 @@
 						<button
 							type="submit"
 							disabled={submitting}
-							class="rounded-lg bg-[#1976D2] px-5 py-2 text-sm font-medium text-white shadow-2xs transition hover:bg-[#1565C0] disabled:opacity-50"
+							class="rounded-lg bg-store-accent px-5 py-2 text-sm font-medium text-white shadow-2xs transition hover:bg-store-accent-dark disabled:opacity-50"
 						>
 							{submitting ? 'Sending...' : 'Send Question'}
 						</button>

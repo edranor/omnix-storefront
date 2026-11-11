@@ -53,10 +53,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div
-	class="group relative flex flex-col overflow-hidden rounded-2xl border border-stone-200/90 bg-[#FAFAFA] p-3 shadow-xs"
-	style="background-color: var(--store-card-bg, #FAFAFA);"
->
+<div class="group relative flex flex-col overflow-hidden rounded-2xl border border-stone-200/90 bg-store-card-bg p-3 shadow-xs">
 	<!-- Clean Pure White Specimen Stage with Click to Enlarge / Lightbox Trigger -->
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -82,7 +79,7 @@
 					e.stopPropagation();
 					prevImage();
 				}}
-				class="absolute left-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-stone-200 bg-white/90 text-stone-700 shadow-sm opacity-80 transition hover:bg-white hover:opacity-100 hover:text-[#1976D2]"
+				class="absolute left-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-stone-200 bg-white/90 text-stone-700 shadow-sm opacity-80 transition hover:bg-white hover:opacity-100 hover:text-store-accent"
 				title="Previous image (←)"
 				aria-label="Previous image"
 			>
@@ -96,7 +93,7 @@
 					e.stopPropagation();
 					nextImage();
 				}}
-				class="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-stone-200 bg-white/90 text-stone-700 shadow-sm opacity-80 transition hover:bg-white hover:opacity-100 hover:text-[#1976D2]"
+				class="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-stone-200 bg-white/90 text-stone-700 shadow-sm opacity-80 transition hover:bg-white hover:opacity-100 hover:text-store-accent"
 				title="Next image (→)"
 				aria-label="Next image"
 			>
@@ -122,7 +119,7 @@
 						activeIndex = idx;
 					}}
 					class="h-1.5 rounded-full transition-all {activeIndex === idx
-						? 'w-5 bg-[#1976D2]'
+						? 'w-5 bg-store-accent'
 						: 'w-1.5 bg-stone-300 hover:bg-stone-400'}"
 					aria-label="Jump to image {idx + 1}"
 				></button>
@@ -136,7 +133,7 @@
 			<button
 				type="button"
 				onclick={handleClick}
-				class="inline-flex items-center gap-1.5 text-xs font-medium text-stone-500 hover:text-[#1976D2] transition"
+				class="inline-flex items-center gap-1.5 text-xs font-medium text-stone-500 hover:text-store-accent transition"
 			>
 				<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					<circle cx="11" cy="11" r="8"></circle>

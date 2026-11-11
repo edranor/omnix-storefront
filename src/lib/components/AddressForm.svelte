@@ -41,7 +41,7 @@
 				type="text"
 				{required}
 				bind:value={recipientName}
-				class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-[#1976D2] focus:outline-hidden"
+				class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-store-accent focus:outline-hidden"
 			/>
 		</div>
 	{/if}
@@ -56,7 +56,7 @@
 			{required}
 			bind:value={line1}
 			placeholder="House number and street"
-			class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-[#1976D2] focus:outline-hidden"
+			class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-store-accent focus:outline-hidden"
 		/>
 	</div>
 
@@ -69,7 +69,7 @@
 			type="text"
 			bind:value={line2}
 			placeholder="Apartment, suite, unit, etc."
-			class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-[#1976D2] focus:outline-hidden"
+			class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-store-accent focus:outline-hidden"
 		/>
 	</div>
 
@@ -83,7 +83,7 @@
 				type="text"
 				{required}
 				bind:value={city}
-				class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-[#1976D2] focus:outline-hidden"
+				class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-store-accent focus:outline-hidden"
 			/>
 		</div>
 		<div>
@@ -94,7 +94,7 @@
 				id="{idPrefix}-county"
 				type="text"
 				bind:value={county}
-				class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-[#1976D2] focus:outline-hidden"
+				class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-store-accent focus:outline-hidden"
 			/>
 		</div>
 	</div>
@@ -109,7 +109,7 @@
 				type="text"
 				{required}
 				bind:value={postcode}
-				class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-[#1976D2] focus:outline-hidden"
+				class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-store-accent focus:outline-hidden"
 			/>
 		</div>
 		<div>
@@ -119,7 +119,7 @@
 			<select
 				id="{idPrefix}-country"
 				bind:value={countryCode}
-				class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-[#1976D2] focus:outline-hidden"
+				class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-2xs focus:border-store-accent focus:outline-hidden"
 			>
 				{#each COUNTRIES as c}
 					<option value={c.code}>{c.name}</option>

@@ -28,7 +28,7 @@
 <div class="mx-auto max-w-5xl">
 	<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
 		<div>
-			<h1 class="text-2xl font-bold tracking-tight text-[#041E49]">Shopping Basket</h1>
+			<h1 class="text-2xl font-bold tracking-tight text-store-header-text">Shopping Basket</h1>
 			<p class="mt-1 text-xs text-stone-500">
 				Review items in your basket before proceeding to checkout.
 			</p>
@@ -52,13 +52,13 @@
 					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
 				</svg>
 			</div>
-			<h2 class="mt-4 text-lg font-bold text-[#041E49]">Your basket is empty</h2>
+			<h2 class="mt-4 text-lg font-bold text-store-header-text">Your basket is empty</h2>
 			<p class="mt-2 text-xs text-stone-500">
 				Explore our catalog of coins and collectibles to add items to your basket.
 			</p>
 			<a
 				href="/"
-				class="mt-6 inline-block rounded-lg bg-[#1976D2] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#1565C0]"
+				class="mt-6 inline-block rounded-lg bg-store-accent px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-store-accent-dark"
 			>
 				Browse Catalog
 			</a>
@@ -93,7 +93,7 @@
 									<div class="min-w-0 flex-1">
 										<a
 											href="/item/{item.slug || item.listingId || item.inventoryItemId}"
-											class="text-sm font-semibold text-stone-900 transition hover:text-[#1976D2] line-clamp-2"
+											class="text-sm font-semibold text-stone-900 transition hover:text-store-accent line-clamp-2"
 										>
 											{formatNumismaticTitle(item.title) || item.title}
 										</a>
@@ -130,7 +130,7 @@
 				</div>
 
 				<div class="mt-4 flex items-center justify-between text-xs text-stone-500">
-					<a href="/" class="inline-flex items-center gap-1 font-semibold text-[#1976D2] hover:underline">
+					<a href="/" class="inline-flex items-center gap-1 font-semibold text-store-accent hover:underline">
 						← Continue Shopping
 					</a>
 				</div>
@@ -139,7 +139,7 @@
 			<!-- Basket Summary -->
 			<div class="lg:col-span-4">
 				<div class="sticky top-20 rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
-					<h2 class="text-sm font-bold tracking-wide text-[#041E49] uppercase">
+					<h2 class="text-sm font-bold tracking-wide text-store-header-text uppercase">
 						Order Summary
 					</h2>
 
@@ -168,7 +168,7 @@
 							</div>
 						{/if}
 
-						<div class="flex justify-between border-t border-stone-200 pt-3 text-sm font-bold text-[#041E49]">
+						<div class="flex justify-between border-t border-stone-200 pt-3 text-sm font-bold text-store-header-text">
 							<span>Subtotal</span>
 							<span class="font-mono text-base">{formatCurrency(basketSubtotal)}</span>
 						</div>
@@ -177,7 +177,7 @@
 					{#if meetsMinimum}
 						<a
 							href={data.customer && data.customer.emailVerified ? '/checkout' : '/login?redirect=/checkout'}
-							class="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-[#1976D2] px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0]"
+							class="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-store-accent px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-store-accent-dark"
 						>
 							<span>
 								Proceed to Checkout ({formatCurrency(basketSubtotal)}) →
@@ -188,7 +188,7 @@
 							type="button"
 							disabled
 							aria-disabled="true"
-							class="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-[#1976D2] px-5 py-3 text-sm font-bold text-white shadow-xs opacity-50 cursor-not-allowed"
+							class="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-store-accent px-5 py-3 text-sm font-bold text-white shadow-xs opacity-50 cursor-not-allowed"
 						>
 							<span>
 								Add {formatCurrency(amountNeededToMeetMinimum)} to reach minimum

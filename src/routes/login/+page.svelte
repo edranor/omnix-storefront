@@ -279,7 +279,7 @@
 <div class="mx-auto max-w-xl">
 	<div class="overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-sm">
 		<!-- Header -->
-		<div class="border-b border-stone-200 bg-[#041E49] px-6 py-5 text-white">
+		<div class="border-b border-stone-200 bg-store-header-text px-6 py-5 text-white">
 			<h1 class="text-lg font-bold tracking-tight">
 				{#if activeTab === 'verify'}
 					Verify Your Email Address
@@ -293,7 +293,7 @@
 					{isCheckoutRedirect ? 'Sign In to Complete Checkout' : `Sign In to ${branding.storeName}`}
 				{/if}
 			</h1>
-			<p class="mt-1 text-xs text-blue-100/90">
+			<p class="mt-1 text-xs text-white/80">
 				{#if activeTab === 'verify'}
 					{isCheckoutRedirect
 						? 'Enter the 6-digit security code sent to your email to verify your account and proceed to checkout.'
@@ -333,7 +333,7 @@
 						infoMsg = '';
 					}}
 					class="py-3 text-center transition cursor-pointer {activeTab === 'login'
-						? 'border-b-2 border-[#1976D2] bg-white text-[#041E49]'
+						? 'border-b-2 border-store-accent bg-white text-store-header-text'
 						: 'text-stone-500 hover:text-stone-800'}"
 				>
 					Existing Collector Sign In
@@ -346,7 +346,7 @@
 						infoMsg = '';
 					}}
 					class="py-3 text-center transition cursor-pointer {activeTab === 'register'
-						? 'border-b-2 border-[#1976D2] bg-white text-[#041E49]'
+						? 'border-b-2 border-store-accent bg-white text-store-header-text'
 						: 'text-stone-500 hover:text-stone-800'}"
 				>
 					New Collector Registration
@@ -362,7 +362,7 @@
 			{/if}
 
 			{#if infoMsg}
-				<div class="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-medium text-blue-900">
+				<div class="mb-4 rounded-xl border border-store-chip-border bg-store-chip-bg px-4 py-3 text-xs font-medium text-store-header-text">
 					{infoMsg}
 				</div>
 			{/if}
@@ -380,7 +380,7 @@
 							autocomplete="email"
 							bind:value={loginEmail}
 							placeholder="collector@example.com"
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
 
@@ -395,14 +395,14 @@
 							autocomplete="current-password"
 							bind:value={loginPassword}
 							placeholder="••••••••"
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
 
 					<button
 						type="submit"
 						disabled={loading}
-						class="w-full rounded-lg bg-[#1976D2] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0] disabled:opacity-50 cursor-pointer"
+						class="w-full rounded-lg bg-store-accent px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-store-accent-dark disabled:opacity-50 cursor-pointer"
 					>
 						{loading ? 'Signing In...' : 'Sign In'}
 					</button>
@@ -416,7 +416,7 @@
 								errorMsg = '';
 								infoMsg = '';
 							}}
-							class="text-xs font-medium text-[#1976D2] hover:text-[#1565C0] hover:underline cursor-pointer"
+							class="text-xs font-medium text-store-accent hover:text-store-accent-dark hover:underline cursor-pointer"
 						>
 							Forgot password?
 						</button>
@@ -441,7 +441,7 @@
 								autocomplete="name"
 								bind:value={regName}
 								placeholder="e.g. Arthur Pendelton"
-								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 							/>
 						</div>
 						<div>
@@ -454,7 +454,7 @@
 								autocomplete="tel"
 								bind:value={regPhone}
 								placeholder="Optional contact number"
-								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 							/>
 						</div>
 					</div>
@@ -471,7 +471,7 @@
 								autocomplete="email"
 								bind:value={regEmail}
 								placeholder="your.email@example.com"
-								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 							/>
 						</div>
 						<div>
@@ -486,7 +486,7 @@
 								autocomplete="new-password"
 								bind:value={regPassword}
 								placeholder="At least 8 characters"
-								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+								class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 							/>
 						</div>
 					</div>
@@ -517,7 +517,7 @@
 					<button
 						type="submit"
 						disabled={loading}
-						class="w-full rounded-lg bg-[#1976D2] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0] disabled:opacity-50 cursor-pointer"
+						class="w-full rounded-lg bg-store-accent px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-store-accent-dark disabled:opacity-50 cursor-pointer"
 					>
 						{loading ? 'Creating Account...' : 'Create Account & Send Verification Code'}
 					</button>
@@ -535,14 +535,14 @@
 							autocomplete="email"
 							bind:value={forgotEmail}
 							placeholder="collector@example.com"
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
 
 					<button
 						type="submit"
 						disabled={loading}
-						class="w-full rounded-lg bg-[#1976D2] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0] disabled:opacity-50 cursor-pointer"
+						class="w-full rounded-lg bg-store-accent px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-store-accent-dark disabled:opacity-50 cursor-pointer"
 					>
 						{loading ? 'Sending Code...' : 'Send Password Reset Code'}
 					</button>
@@ -581,7 +581,7 @@
 							autocomplete="email"
 							bind:value={resetEmail}
 							placeholder="collector@example.com"
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
 
@@ -597,7 +597,7 @@
 							required
 							bind:value={resetCode}
 							placeholder="123456"
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 font-mono text-lg tracking-widest text-center focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 font-mono text-lg tracking-widest text-center focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
 
@@ -613,7 +613,7 @@
 							autocomplete="new-password"
 							bind:value={resetNewPassword}
 							placeholder="••••••••"
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
 
@@ -629,14 +629,14 @@
 							autocomplete="new-password"
 							bind:value={resetConfirmPassword}
 							placeholder="••••••••"
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
 
 					<button
 						type="submit"
 						disabled={loading}
-						class="w-full rounded-lg bg-[#1976D2] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0] disabled:opacity-50 cursor-pointer"
+						class="w-full rounded-lg bg-store-accent px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-store-accent-dark disabled:opacity-50 cursor-pointer"
 					>
 						{loading ? 'Resetting Password...' : 'Reset Password & Sign In'}
 					</button>
@@ -664,7 +664,7 @@
 								}
 							}}
 							disabled={loading}
-							class="font-semibold text-[#1976D2] underline hover:text-[#041E49] cursor-pointer"
+							class="font-semibold text-store-accent underline hover:text-store-header-text cursor-pointer"
 						>
 							Resend reset code
 						</button>
@@ -716,7 +716,7 @@
 							required
 							bind:value={verifyCode}
 							placeholder="123456"
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 font-mono text-lg tracking-widest text-center focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 font-mono text-lg tracking-widest text-center focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
 
@@ -733,7 +733,7 @@
 							type="button"
 							onclick={handleResendCode}
 							disabled={loading}
-							class="font-semibold text-[#1976D2] underline hover:text-[#041E49] cursor-pointer"
+							class="font-semibold text-store-accent underline hover:text-store-header-text cursor-pointer"
 						>
 							Resend 6-digit code
 						</button>

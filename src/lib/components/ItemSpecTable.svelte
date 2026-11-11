@@ -27,10 +27,7 @@
 	]);
 </script>
 
-<div
-	class="rounded-2xl border border-stone-200/90 bg-[#FAFAFA] p-4 sm:p-5 shadow-xs"
-	style="background-color: var(--store-card-bg, #FAFAFA);"
->
+<div class="rounded-2xl border border-stone-200/90 bg-store-card-bg p-4 sm:p-5 shadow-xs">
 	<h2 class="text-xs font-medium tracking-wide text-stone-500 uppercase">Details</h2>
 	<dl class="mt-2 divide-y divide-stone-200/60 text-sm">
 		{#if sku || item.sku}
@@ -101,7 +98,7 @@
 		{/if}
 		{#if item.title}
 			<div class="flex justify-between py-1.5">
-				<dt class="text-stone-500">Detail Header Text</dt>
+				<dt class="text-stone-500">Description</dt>
 				<dd class="font-medium text-stone-800">{formatNumismaticTitle(item.title, item.countryName)}</dd>
 			</div>
 		{/if}

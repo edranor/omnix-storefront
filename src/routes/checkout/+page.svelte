@@ -289,7 +289,7 @@
 			<div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
 				✓
 			</div>
-			<h1 class="mt-4 text-2xl font-bold text-[#041E49]">
+			<h1 class="mt-4 text-2xl font-bold text-store-header-text">
 				{#if completedOrder.status === 'PAID'}
 					Payment Confirmed — Order {completedOrder.orderNumber}
 				{:else}
@@ -306,7 +306,7 @@
 			<div class="mt-6 flex justify-center gap-3">
 				<a
 					href="/account"
-					class="rounded-lg bg-[#1976D2] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#1565C0]"
+					class="rounded-lg bg-store-accent px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-store-accent-dark"
 				>
 					View Order in My Account
 				</a>
@@ -320,14 +320,14 @@
 		</div>
 	{:else if pendingOnlineOrder}
 		<div class="mx-auto max-w-lg rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
-			<h1 class="text-lg font-bold text-[#041E49]">
+			<h1 class="text-lg font-bold text-store-header-text">
 				Complete {pendingOnlineOrder.paymentMethod} Payment
 			</h1>
 			<p class="mt-1 text-xs text-stone-500">
 				Order <strong class="font-mono text-stone-800">{pendingOnlineOrder.orderNumber}</strong> • Items locked for 20 minutes during payment
 			</p>
 
-			<div class="mt-5 rounded-xl border border-blue-200 bg-blue-50/60 p-4 text-sm text-[#041E49]">
+			<div class="mt-5 rounded-xl border border-store-chip-border bg-store-chip-bg/60 p-4 text-sm text-store-header-text">
 				<div class="flex items-center justify-between font-bold">
 					<span>Total Due ({pendingOnlineOrder.paymentMethod})</span>
 					<span class="font-mono text-base">{formatCurrency(pendingOnlineOrder.totalAmount, pendingOnlineOrder.currency)}</span>
@@ -355,13 +355,13 @@
 		</div>
 	{:else if $bundleStore.length === 0}
 		<div class="rounded-2xl border border-stone-200 bg-white p-8 text-center shadow-2xs">
-			<h1 class="text-lg font-bold text-[#041E49]">Your Basket is Empty</h1>
+			<h1 class="text-lg font-bold text-store-header-text">Your Basket is Empty</h1>
 			<p class="mt-2 text-xs text-stone-500">
 				Add coins or stamps from the catalog to proceed to checkout.
 			</p>
 			<a
 				href="/"
-				class="mt-5 inline-block rounded-lg bg-[#1976D2] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#1565C0]"
+				class="mt-5 inline-block rounded-lg bg-store-accent px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-store-accent-dark"
 			>
 				Browse Catalog
 			</a>
@@ -376,7 +376,7 @@
 					</div>
 				{/if}
 				{#if infoMsg}
-					<div class="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-medium text-blue-900">
+					<div class="rounded-xl border border-store-chip-border bg-store-chip-bg px-4 py-3 text-xs font-medium text-store-chip-text">
 						{infoMsg}
 					</div>
 				{/if}
@@ -384,10 +384,10 @@
 				<!-- Step 1: Delivery Address -->
 				<div class="rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
 					<div class="flex items-center justify-between">
-						<h2 class="text-sm font-bold tracking-wide text-[#041E49] uppercase">
+						<h2 class="text-sm font-bold tracking-wide text-store-header-text uppercase">
 							1. Delivery Address
 						</h2>
-						<a href="/account" class="text-xs font-semibold text-[#1976D2] hover:underline">
+						<a href="/account" class="text-xs font-semibold text-store-accent hover:underline">
 							Manage Saved Addresses
 						</a>
 					</div>
@@ -397,7 +397,7 @@
 							{#each addresses as addr (addr.id)}
 								<label
 									class="flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-xs transition {selectedAddressId === addr.id
-										? 'border-[#1976D2] bg-blue-50/40'
+										? 'border-store-accent bg-store-chip-bg/40'
 										: 'border-stone-200 hover:bg-stone-50'}"
 								>
 									<input
@@ -423,7 +423,7 @@
 
 							<label
 								class="flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-xs font-semibold transition {selectedAddressId === 'NEW'
-									? 'border-[#1976D2] bg-blue-50/40 text-[#041E49]'
+									? 'border-store-accent bg-store-chip-bg/40 text-store-header-text'
 									: 'border-stone-200 text-stone-700 hover:bg-stone-50'}"
 							>
 								<input
@@ -457,14 +457,14 @@
 
 				<!-- Step 2: Postage / Shipping Method -->
 				<div class="rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
-					<h2 class="text-sm font-bold tracking-wide text-[#041E49] uppercase">
+					<h2 class="text-sm font-bold tracking-wide text-store-header-text uppercase">
 						2. Postage &amp; Packing
 					</h2>
 					<div class="mt-3 space-y-2">
 						{#each matchingShippingOptions as opt (opt.id)}
 							<label
 								class="flex cursor-pointer items-center justify-between rounded-xl border p-3.5 text-xs transition {selectedShippingId === opt.id
-									? 'border-[#1976D2] bg-blue-50/40 font-bold text-[#041E49]'
+									? 'border-store-accent bg-store-chip-bg/40 font-bold text-store-header-text'
 									: 'border-stone-200 text-stone-700 hover:bg-stone-50'}"
 							>
 								<div class="flex items-center gap-2.5">
@@ -484,7 +484,7 @@
 
 				<!-- Step 3: Payment Method (Configured from Backoffice) -->
 				<div class="rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
-					<h2 class="text-sm font-bold tracking-wide text-[#041E49] uppercase">
+					<h2 class="text-sm font-bold tracking-wide text-store-header-text uppercase">
 						3. Payment Method
 					</h2>
 
@@ -492,7 +492,7 @@
 						{#if paymentMethodsConfig.enablePaypal}
 							<label
 								class="flex cursor-pointer items-center justify-between rounded-xl border p-3.5 text-xs transition {selectedPaymentMethod === 'PAYPAL'
-									? 'border-[#1976D2] bg-blue-50/40 font-bold text-[#041E49]'
+									? 'border-store-accent bg-store-chip-bg/40 font-bold text-store-header-text'
 									: 'border-stone-200 text-stone-700 hover:bg-stone-50'}"
 							>
 								<div class="flex items-center gap-2.5">
@@ -509,14 +509,14 @@
 										</div>
 									</div>
 								</div>
-								<span class="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-[#041E49]">Instant</span>
+								<span class="rounded bg-store-chip-bg px-2 py-0.5 text-[10px] font-bold text-store-header-text">Instant</span>
 							</label>
 						{/if}
 
 						{#if paymentMethodsConfig.enableStripe}
 							<label
 								class="flex cursor-pointer items-center justify-between rounded-xl border p-3.5 text-xs transition {selectedPaymentMethod === 'STRIPE'
-									? 'border-[#1976D2] bg-blue-50/40 font-bold text-[#041E49]'
+									? 'border-store-accent bg-store-chip-bg/40 font-bold text-store-header-text'
 									: 'border-stone-200 text-stone-700 hover:bg-stone-50'}"
 							>
 								<div class="flex items-center gap-2.5">
@@ -533,7 +533,7 @@
 										</div>
 									</div>
 								</div>
-								<span class="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-[#041E49]">Instant</span>
+								<span class="rounded bg-store-chip-bg px-2 py-0.5 text-[10px] font-bold text-store-header-text">Instant</span>
 							</label>
 						{/if}
 
@@ -541,7 +541,7 @@
 							{#if customer?.invoiceApproved}
 								<label
 									class="flex cursor-pointer items-center justify-between rounded-xl border p-3.5 text-xs transition {selectedPaymentMethod === 'INVOICE'
-										? 'border-[#1976D2] bg-blue-50/40 font-bold text-[#041E49]'
+										? 'border-store-accent bg-store-chip-bg/40 font-bold text-store-header-text'
 										: 'border-stone-200 text-stone-700 hover:bg-stone-50'}"
 								>
 									<div class="flex items-center gap-2.5">
@@ -574,7 +574,7 @@
 											<button
 												type="button"
 												onclick={handleRequestInvoiceApproval}
-												class="rounded-md border border-[#1976D2] bg-white px-2.5 py-1 text-[11px] font-bold text-[#1976D2] hover:bg-blue-50 cursor-pointer"
+												class="rounded-md border border-store-accent bg-white px-2.5 py-1 text-[11px] font-bold text-store-accent hover:bg-store-surface-tint cursor-pointer"
 											>
 												Request Approval
 											</button>
@@ -606,7 +606,7 @@
 			<!-- Right Column: Order Summary & Submit -->
 			<div class="lg:col-span-5">
 				<div class="sticky top-20 rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
-					<h2 class="text-sm font-bold tracking-wide text-[#041E49] uppercase">
+					<h2 class="text-sm font-bold tracking-wide text-store-header-text uppercase">
 						Order Summary ({$bundleStore.length} {$bundleStore.length === 1 ? 'item' : 'items'})
 					</h2>
 
@@ -643,7 +643,7 @@
 							<span>{selectedShippingOption?.label || 'Postage'}</span>
 							<span class="font-mono font-semibold">{formatCurrency(shippingAmount, checkoutCurrency)}</span>
 						</div>
-						<div class="flex justify-between border-t border-stone-200 pt-2.5 text-sm font-bold text-[#041E49]">
+						<div class="flex justify-between border-t border-stone-200 pt-2.5 text-sm font-bold text-store-header-text">
 							<span>Total Payable</span>
 							<span class="font-mono text-base">{formatCurrency(orderTotal, checkoutCurrency)}</span>
 						</div>
@@ -653,7 +653,7 @@
 						<label class="mt-4 flex cursor-pointer items-start gap-2.5 rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs text-stone-700">
 							<input type="checkbox" required bind:checked={termsAccepted} class="mt-0.5" />
 							<span>
-								I have read and agree to the <a href="/terms" target="_blank" class="font-semibold text-[#1976D2] underline">Terms &amp; Conditions</a>.
+								I have read and agree to the <a href="/terms" target="_blank" class="font-semibold text-store-accent underline">Terms &amp; Conditions</a>.
 							</span>
 						</label>
 					{/if}
@@ -661,7 +661,7 @@
 					<button
 						type="submit"
 						disabled={submitting || !meetsMinimum}
-						class="mt-5 w-full rounded-lg bg-[#1976D2] px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-[#1565C0] disabled:opacity-50 cursor-pointer"
+						class="mt-5 w-full rounded-lg bg-store-accent px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-store-accent-dark disabled:opacity-50 cursor-pointer"
 					>
 						{#if submitting}
 							Processing Order...

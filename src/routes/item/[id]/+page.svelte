@@ -202,7 +202,7 @@
 	<a
 		href={backTarget.href}
 		onclick={handleBack}
-		class="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1 text-xs font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50 hover:text-[#1976D2]"
+		class="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1 text-xs font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50 hover:text-store-accent"
 	>
 		<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 			<line x1="19" y1="12" x2="5" y2="12"></line>
@@ -253,10 +253,7 @@
 
 		<!-- Notes -->
 		{#if displayNotes}
-			<div
-				class="rounded-2xl border border-stone-200/90 bg-[#FAFAFA] p-4 shadow-xs"
-				style="background-color: var(--store-card-bg, #FAFAFA);"
-			>
+			<div class="rounded-2xl border border-stone-200/90 bg-store-card-bg p-4 shadow-xs">
 				<h2 class="text-xs font-medium tracking-wide text-stone-500 uppercase">Notes</h2>
 				<p class="mt-1.5 text-sm leading-relaxed text-stone-700">{displayNotes}</p>
 			</div>
@@ -265,10 +262,7 @@
 
 	<!-- Right Column: Transaction CTAs & Detailed Specifications -->
 	<div class="space-y-4 lg:col-span-7">
-		<div
-			class="rounded-2xl border border-stone-200/90 bg-[#FAFAFA] p-4 sm:p-5 shadow-xs"
-			style="background-color: var(--store-card-bg, #FAFAFA);"
-		>
+		<div class="rounded-2xl border border-stone-200/90 bg-store-card-bg p-4 sm:p-5 shadow-xs">
 			<div class="flex flex-wrap items-center gap-2">
 				{#if item.certification?.service && item.certification.service !== 'RAW'}
 					<span class="rounded-md bg-stone-900 border border-stone-800 px-2.5 py-0.5 text-xs font-medium text-white shadow-2xs">
@@ -368,7 +362,7 @@
 					{#if listing.targetChannel === 'colnect'}
 						<div class="flex items-center gap-2 font-medium text-stone-900">
 							<span class="inline-block h-2 w-2 rounded-full bg-blue-700"></span>
-							<span>Purchase Method: Colnect Marketplace (0% Fee P2P)</span>
+							<span>Colnect Marketplace (0% Fee P2P)</span>
 						</div>
 						<p class="mt-0.5 text-stone-600">
 							Coordinated through the Colnect collector catalog platform without marketplace surcharges.
@@ -376,7 +370,7 @@
 					{:else}
 						<div class="flex items-center gap-2 font-medium text-stone-900">
 							<span class="inline-block h-2 w-2 rounded-full bg-emerald-600"></span>
-							<span>Purchase Method: Secure Online Checkout</span>
+							<span>Secure Online Checkout</span>
 						</div>
 						<p class="mt-0.5 text-stone-600">
 							Order directly via Debit/Credit Card (Stripe) or PayPal. Direct Bank Transfer / BACS, Cheque, and Postal Order available upon approval.
@@ -403,7 +397,7 @@
 							onclick={toggleBundleSelection}
 							class="flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold shadow-2xs transition cursor-pointer {isInBundle
 								? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
-								: 'border-[#1976D2] bg-[#E8F2FF] text-[#041E49] hover:bg-[#D8E6FD]'}"
+								: 'border-store-accent bg-store-chip-bg text-store-header-text hover:bg-store-chip-border/60'}"
 						>
 							<span>{isInBundle ? 'In Basket ✓ (Click to Remove)' : '+ Add to Basket'}</span>
 						</button>
@@ -415,7 +409,7 @@
 							title={!purchaseMeetsMinimum
 								? `Minimum order is ${formatPrice(minimumBundleValue, listing.currency)}. Add items to your basket to reach the minimum order.`
 								: undefined}
-							class="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1976D2] px-4 py-2.5 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1565C0] disabled:opacity-50 disabled:cursor-not-allowed"
+							class="flex w-full items-center justify-center gap-2 rounded-xl bg-store-accent px-4 py-2.5 text-sm font-semibold text-white shadow-2xs transition hover:bg-store-accent-dark disabled:opacity-50 disabled:cursor-not-allowed"
 						>
 							<span>
 								{$bundleStore.length > 1 || (isInBundle && $bundleStore.length === 1)

@@ -42,7 +42,7 @@
 			<select
 				value={itemsPerPage}
 				onchange={(e) => onPerPageChange(Number((e.currentTarget as HTMLSelectElement).value))}
-				class="rounded border border-stone-300 bg-white px-2 py-1 text-xs text-stone-700 shadow-2xs focus:border-[#1976D2] focus:outline-hidden"
+				class="rounded border border-stone-300 bg-white px-2 py-1 text-xs text-stone-700 shadow-2xs focus:border-store-accent focus:outline-hidden"
 			>
 				<option value={12}>12</option>
 				<option value={24}>24</option>
@@ -71,7 +71,7 @@
 					type="button"
 					onclick={() => onPageChange(Number(p))}
 					class="min-w-[32px] rounded-lg border px-2.5 py-1 text-xs font-semibold transition cursor-pointer {currentPage === p
-						? 'border-[#1976D2] bg-[#1976D2] text-white shadow-2xs'
+						? 'border-store-accent bg-store-accent text-white shadow-2xs'
 						: 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'}"
 				>
 					{p}

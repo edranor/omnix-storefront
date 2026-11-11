@@ -153,7 +153,7 @@
 	{#if onCloseDrawer}
 		<div class="flex items-center justify-between border-b border-stone-200 pb-3">
 			<div class="flex items-center gap-2">
-				<svg class="h-4 w-4 text-[#1976D2]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+				<svg class="h-4 w-4 text-store-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
 				</svg>
 				<span class="font-bold text-sm text-stone-900">Catalog Filters</span>
@@ -174,12 +174,12 @@
 
 	<!-- Clear All Filters Link (if filters are active) -->
 	{#if hasAnyFilter}
-		<div class="flex items-center justify-between rounded-lg border border-[#CDE5FF] bg-[#E8F2FF] px-3 py-2 text-xs">
-			<span class="font-medium text-[#003355]">Filters active</span>
+		<div class="flex items-center justify-between rounded-lg border border-store-chip-border bg-store-chip-bg px-3 py-2 text-xs">
+			<span class="font-medium text-store-chip-text">Filters active</span>
 			<button
 				type="button"
 				onclick={handleResetAll}
-				class="font-semibold text-[#1976D2] hover:underline"
+				class="font-semibold text-store-accent hover:underline"
 			>
 				Reset All
 			</button>
@@ -205,7 +205,7 @@
 				<button
 					type="button"
 					onclick={() => updateUrlParams({ minPrice: null, maxPrice: null })}
-					class="text-[10px] font-medium text-[#1976D2] hover:underline"
+					class="text-[10px] font-medium text-store-accent hover:underline"
 				>
 					Clear
 				</button>
@@ -221,7 +221,7 @@
 						type="button"
 						onclick={() => handleSelectPricePreset(pf.min, pf.max)}
 						class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition {isPresetActive
-							? 'bg-[#1976D2] font-semibold text-white shadow-2xs'
+							? 'bg-store-accent font-semibold text-white shadow-2xs'
 							: 'text-stone-700 hover:bg-stone-100'}"
 					>
 						<span>{pf.label}</span>
@@ -239,7 +239,7 @@
 							min="0"
 							placeholder="Min"
 							bind:value={customMin}
-							class="h-7 w-full rounded border border-stone-300 bg-white pl-4.5 pr-1 text-[11px] text-stone-900 placeholder:text-stone-400 focus:border-[#1976D2] focus:outline-hidden"
+							class="h-7 w-full rounded border border-stone-300 bg-white pl-4.5 pr-1 text-[11px] text-stone-900 placeholder:text-stone-400 focus:border-store-accent focus:outline-hidden"
 							aria-label="Minimum price in pounds"
 						/>
 					</div>
@@ -252,13 +252,13 @@
 							min="0"
 							placeholder="Max"
 							bind:value={customMax}
-							class="h-7 w-full rounded border border-stone-300 bg-white pl-4.5 pr-1 text-[11px] text-stone-900 placeholder:text-stone-400 focus:border-[#1976D2] focus:outline-hidden"
+							class="h-7 w-full rounded border border-stone-300 bg-white pl-4.5 pr-1 text-[11px] text-stone-900 placeholder:text-stone-400 focus:border-store-accent focus:outline-hidden"
 							aria-label="Maximum price in pounds"
 						/>
 					</div>
 					<button
 						type="submit"
-						class="h-7 rounded bg-[#1976D2] px-2.5 text-[11px] font-semibold text-white hover:bg-[#1565C0] shadow-2xs transition"
+						class="h-7 rounded bg-store-accent px-2.5 text-[11px] font-semibold text-white hover:bg-store-accent-dark shadow-2xs transition"
 					>
 						Go
 					</button>
@@ -301,7 +301,7 @@
 							type="button"
 							onclick={() => handleSelectCategory(cat.code)}
 							class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition {selectedCategory === cat.code
-								? 'bg-[#1976D2] font-semibold text-white shadow-2xs'
+								? 'bg-store-accent font-semibold text-white shadow-2xs'
 								: 'text-stone-700 hover:bg-stone-100'}"
 						>
 							<span>{cat.label}</span>
@@ -332,7 +332,7 @@
 				<button
 					type="button"
 					onclick={() => updateUrlParams({ country: null, section: null })}
-					class="text-[10px] font-medium text-[#1976D2] hover:underline"
+					class="text-[10px] font-medium text-store-accent hover:underline"
 				>
 					Clear
 				</button>
@@ -358,7 +358,7 @@
 					type="button"
 					onclick={() => updateUrlParams({ view: 'new-arrivals', country: null, section: null })}
 					class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition {selectedCountry === 'ALL' && selectedView === 'new-arrivals'
-						? 'bg-[#1976D2] font-semibold text-white shadow-2xs'
+						? 'bg-store-accent font-semibold text-white shadow-2xs'
 						: 'text-stone-700 hover:bg-stone-100'}"
 				>
 					<span>New Arrivals</span>
@@ -373,7 +373,7 @@
 					{@const hasSections = c.sections && c.sections.length > 0}
 					{@const isExpanded = isCountryExpanded(c.name)}
 
-					<div class="rounded-md transition {isSelected ? 'bg-blue-50/80 border border-[#CDE5FF]' : 'hover:bg-stone-100/70'}">
+					<div class="rounded-md transition {isSelected ? 'bg-store-chip-bg/80 border border-store-chip-border' : 'hover:bg-stone-100/70'}">
 						<!-- Clicking the country row toggles section visibility -->
 						<button
 							type="button"
@@ -383,7 +383,7 @@
 							aria-label="{c.name} ({c.count} items), toggle sections"
 						>
 							<div class="flex items-center gap-1.5 min-w-0">
-								<span class="truncate {isSelected ? 'font-bold text-[#003355]' : 'text-stone-700 group-hover:text-stone-900'}">{c.name}</span>
+								<span class="truncate {isSelected ? 'font-bold text-store-chip-text' : 'text-stone-700 group-hover:text-stone-900'}">{c.name}</span>
 								<span class="text-[10px] text-stone-400 font-normal shrink-0">({c.count})</span>
 							</div>
 
@@ -397,13 +397,13 @@
 						<!-- Nested Sections Accordion (Sorted by type, then chronologically by monarch / era) -->
 						{#if hasSections && isExpanded}
 							{@const groupedSections = groupSectionsByType(c.sections)}
-							<div class="ml-3 border-l-2 border-[#B0C7EA] pl-2 pb-1.5 pt-0.5 space-y-0.5 animate-in fade-in duration-100">
+							<div class="ml-3 border-l-2 border-store-chip-border pl-2 pb-1.5 pt-0.5 space-y-0.5 animate-in fade-in duration-100">
 								<!-- All Sections in this Country -->
 								<button
 									type="button"
 									onclick={() => handleSelectSection(c.name, 'ALL')}
 									class="flex w-full items-center justify-between rounded px-2 py-1 text-left text-[11px] transition {isSelected && selectedSection === 'ALL'
-										? 'bg-[#1976D2] font-semibold text-white shadow-2xs'
+										? 'bg-store-accent font-semibold text-white shadow-2xs'
 										: 'text-stone-600 hover:bg-stone-200/50 hover:text-stone-900'}"
 								>
 									<span>All {c.name}</span>
@@ -425,7 +425,7 @@
 											type="button"
 											onclick={() => handleSelectSection(c.name, sec.name)}
 											class="flex w-full items-center justify-between rounded px-2 py-1 text-left text-[11px] transition {isSecActive
-												? 'bg-[#1976D2] font-semibold text-white shadow-2xs'
+												? 'bg-store-accent font-semibold text-white shadow-2xs'
 												: 'text-stone-600 hover:bg-stone-200/50 hover:text-stone-900'}"
 										>
 											<span class="truncate">{sec.name}</span>

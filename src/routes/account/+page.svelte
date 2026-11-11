@@ -270,7 +270,7 @@
 	<div class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
 		<div>
 			<div class="flex items-center gap-2.5">
-				<h1 class="text-xl font-bold text-[#041E49]">
+				<h1 class="text-xl font-bold text-store-header-text">
 					{customer?.name || 'Collector Account'}
 				</h1>
 				{#if customer?.emailVerified}
@@ -294,7 +294,7 @@
 				{#if bundleMeetsMinimum}
 					<a
 						href="/checkout"
-						class="rounded-lg bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-[#1565C0]"
+						class="rounded-lg bg-store-accent px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-store-accent-dark"
 					>
 						Go to Checkout ({$bundleStore.length})
 					</a>
@@ -304,7 +304,7 @@
 						disabled
 						aria-disabled="true"
 						title="Minimum order is {formatCurrency(minimumBundleValue)}"
-						class="rounded-lg bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-2xs opacity-50 cursor-not-allowed"
+						class="rounded-lg bg-store-accent px-4 py-2 text-xs font-bold text-white shadow-2xs opacity-50 cursor-not-allowed"
 					>
 						Go to Checkout ({$bundleStore.length})
 					</button>
@@ -337,13 +337,13 @@
 			<!-- Saved Delivery Addresses -->
 			<div class="rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
 				<div class="flex items-center justify-between">
-					<h2 class="text-sm font-bold tracking-wide text-[#041E49] uppercase">
+					<h2 class="text-sm font-bold tracking-wide text-store-header-text uppercase">
 						Saved Delivery Addresses
 					</h2>
 					<button
 						type="button"
 						onclick={openAddAddress}
-						class="rounded-lg border border-[#1976D2] px-3 py-1 text-xs font-bold text-[#1976D2] transition hover:bg-blue-50 cursor-pointer"
+						class="rounded-lg border border-store-accent px-3 py-1 text-xs font-bold text-store-accent transition hover:bg-store-surface-tint cursor-pointer"
 					>
 						+ Add Address
 					</button>
@@ -370,7 +370,7 @@
 							<button type="button" onclick={() => (showAddressForm = false)} class="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-600 cursor-pointer">
 								Cancel
 							</button>
-							<button type="submit" class="rounded-lg bg-[#1976D2] px-4 py-1.5 text-xs font-bold text-white cursor-pointer">
+							<button type="submit" class="rounded-lg bg-store-accent px-4 py-1.5 text-xs font-bold text-white cursor-pointer">
 								Save Address
 							</button>
 						</div>
@@ -384,11 +384,11 @@
 				{:else}
 					<div class="mt-4 space-y-3">
 						{#each addresses as addr (addr.id)}
-							<div class="rounded-xl border {addr.isDefault ? 'border-[#1976D2]/60 bg-blue-50/30' : 'border-stone-200 bg-stone-50/50'} p-3.5 text-xs">
+							<div class="rounded-xl border {addr.isDefault ? 'border-store-accent/60 bg-store-chip-bg/30' : 'border-stone-200 bg-stone-50/50'} p-3.5 text-xs">
 								<div class="flex items-center justify-between">
 									<span class="font-bold text-stone-900">{addr.recipientName}</span>
 									{#if addr.isDefault}
-										<span class="rounded bg-[#1976D2] px-2 py-0.5 text-[10px] font-bold text-white">Default</span>
+										<span class="rounded bg-store-accent px-2 py-0.5 text-[10px] font-bold text-white">Default</span>
 									{/if}
 								</div>
 								<div class="mt-1 text-stone-600">
@@ -397,7 +397,7 @@
 									{addr.countryName}
 								</div>
 								<div class="mt-2.5 flex gap-3 text-[11px] font-semibold">
-									<button type="button" onclick={() => openEditAddress(addr)} class="text-[#1976D2] hover:underline cursor-pointer">
+									<button type="button" onclick={() => openEditAddress(addr)} class="text-store-accent hover:underline cursor-pointer">
 										Edit
 									</button>
 									<button type="button" onclick={() => handleDeleteAddress(addr.id)} class="text-red-600 hover:underline cursor-pointer">
@@ -412,7 +412,7 @@
 
 			<!-- Payment Preferences & Invoice Approval -->
 			<div class="rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
-				<h2 class="text-sm font-bold tracking-wide text-[#041E49] uppercase">
+				<h2 class="text-sm font-bold tracking-wide text-store-header-text uppercase">
 					Available Payment Methods
 				</h2>
 				<div class="mt-3 space-y-2.5 text-xs">
@@ -447,7 +447,7 @@
 								<button
 									type="button"
 									onclick={handleRequestInvoiceApproval}
-									class="mt-2.5 rounded-lg border border-[#1976D2] bg-white px-3.5 py-1.5 text-xs font-bold text-[#1976D2] transition hover:bg-blue-50 cursor-pointer"
+									class="mt-2.5 rounded-lg border border-store-accent bg-white px-3.5 py-1.5 text-xs font-bold text-store-accent transition hover:bg-store-surface-tint cursor-pointer"
 								>
 									Request Pay by Invoice Approval
 								</button>
@@ -461,7 +461,7 @@
 		<!-- Right Column: Order History -->
 		<div class="lg:col-span-7">
 			<div class="rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
-				<h2 class="text-sm font-bold tracking-wide text-[#041E49] uppercase">
+				<h2 class="text-sm font-bold tracking-wide text-store-header-text uppercase">
 					My Orders ({orders.length})
 				</h2>
 
@@ -469,7 +469,7 @@
 					<p class="mt-4 text-xs text-stone-500">Loading your orders...</p>
 				{:else if orders.length === 0}
 					<div class="mt-4 rounded-xl border border-stone-200/80 bg-stone-50 p-6 text-center text-xs text-stone-500">
-						You haven't placed any orders yet. Browse the <a href="/" class="font-semibold text-[#1976D2] underline">catalog</a> to get started.
+						You haven't placed any orders yet. Browse the <a href="/" class="font-semibold text-store-accent underline">catalog</a> to get started.
 					</div>
 				{:else}
 					<div class="mt-4 space-y-3">
@@ -484,7 +484,7 @@
 									class="flex w-full items-center justify-between gap-3 p-4 text-left transition hover:bg-stone-50 cursor-pointer"
 								>
 									<div class="flex flex-wrap items-center gap-2.5">
-										<span class="font-mono text-sm font-bold text-[#041E49]">{ord.orderNumber}</span>
+										<span class="font-mono text-sm font-bold text-store-header-text">{ord.orderNumber}</span>
 										<span class="text-xs text-stone-500">
 											{formatOrderDateTime(ord.createdAt)}
 										</span>
@@ -496,7 +496,7 @@
 									<div class="flex items-center gap-3 shrink-0">
 										<span class="font-mono text-sm font-bold text-stone-900">{formatCurrency(ord.totalAmount, ord.currency)}</span>
 										<svg
-											class="h-4 w-4 text-stone-400 transition-transform duration-200 {isExpanded ? 'rotate-180 text-[#041E49]' : ''}"
+											class="h-4 w-4 text-stone-400 transition-transform duration-200 {isExpanded ? 'rotate-180 text-store-header-text' : ''}"
 											fill="none"
 											viewBox="0 0 24 24"
 											stroke="currentColor"

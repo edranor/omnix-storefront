@@ -357,7 +357,7 @@
 	<!-- Main Catalog Column -->
 	<div class="flex-1 min-w-0">
 		<!-- Pinned Catalog Header (Toolbar + Active Country / Section / Index Banner) -->
-		<div class="sticky top-[108px] md:top-[61px] z-30 -mx-4 -mt-3 space-y-2.5 bg-[#F4F6F9]/95 px-4 pt-3 pb-3 backdrop-blur-xs sm:-mx-6 sm:px-6 lg:-mx-2 lg:px-2">
+		<div class="sticky top-[108px] md:top-[61px] z-30 -mx-4 -mt-3 space-y-2.5 bg-store-container/95 px-4 pt-3 pb-3 backdrop-blur-xs sm:-mx-6 sm:px-6 lg:-mx-2 lg:px-2">
 			<!-- Unified Catalog Toolbar -->
 			<CatalogToolbar
 				{activeView}
@@ -389,13 +389,13 @@
 
 			{#if activeView === 'countries'}
 				<div class="flex items-center justify-between gap-3 rounded-2xl border border-stone-200/90 bg-white px-5 py-3.5 shadow-2xs">
-					<h1 class="text-base font-bold text-[#041E49] sm:text-lg">
+					<h1 class="text-base font-bold text-store-header-text sm:text-lg">
 						Country &amp; Territory Index
 					</h1>
 					<button
 						type="button"
 						onclick={selectNewArrivalsView}
-						class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1976D2] px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#1565C0] shrink-0"
+						class="inline-flex items-center justify-center gap-2 rounded-xl bg-store-accent px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-store-accent-dark shrink-0 cursor-pointer"
 					>
 						<span>New Arrivals ({newArrivalsCount})</span>
 						<span>→</span>
@@ -413,7 +413,7 @@
 								class="h-5 w-7 shrink-0 rounded-[2px] border border-stone-200/80 object-cover shadow-2xs"
 							/>
 						{/if}
-						<h1 class="text-base font-bold text-[#041E49] sm:text-lg truncate">
+						<h1 class="text-base font-bold text-store-header-text sm:text-lg truncate">
 							{selectedCountry}
 							{#if selectedSection !== 'ALL'}
 								<span class="mx-1.5 font-normal text-stone-400">—</span>
@@ -421,16 +421,16 @@
 							{/if}
 						</h1>
 					</div>
-					<span class="inline-flex items-center rounded-full border border-[#CDE5FF] bg-[#E8F2FF] px-3 py-0.5 text-xs font-semibold text-[#003355] shrink-0">
+					<span class="inline-flex items-center rounded-full border border-store-chip-border bg-store-chip-bg px-3 py-0.5 text-xs font-semibold text-store-chip-text shrink-0">
 						{totalFilteredCount} {totalFilteredCount === 1 ? 'item' : 'items'}
 					</span>
 				</div>
 			{:else if activeView === 'new-arrivals'}
 				<div class="flex items-center justify-between gap-3 rounded-2xl border border-stone-200/90 bg-white px-5 py-3.5 shadow-2xs">
-					<h1 class="text-base font-bold text-[#041E49] sm:text-lg">
+					<h1 class="text-base font-bold text-store-header-text sm:text-lg">
 						New Arrivals
 					</h1>
-					<span class="inline-flex items-center rounded-full border border-[#CDE5FF] bg-[#E8F2FF] px-3 py-0.5 text-xs font-semibold text-[#003355] shrink-0">
+					<span class="inline-flex items-center rounded-full border border-store-chip-border bg-store-chip-bg px-3 py-0.5 text-xs font-semibold text-store-chip-text shrink-0">
 						{totalFilteredCount} {totalFilteredCount === 1 ? 'item' : 'items'}
 					</span>
 				</div>
@@ -450,7 +450,7 @@
 							<button
 								type="button"
 								onclick={() => selectCountryFromIndex(country.name)}
-								class="group flex min-h-16 items-center justify-between gap-3 rounded-xl border border-stone-200/90 bg-white px-4 py-3 text-left shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-[#1976D2]/60 hover:bg-[#F8FAFF] hover:shadow-md cursor-pointer"
+								class="group flex min-h-16 items-center justify-between gap-3 rounded-xl border border-stone-200/90 bg-white px-4 py-3 text-left shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-store-accent/60 hover:bg-store-surface-tint hover:shadow-md cursor-pointer"
 							>
 								<div class="flex items-center gap-2.5 min-w-0">
 									{#if country.flagUrl && !brokenFlags[country.flagUrl]}
@@ -468,11 +468,11 @@
 											🌐
 										</span>
 									{/if}
-									<span class="font-medium text-sm text-stone-700 group-hover:text-[#1976D2] transition leading-snug">
+									<span class="font-medium text-sm text-stone-700 group-hover:text-store-accent transition leading-snug">
 										{country.name}
 									</span>
 								</div>
-								<span class="inline-flex items-center rounded-full border border-stone-200/80 bg-stone-50 px-2.5 py-0.5 text-xs font-medium text-stone-600 group-hover:border-[#CDE5FF] group-hover:bg-[#E8F2FF] group-hover:text-[#003355] transition shrink-0">
+								<span class="inline-flex items-center rounded-full border border-stone-200/80 bg-stone-50 px-2.5 py-0.5 text-xs font-medium text-stone-600 group-hover:border-store-chip-border group-hover:bg-store-chip-bg group-hover:text-store-chip-text transition shrink-0">
 									{country.count}
 								</span>
 							</button>
@@ -483,7 +483,7 @@
 		{:else}
 			{#if totalFilteredCount === 0}
 			<div class="mt-6 rounded-2xl border border-stone-200/90 bg-white p-10 sm:p-14 text-center shadow-xs">
-				<div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EBF2FD] text-[#1976D2]">
+				<div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-store-chip-bg text-store-accent">
 					<svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
 						<circle cx="11" cy="11" r="8"></circle>
 						<line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -502,7 +502,7 @@
 					<button
 						type="button"
 						onclick={resetFilters}
-						class="inline-flex items-center gap-1.5 rounded-lg bg-[#1976D2] px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#1565C0]"
+						class="inline-flex items-center gap-1.5 rounded-lg bg-store-accent px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-store-accent-dark"
 					>
 						<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							<polyline points="1 4 1 10 7 10"></polyline>

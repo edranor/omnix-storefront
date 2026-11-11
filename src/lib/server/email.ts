@@ -9,7 +9,41 @@ export interface DevOutboxEmail {
 	createdAt: string;
 }
 
+export interface EmailHealthStatus {
+	smtpConfigured: boolean;
+	webhookConfigured: boolean;
+	devPreviewEnabled: boolean;
+	lastSentAt: string | null;
+	lastError: { message: string; timestamp: string } | null;
+	failedCount: number;
+}
+
 const devOutbox: DevOutboxEmail[] = [];
+let lastEmailSentAt: string | null = null;
+let lastEmailError: { message: string; timestamp: string } | null = null;
+let emailFailedCount = 0;
+
+export function getEmailHealthStatus(): EmailHealthStatus {
+	return {
+		smtpConfigured: Boolean(resolveSmtpConfig()),
+		webhookConfigured: Boolean(process.env.SMTP_WEBHOOK_URL?.trim()),
+		devPreviewEnabled: isDevEmailPreviewEnabled(),
+		lastSentAt: lastEmailSentAt,
+		lastError: lastEmailError,
+		failedCount: emailFailedCount
+	};
+}
+
+export function recordEmailErrorForTesting(message: string | null): void {
+	if (message === null) {
+		lastEmailError = null;
+		emailFailedCount = 0;
+		lastEmailSentAt = null;
+	} else {
+		lastEmailError = { message, timestamp: new Date().toISOString() };
+		emailFailedCount += 1;
+	}
+}
 
 export function isDevEmailPreviewEnabled(): boolean {
 	return process.env.NODE_ENV !== 'production';
@@ -123,10 +157,17 @@ export async function sendTransactionalEmail(params: {
 				subject: entry.subject,
 				text: entry.text
 			});
+			lastEmailSentAt = entry.createdAt;
+			lastEmailError = null;
 			console.info(
 				`[Omnix Storefront Email] Successfully sent email to ${entry.to} via SMTP (${smtpConfig.host}:${smtpConfig.port})`
 			);
 		} catch (err) {
+			emailFailedCount += 1;
+			lastEmailError = {
+				message: err instanceof Error ? err.message : String(err),
+				timestamp: new Date().toISOString()
+			};
 			console.error('[Omnix Storefront Email] Failed to send email via SMTP:', err);
 		}
 	}
@@ -134,7 +175,7 @@ export async function sendTransactionalEmail(params: {
 	const webhookUrl = process.env.SMTP_WEBHOOK_URL;
 	if (webhookUrl) {
 		try {
-			await fetch(webhookUrl, {
+			const res = await fetch(webhookUrl, {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
@@ -144,7 +185,17 @@ export async function sendTransactionalEmail(params: {
 				},
 				body: JSON.stringify(entry)
 			});
+			if (!res.ok) {
+				throw new Error(`Webhook HTTP ${res.status}`);
+			}
+			lastEmailSentAt = entry.createdAt;
+			lastEmailError = null;
 		} catch (err) {
+			emailFailedCount += 1;
+			lastEmailError = {
+				message: err instanceof Error ? err.message : String(err),
+				timestamp: new Date().toISOString()
+			};
 			console.error('[Omnix Storefront Email] Failed to dispatch via SMTP_WEBHOOK_URL:', err);
 		}
 	}

@@ -182,7 +182,7 @@
 							e.stopPropagation();
 							prevImage();
 						}}
-						class="absolute left-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white/90 text-stone-700 shadow-md opacity-90 transition hover:bg-white hover:opacity-100 hover:text-[#1976D2]"
+						class="absolute left-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white/90 text-stone-700 shadow-md opacity-90 transition hover:bg-white hover:opacity-100 hover:text-store-accent"
 						title="Previous photo (←)"
 						aria-label="Previous photo"
 					>
@@ -197,7 +197,7 @@
 							e.stopPropagation();
 							nextImage();
 						}}
-						class="absolute right-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white/90 text-stone-700 shadow-md opacity-90 transition hover:bg-white hover:opacity-100 hover:text-[#1976D2]"
+						class="absolute right-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white/90 text-stone-700 shadow-md opacity-90 transition hover:bg-white hover:opacity-100 hover:text-store-accent"
 						title="Next photo (→)"
 						aria-label="Next photo"
 					>
@@ -223,7 +223,7 @@
 								zoomLevel = 1;
 							}}
 							class="h-2 rounded-full transition-all {activeIndex === idx
-								? 'w-6 bg-[#1976D2]'
+								? 'w-6 bg-store-accent'
 								: 'w-2 bg-stone-300 hover:bg-stone-400'}"
 							aria-label="Jump to photo {idx + 1}"
 						></button>
@@ -272,7 +272,7 @@
 					<div class="flex items-center gap-2">
 						<a
 							href="/item/{slug || ''}"
-							class="inline-flex items-center gap-1.5 rounded-xl bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-[#1565C0]"
+							class="inline-flex items-center gap-1.5 rounded-xl bg-store-accent px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-store-accent-dark"
 						>
 							<span>View Full Listing &amp; Details</span>
 							<span>→</span>

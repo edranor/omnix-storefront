@@ -2,6 +2,7 @@ import { desc, eq, or, sql } from 'drizzle-orm';
 import type { ListingItemDetails, ListingPricing } from '$lib/server/adapters/StoreAdapter';
 import { getDb } from '$lib/server/db';
 import { listings } from '$lib/server/db/schema';
+import { invalidateSlowMetricsCache } from '$lib/server/metrics';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
 import type { CategorySummary, CountrySummary } from '../../routes/+layout.server';
 
@@ -34,6 +35,7 @@ let cachedSnapshot: CachedCatalogSnapshot | null = null;
 
 export function invalidateCatalogCache(): void {
 	cachedSnapshot = null;
+	invalidateSlowMetricsCache();
 }
 
 function formatCategoryLabel(code: string): string {

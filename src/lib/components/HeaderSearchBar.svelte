@@ -43,7 +43,7 @@
 
 <form
 	onsubmit={handleSubmit}
-	class="flex w-full max-w-2xl items-center rounded-lg border border-[#B0C7EA] bg-white shadow-2xs transition focus-within:border-[#1976D2] focus-within:ring-2 focus-within:ring-[#1976D2]/20"
+	class="flex w-full max-w-2xl items-center rounded-lg border border-store-chip-border bg-white shadow-2xs transition focus-within:border-store-accent focus-within:ring-2 focus-within:ring-store-accent/20"
 	role="search"
 >
 	<!-- Search Keyword Input -->
@@ -80,7 +80,7 @@
 	<!-- Submit Search Button -->
 	<button
 		type="submit"
-		class="flex h-9 shrink-0 items-center justify-center bg-[#1976D2] px-4 text-xs font-semibold text-white transition hover:bg-[#1565C0] {onOpenAdvanced ? '' : 'rounded-r-lg'}"
+		class="flex h-9 shrink-0 items-center justify-center bg-store-accent px-4 text-xs font-semibold text-white transition hover:bg-store-accent-dark {onOpenAdvanced ? '' : 'rounded-r-lg'}"
 		title="Search"
 		aria-label="Submit search"
 	>

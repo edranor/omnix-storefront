@@ -70,7 +70,7 @@
 			</svg>
 			<span>Filters</span>
 			{#if activeFilterCount > 0}
-				<span class="flex h-4 w-4 items-center justify-center rounded-full bg-[#1976D2] text-[10px] font-bold text-white">
+				<span class="flex h-4 w-4 items-center justify-center rounded-full bg-store-accent text-[10px] font-bold text-white">
 					{activeFilterCount}
 				</span>
 			{/if}
@@ -80,7 +80,7 @@
 			<button
 				type="button"
 				onclick={onBackToCountryIndex}
-				class="inline-flex items-center gap-1.5 rounded-lg border border-stone-300/80 bg-white px-2.5 py-1 text-xs font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50 hover:text-[#1976D2] cursor-pointer"
+				class="inline-flex items-center gap-1.5 rounded-lg border border-stone-300/80 bg-white px-2.5 py-1 text-xs font-semibold text-stone-700 shadow-2xs transition hover:bg-stone-50 hover:text-store-accent cursor-pointer"
 			>
 				<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					<line x1="19" y1="12" x2="5" y2="12"></line>
@@ -96,7 +96,7 @@
 					<button
 						type="button"
 						onclick={onClearCategory}
-						class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-white px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-50 shadow-2xs cursor-pointer"
+						class="inline-flex items-center gap-1 rounded-md border border-store-chip-border bg-white px-2 py-0.5 text-[11px] font-medium text-store-chip-text transition hover:bg-store-surface-tint shadow-2xs cursor-pointer"
 						title="Remove department filter ({selectedCategory})"
 					>
 						<span>{selectedCategory}</span>
@@ -108,7 +108,7 @@
 					<button
 						type="button"
 						onclick={onClearSearchQuery}
-						class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-white px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-50 shadow-2xs cursor-pointer"
+						class="inline-flex items-center gap-1 rounded-md border border-store-chip-border bg-white px-2 py-0.5 text-[11px] font-medium text-store-chip-text transition hover:bg-store-surface-tint shadow-2xs cursor-pointer"
 						title="Remove search query"
 					>
 						<span>"{searchQuery}"</span>
@@ -120,7 +120,7 @@
 					<button
 						type="button"
 						onclick={onClearPriceFilter}
-						class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-white px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-50 shadow-2xs cursor-pointer"
+						class="inline-flex items-center gap-1 rounded-md border border-store-chip-border bg-white px-2 py-0.5 text-[11px] font-medium text-store-chip-text transition hover:bg-store-surface-tint shadow-2xs cursor-pointer"
 						title="Remove price filter"
 					>
 						<span>
@@ -140,7 +140,7 @@
 					<button
 						type="button"
 						onclick={onClearSet}
-						class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-[#E8F2FF] px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-100 shadow-2xs cursor-pointer"
+						class="inline-flex items-center gap-1 rounded-md border border-store-chip-border bg-store-chip-bg px-2 py-0.5 text-[11px] font-medium text-store-chip-text transition hover:opacity-80 shadow-2xs cursor-pointer"
 						title="Remove Set filter"
 					>
 						<span>Set: {selectedSet}</span>
@@ -152,7 +152,7 @@
 					<button
 						type="button"
 						onclick={onClearTheme}
-						class="inline-flex items-center gap-1 rounded-md border border-[#CDE5FF] bg-[#E8F2FF] px-2 py-0.5 text-[11px] font-medium text-[#003355] transition hover:bg-blue-100 shadow-2xs cursor-pointer"
+						class="inline-flex items-center gap-1 rounded-md border border-store-chip-border bg-store-chip-bg px-2 py-0.5 text-[11px] font-medium text-store-chip-text transition hover:opacity-80 shadow-2xs cursor-pointer"
 						title="Remove Theme filter"
 					>
 						<span>Theme: {selectedTheme}</span>
@@ -173,7 +173,7 @@
 						id="catalog-sort"
 						value={sortBy}
 						onchange={(e) => onSortChange((e.currentTarget as HTMLSelectElement).value)}
-						class="h-8 cursor-pointer appearance-none rounded-lg border border-stone-300/80 bg-white pl-2.5 pr-7 text-xs font-medium text-stone-800 shadow-2xs transition hover:bg-stone-50 hover:border-stone-400 focus:border-[#1976D2] focus:outline-hidden"
+						class="h-8 cursor-pointer appearance-none rounded-lg border border-stone-300/80 bg-white pl-2.5 pr-7 text-xs font-medium text-stone-800 shadow-2xs transition hover:bg-stone-50 hover:border-stone-400 focus:border-store-accent focus:outline-hidden"
 						aria-label="Sort catalog items"
 						title="Sort items"
 					>
@@ -231,7 +231,7 @@
 				<button
 					type="button"
 					onclick={() => onLayoutModeChange('grid')}
-					class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer {layoutMode === 'grid' ? 'bg-[#D8E6FD] text-[#041E49] shadow-2xs font-semibold' : 'text-stone-600 hover:text-stone-900'}"
+					class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer {layoutMode === 'grid' ? 'bg-store-chip-bg text-store-header-text shadow-2xs font-semibold' : 'text-stone-600 hover:text-stone-900'}"
 					title="Catalog Gallery View"
 					aria-label="Catalog Gallery View"
 				>
@@ -246,7 +246,7 @@
 				<button
 					type="button"
 					onclick={() => onLayoutModeChange('list')}
-					class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer {layoutMode === 'list' ? 'bg-[#D8E6FD] text-[#041E49] shadow-2xs font-semibold' : 'text-stone-600 hover:text-stone-900'}"
+					class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer {layoutMode === 'list' ? 'bg-store-chip-bg text-store-header-text shadow-2xs font-semibold' : 'text-stone-600 hover:text-stone-900'}"
 					title="Card List View"
 					aria-label="Card List View"
 				>

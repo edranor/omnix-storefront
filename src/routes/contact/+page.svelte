@@ -95,14 +95,14 @@
 			</p>
 
 			{#if !data.customer || !data.customer.emailVerified}
-				<div class="mt-6 rounded-xl border border-blue-200 bg-blue-50/70 p-5 text-xs text-[#041E49]">
+				<div class="mt-6 rounded-xl border border-store-chip-border bg-store-chip-bg/70 p-5 text-xs text-store-header-text">
 					<div class="font-bold text-sm">Verified Collector Account Required</div>
 					<p class="mt-1.5 leading-relaxed text-stone-600">
 						To protect the store against automated spam, please sign in with your verified Collector Account before sending an enquiry or want-list message.
 					</p>
 					<a
 						href="/login?redirect=/contact"
-						class="mt-4 inline-block rounded-lg bg-[#1976D2] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#1565C0]"
+						class="mt-4 inline-block rounded-lg bg-store-accent px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-store-accent-dark"
 					>
 						Sign In / Create Collector Account →
 					</a>
@@ -143,7 +143,7 @@
 							required
 							bind:value={message}
 							placeholder="Looking for a specific coin or stamp, want to arrange an alternative payment method, or have a question..."
-							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-[#1976D2] focus:outline-none focus:ring-1 focus:ring-[#1976D2]"
+							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						></textarea>
 					</div>
 
@@ -153,7 +153,7 @@
 								type="checkbox"
 								required
 								bind:checked={termsAccepted}
-								class="mt-0.5 h-4 w-4 rounded border-stone-300 text-[#1976D2] focus:ring-[#1976D2]"
+								class="mt-0.5 h-4 w-4 rounded border-stone-300 text-store-accent focus:ring-store-accent"
 							/>
 							<span>
 								I have read and agree to the seller's
@@ -165,7 +165,7 @@
 					<button
 						type="submit"
 						disabled={submitting}
-						class="w-full rounded-xl bg-[#1976D2] px-5 py-3 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1565C0] disabled:opacity-50"
+						class="w-full rounded-xl bg-store-accent px-5 py-3 text-sm font-semibold text-white shadow-2xs transition hover:bg-store-accent-dark disabled:opacity-50"
 					>
 						{submitting ? 'Sending...' : 'Send Collector Enquiry'}
 					</button>

@@ -100,8 +100,7 @@
 	<!-- Omnix Catalog Gallery View (Clean Portrait Tile) -->
 	<a
 		href={itemHref}
-		class="group flex flex-col justify-between overflow-hidden rounded-xl border border-stone-200/90 bg-[#FAFAFA] p-3 shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-[#1976D2]/60 hover:shadow-md"
-		style="background-color: var(--store-card-bg, #FAFAFA);"
+		class="group flex flex-col justify-between overflow-hidden rounded-xl border border-stone-200/90 bg-store-card-bg p-3 shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-store-accent/60 hover:shadow-md"
 	>
 		<div>
 			<!-- Clean Pure White Image Surface -->
@@ -151,7 +150,7 @@
 				{/if}
 
 				<!-- Year + Denomination on one line -->
-				<div class="text-sm font-bold text-stone-900 transition group-hover:text-[#1976D2]">
+				<div class="text-sm font-bold text-stone-900 transition group-hover:text-store-accent">
 					{#if item.issueYear}
 						<span class="mr-1 font-semibold text-stone-600">{item.issueYear}</span>
 					{/if}
@@ -220,7 +219,7 @@
 					onclick={handleToggleBundle}
 					class="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold leading-none shadow-xs transition cursor-pointer sm:text-sm {isInBundle
 						? 'border border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
-						: 'bg-[#1976D2] text-white hover:bg-[#1565C0]'}"
+						: 'bg-store-accent text-white hover:bg-store-accent-dark'}"
 					title={isInBundle ? 'Remove from basket' : 'Add to basket'}
 				>
 					{#if isInBundle}
@@ -241,8 +240,7 @@
 	<!-- Omnix Catalog Card / List View (Horizontal Row with Detailed Specs) -->
 	<a
 		href={itemHref}
-		class="group flex flex-col gap-4 overflow-hidden rounded-xl border border-stone-200/90 bg-[#FAFAFA] p-3.5 shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-[#1976D2]/60 hover:shadow-md sm:flex-row sm:items-center sm:justify-between"
-		style="background-color: var(--store-card-bg, #FAFAFA);"
+		class="group flex flex-col gap-4 overflow-hidden rounded-xl border border-stone-200/90 bg-store-card-bg p-3.5 shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-store-accent/60 hover:shadow-md sm:flex-row sm:items-center sm:justify-between"
 	>
 		<div class="flex items-center gap-4">
 			<!-- Clean Thumbnail in pure white container -->
@@ -295,7 +293,7 @@
 							{item.issueYear}
 						</span>
 					{/if}
-					<span class="text-sm font-bold text-stone-900 transition group-hover:text-[#1976D2]">
+					<span class="text-sm font-bold text-stone-900 transition group-hover:text-store-accent">
 						{getDisplayFaceValue(item)}
 					</span>
 				</div>
@@ -362,7 +360,7 @@
 					onclick={handleToggleBundle}
 					class="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold shadow-xs transition cursor-pointer sm:text-sm {isInBundle
 						? 'border border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
-						: 'bg-[#1976D2] text-white hover:bg-[#1565C0]'}"
+						: 'bg-store-accent text-white hover:bg-store-accent-dark'}"
 					title={isInBundle ? 'Remove from basket' : 'Add to basket'}
 				>
 					{#if isInBundle}

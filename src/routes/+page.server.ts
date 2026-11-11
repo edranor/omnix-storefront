@@ -3,6 +3,7 @@ import type { CategoryFacet, CountryFacet, PriceFacet } from '$lib/components/Ca
 import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
 import { getCatalogSnapshot, type CatalogEntry } from '$lib/server/catalogCache';
 import { getStorefrontConfigPayload } from '$lib/server/db';
+import { recordZeroResultSearch } from '$lib/server/metrics';
 import { getCountryFlagUrl } from '$lib/utils/countryFlags';
 import { compareNumismaticSections } from '$lib/utils/numismatic';
 import { computePriceFacets } from '$lib/utils/priceBands';
@@ -212,6 +213,10 @@ export const load: PageServerLoad = async ({ url }) => {
 
 		return true;
 	});
+
+	if (q && filteredListings.length === 0) {
+		recordZeroResultSearch(searchQuery);
+	}
 
 	// 7. Sort filtered listings
 	const sortedListings = [...filteredListings];
