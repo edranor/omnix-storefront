@@ -50,6 +50,38 @@
 		wasInCheckoutRoute = inCheckoutRoute;
 	});
 
+	$effect(() => {
+		const customer = data.customer;
+		if (!customer || typeof window === 'undefined') return;
+
+		const sendPresence = (active: boolean) => {
+			const payload = JSON.stringify({ active });
+			if (!active && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+				const blob = new Blob([payload], { type: 'application/json' });
+				navigator.sendBeacon('/api/auth/presence', blob);
+				return;
+			}
+			fetch('/api/auth/presence', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: payload,
+				keepalive: true
+			}).catch(() => {});
+		};
+
+		sendPresence(true);
+		const heartbeat = setInterval(() => sendPresence(true), 60_000);
+		const handlePageHide = () => sendPresence(false);
+		window.addEventListener('pagehide', handlePageHide);
+		window.addEventListener('beforeunload', handlePageHide);
+
+		return () => {
+			clearInterval(heartbeat);
+			window.removeEventListener('pagehide', handlePageHide);
+			window.removeEventListener('beforeunload', handlePageHide);
+		};
+	});
+
 	function formatCurrency(amount: number, curr: string = 'GBP'): string {
 		const symbols: Record<string, string> = { GBP: '£', USD: '$', EUR: '€' };
 		const sym = symbols[curr] || `${curr} `;

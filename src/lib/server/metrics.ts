@@ -73,6 +73,7 @@ export interface StorefrontHealthMetrics {
 
 const SLOW_METRICS_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const CHECKOUT_PRESENCE_TTL_MS = 2 * 60 * 1000; // 2 minutes heartbeat TTL
+const COLLECTOR_PRESENCE_TTL_MS = 2 * 60 * 1000; // 2 minutes heartbeat TTL
 const MAX_ZERO_SEARCH_TERMS = 100;
 
 interface CachedSlowInspection {
@@ -87,6 +88,33 @@ interface CachedSlowInspection {
 let cachedSlowInspection: CachedSlowInspection | null = null;
 const zeroResultSearches = new Map<string, { count: number; lastSearchedAt: string }>();
 const activeCheckoutPresences = new Map<string, { itemCount: number; expiresAtMs: number }>();
+const activeCollectorPresences = new Map<string, number>();
+
+export function recordCollectorPresence(customerId: string): boolean {
+	const key = customerId.trim();
+	if (!key) return false;
+	const now = Date.now();
+	const prevExpiry = activeCollectorPresences.get(key);
+	const wasActive = prevExpiry !== undefined && prevExpiry > now;
+	activeCollectorPresences.set(key, now + COLLECTOR_PRESENCE_TTL_MS);
+	return !wasActive;
+}
+
+export function clearCollectorPresence(customerId: string): boolean {
+	const key = customerId.trim();
+	if (!key) return false;
+	return activeCollectorPresences.delete(key);
+}
+
+function getActiveCollectorPresenceCount(): number {
+	const now = Date.now();
+	for (const [key, expiresAtMs] of activeCollectorPresences.entries()) {
+		if (expiresAtMs <= now) {
+			activeCollectorPresences.delete(key);
+		}
+	}
+	return activeCollectorPresences.size;
+}
 
 export function recordCheckoutPresence(visitorId: string, itemCount: number): void {
 	const key = visitorId.trim();
@@ -125,6 +153,7 @@ export function clearMetricsForTesting(): void {
 	cachedSlowInspection = null;
 	zeroResultSearches.clear();
 	activeCheckoutPresences.clear();
+	activeCollectorPresences.clear();
 }
 
 export function recordZeroResultSearch(rawQuery: string): void {
@@ -353,7 +382,7 @@ export function getStorefrontHealthMetrics(
 		.from(schema.syncEvents)
 		.get();
 
-	// 3. Fast Customer & Session Metrics
+	// 3. Fast Customer Metrics
 	const customerAgg = db
 		.select({
 			pendingInvoiceRequests: sql<number>`coalesce(sum(case when ${schema.customers.invoiceRequested} = 1 and ${schema.customers.invoiceApproved} = 0 and ${schema.customers.status} = 'ACTIVE' then 1 else 0 end), 0)`,
@@ -361,14 +390,6 @@ export function getStorefrontHealthMetrics(
 			abandonedCheckoutLocks: sql<number>`coalesce(sum(${schema.customers.abandonedLocksCount}), 0)`
 		})
 		.from(schema.customers)
-		.get();
-
-	const sessionAgg = db
-		.select({
-			activeSessions: sql<number>`count(*)`
-		})
-		.from(schema.customerSessions)
-		.where(sql`${schema.customerSessions.expiresAt} > ${nowIso}`)
 		.get();
 
 	const ordersReadyToDispatch = Number(orderAgg?.readyToDispatch ?? 0);
@@ -388,10 +409,11 @@ export function getStorefrontHealthMetrics(
 
 	const dbActiveLocks = Number(orderAgg?.activeLocks ?? 0);
 	const presenceCount = getActiveCheckoutPresenceCount();
+	const activeCollectorsCount = getActiveCollectorPresenceCount();
 
 	const shopFloor: ShopFloorMetrics = {
 		activeCheckoutLocks: Math.max(dbActiveLocks, presenceCount),
-		activeCollectorSessions: Number(sessionAgg?.activeSessions ?? 0),
+		activeCollectorSessions: activeCollectorsCount,
 		verifiedCollectors: Number(customerAgg?.verifiedCollectors ?? 0),
 		soldLast30Days: Number(orderAgg?.soldLast30Days ?? 0),
 		abandonedCheckoutLocks: Number(customerAgg?.abandonedCheckoutLocks ?? 0)

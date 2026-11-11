@@ -4,8 +4,10 @@ import { customers, customerSessions, listings, orders, syncEvents } from '$lib/
 import { getConfiguredApiKey } from '$lib/server/auth/apiAuth';
 import { recordEmailErrorForTesting } from '$lib/server/email';
 import {
+	clearCollectorPresence,
 	clearMetricsForTesting,
 	getStorefrontHealthMetrics,
+	recordCollectorPresence,
 	recordZeroResultSearch
 } from '$lib/server/metrics';
 import { ImageStore } from '$lib/server/storage/ImageStore';
@@ -133,6 +135,7 @@ describe('Storefront Health & Dealer Metrics (/api/v1/health)', () => {
 				createdAt: nowIso
 			})
 			.run();
+		recordCollectorPresence('cus_1');
 
 		// 4. Insert orders: 1 PAID, 1 CHECKOUT_LOCK, 1 AWAITING_PAYMENT
 		db.insert(orders)
@@ -268,6 +271,9 @@ describe('Storefront Health & Dealer Metrics (/api/v1/health)', () => {
 			query: '1933 penny',
 			count: 1
 		});
+
+		clearCollectorPresence('cus_1');
+		expect(getStorefrontHealthMetrics().shopFloor.activeCollectorSessions).toBe(0);
 	});
 
 	it('marks integrity overallStatus as degraded when email delivery reports an error', () => {

@@ -4,6 +4,8 @@ import {
 	getCustomerFromSessionToken,
 	SESSION_COOKIE_NAME
 } from '$lib/server/auth/customerAuth';
+import { recordCollectorPresence } from '$lib/server/metrics';
+import { notifyBackofficeSync } from '$lib/server/syncStream';
 
 let lastLockCleanupMs = 0;
 
@@ -26,6 +28,17 @@ export const handle = async ({
 
 	const sessionToken = event.cookies.get(SESSION_COOKIE_NAME);
 	event.locals.customer = getCustomerFromSessionToken(sessionToken);
+
+	if (
+		event.locals.customer &&
+		event.url.pathname !== '/api/auth/logout' &&
+		event.url.pathname !== '/api/auth/presence'
+	) {
+		const becameActive = recordCollectorPresence(event.locals.customer.id);
+		if (becameActive) {
+			notifyBackofficeSync('CUSTOMER_UPDATED');
+		}
+	}
 
 	const response = await resolve(event);
 	response.headers.set('X-Content-Type-Options', 'nosniff');
