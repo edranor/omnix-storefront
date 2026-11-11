@@ -194,7 +194,7 @@
 				onclick={() => (isPriceOpen = !isPriceOpen)}
 				class="flex flex-1 items-center justify-between text-left py-0.5 group cursor-pointer"
 			>
-				<span class="font-bold uppercase tracking-wider text-[11px] text-store-header-text/80 group-hover:text-store-header-text">
+				<span class="font-bold uppercase tracking-wider text-[11px] text-stone-600 group-hover:text-stone-900">
 					Price &amp; Budget
 				</span>
 				<svg class="h-3.5 w-3.5 text-stone-400 group-hover:text-stone-700 transition-transform duration-150 mr-1 {isPriceOpen ? 'rotate-180' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -275,7 +275,7 @@
 				onclick={() => (isDeptOpen = !isDeptOpen)}
 				class="flex w-full items-center justify-between py-1 text-left"
 			>
-				<span class="font-bold uppercase tracking-wider text-[11px] text-store-header-text/80">
+				<span class="font-bold uppercase tracking-wider text-[11px] text-stone-600">
 					Department
 				</span>
 				<svg class="h-3.5 w-3.5 text-stone-400 transition-transform duration-150 {isDeptOpen ? 'rotate-180' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -289,8 +289,8 @@
 						type="button"
 						onclick={() => handleSelectCategory('ALL')}
 						class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition {selectedCategory === 'ALL'
-							? 'bg-store-header-text font-semibold text-white shadow-2xs'
-							: 'text-stone-700 hover:bg-store-surface-tint'}"
+							? 'bg-stone-900 font-semibold text-white shadow-2xs'
+							: 'text-stone-700 hover:bg-stone-100'}"
 					>
 						<span>All Collectibles</span>
 						<span class="text-[11px] {selectedCategory === 'ALL' ? 'text-white/80' : 'text-stone-400'}">{totalCount}</span>
@@ -302,7 +302,7 @@
 							onclick={() => handleSelectCategory(cat.code)}
 							class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition {selectedCategory === cat.code
 								? 'bg-store-accent font-semibold text-white shadow-2xs'
-								: 'text-stone-700 hover:bg-store-surface-tint'}"
+								: 'text-stone-700 hover:bg-stone-100'}"
 						>
 							<span>{cat.label}</span>
 							<span class="text-[11px] {selectedCategory === cat.code ? 'text-white/80' : 'text-stone-400'}">{cat.count}</span>
@@ -321,7 +321,7 @@
 				onclick={() => (isCountriesOpen = !isCountriesOpen)}
 				class="flex flex-1 items-center justify-between text-left py-0.5 group cursor-pointer"
 			>
-				<span class="font-bold uppercase tracking-wider text-[11px] text-store-header-text/80 group-hover:text-store-header-text">
+				<span class="font-bold uppercase tracking-wider text-[11px] text-stone-600 group-hover:text-stone-900">
 					Country &amp; Section
 				</span>
 				<svg class="h-3.5 w-3.5 text-stone-400 group-hover:text-stone-700 transition-transform duration-150 mr-1 {isCountriesOpen ? 'rotate-180' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -346,11 +346,11 @@
 					type="button"
 					onclick={() => updateUrlParams({ country: null, section: null, view: null, q: null, minPrice: null, maxPrice: null })}
 					class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition {selectedCountry === 'ALL' && selectedView === 'countries'
-						? 'bg-store-header-text font-semibold text-white shadow-2xs'
-						: 'text-stone-700 hover:bg-store-surface-tint'}"
+						? 'bg-stone-900 font-semibold text-white shadow-2xs'
+						: 'text-stone-700 hover:bg-stone-100'}"
 				>
 					<span>Browse by Country</span>
-					<span class="text-[11px] {selectedCountry === 'ALL' && selectedView === 'countries' ? 'text-white/80' : 'text-stone-400'}">({countries.length})</span>
+					<span class="text-[11px] {selectedCountry === 'ALL' && selectedView === 'countries' ? 'text-stone-300' : 'text-stone-400'}">({countries.length})</span>
 				</button>
 
 				<!-- New Arrivals (Latest 48 items with images) -->
@@ -359,7 +359,7 @@
 					onclick={() => updateUrlParams({ view: 'new-arrivals', country: null, section: null })}
 					class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left transition {selectedCountry === 'ALL' && selectedView === 'new-arrivals'
 						? 'bg-store-accent font-semibold text-white shadow-2xs'
-						: 'text-stone-700 hover:bg-store-surface-tint'}"
+						: 'text-stone-700 hover:bg-stone-100'}"
 				>
 					<span>New Arrivals</span>
 					<span class="text-[11px] {selectedCountry === 'ALL' && selectedView === 'new-arrivals' ? 'text-white/80' : 'text-stone-400'}">({newArrivalsCount})</span>

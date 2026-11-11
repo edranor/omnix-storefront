@@ -13,8 +13,8 @@
 </svelte:head>
 
 <div class="mx-auto max-w-4xl space-y-8">
-	<div class="rounded-2xl border border-store-chip-border/90 bg-store-card-bg p-6 shadow-2xs sm:p-8">
-		<h1 class="text-xl font-bold text-store-header-text sm:text-2xl">
+	<div class="rounded-2xl border border-stone-200/90 bg-white p-6 shadow-2xs sm:p-8">
+		<h1 class="text-xl font-medium text-stone-900 sm:text-2xl">
 			{about.headline}
 		</h1>
 
@@ -23,21 +23,21 @@
 		</div>
 
 		<!-- Direct Action Callouts -->
-		<div class="mt-8 flex flex-col gap-4 rounded-xl border border-store-chip-border/80 bg-store-surface-tint/80 p-5 sm:flex-row sm:items-center sm:justify-between">
+		<div class="mt-8 flex flex-col gap-4 rounded-xl border border-stone-200 bg-stone-50/80 p-5 sm:flex-row sm:items-center sm:justify-between">
 			<div>
-				<div class="text-sm font-semibold text-store-header-text">Have a question or want-list?</div>
+				<div class="text-sm font-medium text-stone-900">Have a question or want-list?</div>
 				<div class="text-xs text-stone-500">Contact directly with any inquiries or custom requests.</div>
 			</div>
 			<div class="flex items-center gap-3">
 				<a
 					href="/contact"
-					class="rounded-lg bg-store-accent px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-store-accent-dark"
+					class="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-800 shadow-2xs transition hover:bg-stone-50"
 				>
 					Contact Seller
 				</a>
 				<a
 					href="/terms"
-					class="rounded-lg px-3 py-2 text-xs font-medium text-store-header-text transition hover:underline"
+					class="rounded-lg px-3 py-2 text-xs font-medium text-stone-600 transition hover:text-stone-900"
 				>
 					Terms of Sale
 				</a>

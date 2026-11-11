@@ -337,7 +337,7 @@
 <div class="flex items-start gap-7">
 	<!-- Desktop Faceted Sticky Sidebar (w-60 / w-64) -->
 	<aside class="hidden lg:block lg:w-60 xl:w-64 shrink-0 sticky top-[73px] max-h-[calc(100vh-88px)] overflow-y-auto pr-1">
-		<div class="rounded-2xl border border-store-chip-border/80 bg-store-card-bg p-4 shadow-2xs">
+		<div class="rounded-2xl border border-stone-200/80 bg-white p-4 shadow-2xs">
 			<CatalogSidebar
 				categories={categoryFacets}
 				countries={countryFacets}
@@ -388,7 +388,7 @@
 			/>
 
 			{#if activeView === 'countries'}
-				<div class="flex items-center justify-between gap-3 rounded-2xl border border-store-chip-border/90 bg-store-card-bg px-5 py-3.5 shadow-2xs">
+				<div class="flex items-center justify-between gap-3 rounded-2xl border border-stone-200/90 bg-white px-5 py-3.5 shadow-2xs">
 					<h1 class="text-base font-bold text-store-header-text sm:text-lg">
 						Country &amp; Territory Index
 					</h1>
@@ -403,7 +403,7 @@
 				</div>
 			{:else if selectedCountry !== 'ALL'}
 				{@const selectedCountryFlag = getCountryFlagUrl(selectedCountry)}
-				<div class="flex items-center justify-between gap-3 rounded-2xl border border-store-chip-border/90 bg-store-card-bg px-5 py-3.5 shadow-2xs">
+				<div class="flex items-center justify-between gap-3 rounded-2xl border border-stone-200/90 bg-white px-5 py-3.5 shadow-2xs">
 					<div class="flex items-center gap-3 min-w-0">
 						{#if selectedCountryFlag && !brokenFlags[selectedCountryFlag]}
 							<img
@@ -417,7 +417,7 @@
 							{selectedCountry}
 							{#if selectedSection !== 'ALL'}
 								<span class="mx-1.5 font-normal text-stone-400">—</span>
-								<span class="font-semibold text-store-header-subtext">{selectedSection}</span>
+								<span class="font-semibold text-stone-700">{selectedSection}</span>
 							{/if}
 						</h1>
 					</div>
@@ -426,7 +426,7 @@
 					</span>
 				</div>
 			{:else if activeView === 'new-arrivals'}
-				<div class="flex items-center justify-between gap-3 rounded-2xl border border-store-chip-border/90 bg-store-card-bg px-5 py-3.5 shadow-2xs">
+				<div class="flex items-center justify-between gap-3 rounded-2xl border border-stone-200/90 bg-white px-5 py-3.5 shadow-2xs">
 					<h1 class="text-base font-bold text-store-header-text sm:text-lg">
 						New Arrivals
 					</h1>
@@ -441,7 +441,7 @@
 		{#if activeView === 'countries'}
 			<div class="mt-1">
 				{#if countryFacets.length === 0}
-					<div class="rounded-2xl border border-store-chip-border/90 bg-store-card-bg p-10 text-center shadow-xs">
+					<div class="rounded-2xl border border-stone-200/90 bg-white p-10 text-center shadow-xs">
 						<p class="text-sm font-medium text-stone-600">No countries or territories currently in stock.</p>
 					</div>
 				{:else}
@@ -450,7 +450,7 @@
 							<button
 								type="button"
 								onclick={() => selectCountryFromIndex(country.name)}
-								class="group flex min-h-16 items-center justify-between gap-3 rounded-xl border border-store-chip-border/80 bg-store-card-bg px-4 py-3 text-left shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-store-accent hover:bg-store-surface-tint hover:shadow-md cursor-pointer"
+								class="group flex min-h-16 items-center justify-between gap-3 rounded-xl border border-stone-200/90 bg-white px-4 py-3 text-left shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-store-accent/60 hover:bg-store-surface-tint hover:shadow-md cursor-pointer"
 							>
 								<div class="flex items-center gap-2.5 min-w-0">
 									{#if country.flagUrl && !brokenFlags[country.flagUrl]}
@@ -468,11 +468,11 @@
 											🌐
 										</span>
 									{/if}
-									<span class="font-medium text-sm text-store-header-text group-hover:text-store-accent transition leading-snug">
+									<span class="font-medium text-sm text-stone-700 group-hover:text-store-accent transition leading-snug">
 										{country.name}
 									</span>
 								</div>
-								<span class="inline-flex items-center rounded-full border border-store-chip-border/80 bg-store-chip-bg/60 px-2.5 py-0.5 text-xs font-medium text-store-chip-text group-hover:border-store-chip-border group-hover:bg-store-chip-bg transition shrink-0">
+								<span class="inline-flex items-center rounded-full border border-stone-200/80 bg-stone-50 px-2.5 py-0.5 text-xs font-medium text-stone-600 group-hover:border-store-chip-border group-hover:bg-store-chip-bg group-hover:text-store-chip-text transition shrink-0">
 									{country.count}
 								</span>
 							</button>

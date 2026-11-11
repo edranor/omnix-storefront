@@ -59,8 +59,8 @@
 
 <div class="mx-auto grid max-w-5xl grid-cols-1 gap-8 lg:grid-cols-12">
 	<!-- Seller Introduction -->
-	<div class="rounded-2xl border border-store-chip-border/90 bg-store-card-bg p-6 shadow-2xs sm:p-8 lg:col-span-6">
-		<h1 class="text-xl font-bold text-store-header-text sm:text-2xl">
+	<div class="rounded-2xl border border-stone-200/90 bg-white p-6 shadow-2xs sm:p-8 lg:col-span-6">
+		<h1 class="text-xl font-medium text-stone-900 sm:text-2xl">
 			{contact.headline}
 		</h1>
 
@@ -76,7 +76,7 @@
 			{#if contact.publicEmail}
 				<div>
 					<dt class="text-xs font-medium text-stone-500">Direct Email</dt>
-					<dd class="font-normal text-store-accent">
+					<dd class="font-normal text-blue-700">
 						<a href="mailto:{contact.publicEmail}" class="underline">{contact.publicEmail}</a>
 					</dd>
 				</div>
@@ -86,8 +86,8 @@
 
 	<!-- General Collector Contact / Want-List Inquiry Form -->
 	{#if contact.enableGeneralInquiryForm}
-		<div class="rounded-2xl border border-store-chip-border/90 bg-store-card-bg p-6 shadow-2xs sm:p-8 lg:col-span-6">
-			<h2 class="text-base font-bold text-store-header-text">
+		<div class="rounded-2xl border border-stone-200/90 bg-white p-6 shadow-2xs sm:p-8 lg:col-span-6">
+			<h2 class="text-base font-medium text-stone-900">
 				General Collector &amp; Want-List Enquiry
 			</h2>
 			<p class="mt-1 text-xs text-stone-600">

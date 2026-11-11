@@ -56,7 +56,7 @@
 	}: Props = $props();
 </script>
 
-<div class="flex flex-wrap items-center justify-between gap-y-2 gap-x-4 rounded-xl border border-store-chip-border/80 bg-store-card-bg/95 px-3.5 py-2 shadow-2xs {activeView === 'countries' && !hasExtraFilters ? 'lg:hidden' : ''}">
+<div class="flex flex-wrap items-center justify-between gap-y-2 gap-x-4 rounded-xl border border-stone-200/80 bg-white/90 px-3.5 py-2 shadow-2xs {activeView === 'countries' && !hasExtraFilters ? 'lg:hidden' : ''}">
 	<!-- Left Side: Mobile Filter Button + Back Button + Active Filter Chips -->
 	<div class="flex flex-wrap items-center gap-2 min-w-0">
 		<!-- Mobile Filter Trigger (Hidden on Desktop) -->
