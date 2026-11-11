@@ -197,6 +197,7 @@
 
 	// Advanced Search modal state (connected to store for header trigger)
 	let isAdvancedOpen = $state(false);
+	let brokenFlags = $state<Record<string, boolean>>({});
 	$effect(() => {
 		const unsubscribe = advancedSearchModalOpen.subscribe((val) => {
 			isAdvancedOpen = val;
@@ -404,10 +405,11 @@
 				{@const selectedCountryFlag = getCountryFlagUrl(selectedCountry)}
 				<div class="flex items-center justify-between gap-3 rounded-2xl border border-stone-200/90 bg-white px-5 py-3.5 shadow-2xs">
 					<div class="flex items-center gap-3 min-w-0">
-						{#if selectedCountryFlag}
+						{#if selectedCountryFlag && !brokenFlags[selectedCountryFlag]}
 							<img
 								src={selectedCountryFlag}
 								alt=""
+								onerror={() => (brokenFlags[selectedCountryFlag] = true)}
 								class="h-5 w-7 shrink-0 rounded-[2px] border border-stone-200/80 object-cover shadow-2xs"
 							/>
 						{/if}
@@ -451,11 +453,14 @@
 								class="group flex min-h-16 items-center justify-between gap-3 rounded-xl border border-stone-200/90 bg-white px-4 py-3 text-left shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-[#1976D2]/60 hover:bg-[#F8FAFF] hover:shadow-md cursor-pointer"
 							>
 								<div class="flex items-center gap-2.5 min-w-0">
-									{#if country.flagUrl}
+									{#if country.flagUrl && !brokenFlags[country.flagUrl]}
 										<img
 											src={country.flagUrl}
 											alt=""
 											loading="lazy"
+											onerror={() => {
+												if (country.flagUrl) brokenFlags[country.flagUrl] = true;
+											}}
 											class="h-4.5 w-6 shrink-0 rounded-[2px] border border-stone-200/80 object-cover shadow-2xs"
 										/>
 									{:else}

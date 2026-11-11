@@ -39,6 +39,7 @@
 	let localReservedAt = $state<string | null>(null);
 	let localHoldDurationDays = $state<number | null>(null);
 	let lightboxOpen = $state(false);
+	let flagLoadFailed = $state(false);
 
 	const effectiveStatus = $derived(localReservedOverride ? 'RESERVED' : listing.status);
 	const effectiveReservedAt = $derived(localReservedAt || listing.reservedAt || listing.updatedAt);
@@ -216,8 +217,13 @@
 			{@const flagUrl = getCountryFlagUrl(item.countryName, item.countryCode)}
 			<span class="mx-1.5 text-stone-300">/</span>
 			<a href="/?country={encodeURIComponent(item.countryName || item.countryCode)}" class="inline-flex items-center gap-1.5 hover:text-stone-900 hover:underline">
-				{#if flagUrl}
-					<img src={flagUrl} alt="" class="h-3.5 w-5 rounded-[1px] border border-stone-200 object-cover" />
+				{#if flagUrl && !flagLoadFailed}
+					<img
+						src={flagUrl}
+						alt=""
+						onerror={() => (flagLoadFailed = true)}
+						class="h-3.5 w-5 rounded-[1px] border border-stone-200 object-cover"
+					/>
 				{/if}
 				<span>{item.countryName || item.countryCode}</span>
 			</a>
@@ -307,8 +313,13 @@
 			<h1 class="mt-3 flex items-center gap-2.5 text-lg font-medium text-stone-900 sm:text-xl">
 				{#if item.countryName || item.countryCode}
 					{@const titleFlagUrl = getCountryFlagUrl(item.countryName, item.countryCode)}
-					{#if titleFlagUrl}
-						<img src={titleFlagUrl} alt="" class="h-4.5 w-6 shrink-0 rounded-[2px] border border-stone-200 object-cover shadow-2xs" />
+					{#if titleFlagUrl && !flagLoadFailed}
+						<img
+							src={titleFlagUrl}
+							alt=""
+							onerror={() => (flagLoadFailed = true)}
+							class="h-4.5 w-6 shrink-0 rounded-[2px] border border-stone-200 object-cover shadow-2xs"
+						/>
 					{/if}
 				{/if}
 				<span>{derivedTitle}</span>
