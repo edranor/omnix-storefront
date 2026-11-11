@@ -276,7 +276,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 						message:
 							existingListing.status === 'SOLD'
 								? 'One or more selected items have already been sold.'
-								: 'One or more selected items are already on hold for another collector.'
+								: 'One or more selected items are already on hold for another user.'
 					},
 					{ status: 409 }
 				);

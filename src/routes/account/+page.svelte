@@ -263,7 +263,7 @@
 </script>
 
 <svelte:head>
-	<title>My Collector Account — {branding.storeName}</title>
+	<title>My User Account — {branding.storeName}</title>
 </svelte:head>
 
 <div class="mx-auto max-w-5xl space-y-6">
@@ -271,7 +271,7 @@
 		<div>
 			<div class="flex items-center gap-2.5">
 				<h1 class="text-xl font-bold text-store-header-text">
-					{customer?.name || 'Collector Account'}
+					{customer?.name || 'User Account'}
 				</h1>
 				{#if customer?.emailVerified}
 					<span class="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">

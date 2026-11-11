@@ -405,16 +405,16 @@
 				{/if}
 			{:else if mode === 'QUESTION' && (!effectiveCustomer || !effectiveCustomer.emailVerified)}
 				<div class="mt-5 rounded-xl border border-store-chip-border bg-store-chip-bg/70 p-5 text-xs text-store-header-text">
-					<div class="font-bold text-sm">Verified Collector Account Required</div>
+					<div class="font-bold text-sm">Verified User Account Required</div>
 					<p class="mt-1.5 leading-relaxed text-stone-600">
-						To protect the store against automated spam, please sign in with your verified Collector Account before sending an enquiry about this item.
+						To protect the store against automated spam, please sign in with your verified User Account before sending an enquiry about this item.
 					</p>
 					<div class="mt-4 flex gap-3">
 						<a
 							href="/login?redirect={encodeURIComponent(page.url.pathname)}"
 							class="rounded-lg bg-store-accent px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-store-accent-dark"
 						>
-							Sign In / Create Collector Account →
+							Sign In / Create User Account →
 						</a>
 						<button
 							type="button"
@@ -674,7 +674,7 @@
 
 					{#if page.data?.customer}
 						<div class="rounded-lg border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-700">
-							Sending as verified collector: <strong>{page.data.customer.name}</strong> ({page.data.customer.email})
+							Sending as verified user: <strong>{page.data.customer.name}</strong> ({page.data.customer.email})
 						</div>
 					{:else}
 						<div>

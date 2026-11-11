@@ -53,12 +53,12 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="group relative flex flex-col overflow-hidden rounded-2xl border border-stone-200/90 bg-store-card-bg p-3 shadow-xs">
+<div class="group relative flex flex-col overflow-hidden rounded-2xl border border-stone-200/90 bg-store-card-bg p-2.5 shadow-xs">
 	<!-- Clean Pure White Specimen Stage with Click to Enlarge / Lightbox Trigger -->
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
-		class="relative flex h-72 sm:h-80 w-full items-center justify-center overflow-hidden rounded-xl bg-white p-3 select-none cursor-pointer group/stage"
+		class="relative flex h-56 sm:h-64 lg:h-72 w-full items-center justify-center overflow-hidden rounded-xl bg-white p-2.5 select-none cursor-pointer group/stage"
 		onclick={handleClick}
 	>
 		{#if activeImage}
@@ -111,7 +111,7 @@
 
 	<!-- Minimal Dot Navigation (Only if multiple images) -->
 	{#if images.length > 1}
-		<div class="mt-2.5 flex items-center justify-center gap-1.5 pb-0.5">
+		<div class="mt-2 flex items-center justify-center gap-1.5 pb-0.5">
 			{#each images as _, idx}
 				<button
 					type="button"
@@ -129,7 +129,7 @@
 
 	<!-- Clear Persistent Caption Below Image Container -->
 	{#if activeImage}
-		<div class="mt-2 flex items-center justify-center">
+		<div class="mt-1.5 flex items-center justify-center">
 			<button
 				type="button"
 				onclick={handleClick}

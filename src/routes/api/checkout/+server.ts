@@ -306,7 +306,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 					message:
 						row.status === 'SOLD'
 							? `One or more items in your basket have already been sold.`
-							: `One or more items in your basket are currently reserved by another collector.`
+							: `One or more items in your basket are currently reserved by another user.`
 				},
 				{ status: 409 }
 			);
@@ -536,7 +536,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			return json(
 				{
 					error: 'Conflict',
-					message: 'One or more items in your basket have just been reserved or purchased by another collector.'
+					message: 'One or more items in your basket have just been reserved or purchased by another user.'
 				},
 				{ status: 409 }
 			);

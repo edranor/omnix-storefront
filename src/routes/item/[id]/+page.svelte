@@ -198,7 +198,7 @@
 	{@html jsonLdScript}
 </svelte:head>
 
-<div class="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
+<div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
 	<a
 		href={backTarget.href}
 		onclick={handleBack}
@@ -242,9 +242,9 @@
 	</nav>
 </div>
 
-<div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-12 lg:gap-6">
+<div class="grid grid-cols-1 items-start gap-3.5 md:grid-cols-12 md:gap-5">
 	<!-- Left Column: Item Image Carousel & Notes -->
-	<div class="space-y-4 lg:col-span-5">
+	<div class="space-y-3 md:col-span-5">
 		<CoinViewer
 			images={item.imageHashes || []}
 			title={derivedTitle}
@@ -253,16 +253,16 @@
 
 		<!-- Notes -->
 		{#if displayNotes}
-			<div class="rounded-2xl border border-stone-200/90 bg-store-card-bg p-4 shadow-xs">
+			<div class="rounded-2xl border border-stone-200/90 bg-store-card-bg p-3.5 shadow-xs">
 				<h2 class="text-xs font-medium tracking-wide text-stone-500 uppercase">Notes</h2>
-				<p class="mt-1.5 text-sm leading-relaxed text-stone-700">{displayNotes}</p>
+				<p class="mt-1 text-xs sm:text-sm leading-relaxed text-stone-700">{displayNotes}</p>
 			</div>
 		{/if}
 	</div>
 
 	<!-- Right Column: Transaction CTAs & Detailed Specifications -->
-	<div class="space-y-4 lg:col-span-7">
-		<div class="rounded-2xl border border-stone-200/90 bg-store-card-bg p-4 sm:p-5 shadow-xs">
+	<div class="space-y-3 md:col-span-7">
+		<div class="rounded-2xl border border-stone-200/90 bg-store-card-bg p-3.5 sm:p-4 shadow-xs">
 			<div class="flex flex-wrap items-center gap-2">
 				{#if item.certification?.service && item.certification.service !== 'RAW'}
 					<span class="rounded-md bg-stone-900 border border-stone-800 px-2.5 py-0.5 text-xs font-medium text-white shadow-2xs">
@@ -304,7 +304,7 @@
 				{/if}
 			</div>
 
-			<h1 class="mt-2 flex items-center gap-2.5 text-lg font-medium text-stone-900 sm:text-xl">
+			<h1 class="mt-1.5 flex items-center gap-2.5 text-base font-medium text-stone-900 sm:text-lg">
 				{#if item.countryName || item.countryCode}
 					{@const titleFlagUrl = getCountryFlagUrl(item.countryName, item.countryCode)}
 					{#if titleFlagUrl && !flagLoadFailed}
@@ -319,8 +319,8 @@
 				<span>{derivedTitle}</span>
 			</h1>
 
-			<div class="mt-2.5 flex items-baseline gap-3 border-y border-stone-200/60 py-2.5">
-				<span class="text-2xl font-semibold text-stone-900 {effectiveStatus === 'SOLD' ? 'line-through opacity-60' : ''}">
+			<div class="mt-2 flex items-baseline gap-3 border-y border-stone-200/60 py-2">
+				<span class="text-xl sm:text-2xl font-semibold text-stone-900 {effectiveStatus === 'SOLD' ? 'line-through opacity-60' : ''}">
 					{formatPrice(listing.askingPrice, listing.currency)}
 				</span>
 
@@ -335,12 +335,12 @@
 
 			<!-- Clear Purchase Method Explanation & Transaction Action -->
 			{#if effectiveStatus === 'SOLD'}
-				<div class="mt-3.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900">
+				<div class="mt-2.5 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900">
 					<div class="font-medium">Item Sold</div>
-					<div class="mt-1 text-red-700">This item has already been sold.</div>
+					<div class="mt-0.5 text-red-700">This item has already been sold.</div>
 				</div>
 			{:else if effectiveStatus === 'RESERVED'}
-				<div class="mt-3.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+				<div class="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<div class="font-semibold text-amber-950">Item on hold pending purchase completion</div>
 						<span class="rounded bg-amber-100 px-2 py-0.5 font-medium text-amber-900">
@@ -348,7 +348,7 @@
 						</span>
 					</div>
 				</div>
-				<div class="mt-2.5">
+				<div class="mt-2">
 					<button
 						type="button"
 						onclick={openQuestionModal}
@@ -358,7 +358,7 @@
 					</button>
 				</div>
 			{:else}
-				<div class="mt-3 rounded-xl border border-stone-200 bg-stone-50/80 px-3.5 py-2.5 text-xs text-stone-700">
+				<div class="mt-2.5 rounded-xl border border-stone-200 bg-stone-50/80 px-3 py-2 text-xs text-stone-700">
 					{#if listing.targetChannel === 'colnect'}
 						<div class="flex items-center gap-2 font-medium text-stone-900">
 							<span class="inline-block h-2 w-2 rounded-full bg-blue-700"></span>
@@ -378,13 +378,13 @@
 					{/if}
 				</div>
 
-				<div class="mt-3 space-y-2">
+				<div class="mt-2.5 space-y-2">
 					{#if listing.targetChannel === 'colnect' && listing.externalUrl}
 						<a
 							href={listing.externalUrl}
 							target="_blank"
 							rel="noopener noreferrer"
-							class="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-center text-sm font-medium text-white shadow-2xs transition hover:bg-blue-800"
+							class="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-2 text-center text-sm font-medium text-white shadow-2xs transition hover:bg-blue-800"
 						>
 							<span>Complete Purchase on Colnect</span>
 							<span class="text-xs opacity-80">↗</span>
@@ -395,7 +395,7 @@
 						<button
 							type="button"
 							onclick={toggleBundleSelection}
-							class="flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold shadow-2xs transition cursor-pointer {isInBundle
+							class="flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold shadow-2xs transition cursor-pointer {isInBundle
 								? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
 								: 'border-store-accent bg-store-chip-bg text-store-header-text hover:bg-store-chip-border/60'}"
 						>
@@ -409,7 +409,7 @@
 							title={!purchaseMeetsMinimum
 								? `Minimum order is ${formatPrice(minimumBundleValue, listing.currency)}. Add items to your basket to reach the minimum order.`
 								: undefined}
-							class="flex w-full items-center justify-center gap-2 rounded-xl bg-store-accent px-4 py-2.5 text-sm font-semibold text-white shadow-2xs transition hover:bg-store-accent-dark disabled:opacity-50 disabled:cursor-not-allowed"
+							class="flex w-full items-center justify-center gap-2 rounded-xl bg-store-accent px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-store-accent-dark disabled:opacity-50 disabled:cursor-not-allowed"
 						>
 							<span>
 								{$bundleStore.length > 1 || (isInBundle && $bundleStore.length === 1)

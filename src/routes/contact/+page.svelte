@@ -84,11 +84,11 @@
 		</dl>
 	</div>
 
-	<!-- General Collector Contact / Want-List Inquiry Form -->
+	<!-- General User Contact / Want-List Inquiry Form -->
 	{#if contact.enableGeneralInquiryForm}
 		<div class="rounded-2xl border border-stone-200/90 bg-white p-6 shadow-2xs sm:p-8 lg:col-span-6">
 			<h2 class="text-base font-medium text-stone-900">
-				General Collector &amp; Want-List Enquiry
+				General &amp; Want-List Enquiry
 			</h2>
 			<p class="mt-1 text-xs text-stone-600">
 				Send a message with any questions or items on your want-list, and I will get back to you by email.
@@ -96,15 +96,15 @@
 
 			{#if !data.customer || !data.customer.emailVerified}
 				<div class="mt-6 rounded-xl border border-store-chip-border bg-store-chip-bg/70 p-5 text-xs text-store-header-text">
-					<div class="font-bold text-sm">Verified Collector Account Required</div>
+					<div class="font-bold text-sm">Verified User Account Required</div>
 					<p class="mt-1.5 leading-relaxed text-stone-600">
-						To protect the store against automated spam, please sign in with your verified Collector Account before sending an enquiry or want-list message.
+						To protect the store against automated spam, please sign in with your verified User Account before sending an enquiry or want-list message.
 					</p>
 					<a
 						href="/login?redirect=/contact"
 						class="mt-4 inline-block rounded-lg bg-store-accent px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-store-accent-dark"
 					>
-						Sign In / Create Collector Account →
+						Sign In / Create User Account →
 					</a>
 				</div>
 			{:else if submittedEventId}
@@ -130,7 +130,7 @@
 					{/if}
 
 					<div class="rounded-lg border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-700">
-						Sending as verified collector: <strong>{data.customer.name}</strong> ({data.customer.email})
+						Sending as verified user: <strong>{data.customer.name}</strong> ({data.customer.email})
 					</div>
 
 					<div>
@@ -167,7 +167,7 @@
 						disabled={submitting}
 						class="w-full rounded-xl bg-store-accent px-5 py-3 text-sm font-semibold text-white shadow-2xs transition hover:bg-store-accent-dark disabled:opacity-50"
 					>
-						{submitting ? 'Sending...' : 'Send Collector Enquiry'}
+						{submitting ? 'Sending...' : 'Send Enquiry'}
 					</button>
 				</form>
 			{/if}

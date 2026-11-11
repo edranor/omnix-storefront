@@ -522,7 +522,7 @@
 				</div>
 
 				<div class="mx-auto mt-8 max-w-md rounded-xl border border-stone-100 bg-stone-50/70 p-4 text-left">
-					<span class="text-[11px] font-semibold text-stone-700 uppercase tracking-wider">Search Tips for Collectors:</span>
+					<span class="text-[11px] font-semibold text-stone-700 uppercase tracking-wider">Search Tips:</span>
 					<ul class="mt-2 space-y-1.5 text-xs text-stone-600 list-disc list-inside">
 						<li>Search by reference number (e.g. <em>KM#</em>, <em>Spink</em>, <em>Pick</em>, or <em>SG</em>)</li>
 						<li>Try searching by ruler or denomination (e.g. <em>George VI</em>, <em>Crown</em>, <em>5 Cents</em>)</li>

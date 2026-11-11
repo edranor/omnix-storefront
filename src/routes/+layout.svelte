@@ -227,13 +227,13 @@
 		</div>
 	</header>
 
-	<main class="mx-auto w-full max-w-7xl flex-1 px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
+	<main class="mx-auto w-full max-w-7xl flex-1 px-4 py-3 sm:px-6 sm:py-3.5 lg:px-8">
 		{@render children()}
 	</main>
 
 	<!-- Soft Co-Branded Persistent Footer -->
-	<footer class="mt-6 border-t border-stone-200 bg-stone-100/90 text-stone-600">
-		<div class="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-4 py-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
+	<footer class="mt-3 border-t border-stone-200 bg-stone-100/90 text-stone-600">
+		<div class="mx-auto flex max-w-7xl flex-col items-start justify-between gap-3 px-4 py-2.5 sm:flex-row sm:items-center sm:px-6 sm:py-3 lg:px-8">
 			<div>
 				<div class="font-semibold text-stone-800">{branding.storeName}</div>
 				<div class="mt-1 text-xs text-stone-500">

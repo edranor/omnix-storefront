@@ -273,7 +273,7 @@
 </script>
 
 <svelte:head>
-	<title>Collector Account — {branding.storeName}</title>
+	<title>User Account — {branding.storeName}</title>
 </svelte:head>
 
 <div class="mx-auto max-w-xl">
@@ -284,7 +284,7 @@
 				{#if activeTab === 'verify'}
 					Verify Your Email Address
 				{:else if activeTab === 'register'}
-					{isCheckoutRedirect ? 'Create Account to Complete Checkout' : 'Create a Collector Account'}
+					{isCheckoutRedirect ? 'Create Account to Complete Checkout' : 'Create a User Account'}
 				{:else if activeTab === 'forgot'}
 					Reset Your Password
 				{:else if activeTab === 'reset'}
@@ -304,12 +304,12 @@
 					Enter the 6-digit reset code sent to your email along with your new password.
 				{:else if activeTab === 'register'}
 					{isCheckoutRedirect
-						? 'Register a verified collector account to place your order and secure your reserved items.'
-						: 'Register a verified collector account to place orders, submit enquiries, and manage your delivery details.'}
+						? 'Register a verified user account to place your order and secure your reserved items.'
+						: 'Register a verified user account to place orders, submit enquiries, and manage your delivery details.'}
 				{:else}
 					{isCheckoutRedirect
-						? 'Sign in to your verified collector account to complete checkout and place your order.'
-						: 'Sign in to your verified collector account to place orders, submit purchase holds, and view your order history.'}
+						? 'Sign in to your verified user account to complete checkout and place your order.'
+						: 'Sign in to your verified user account to place orders, submit purchase holds, and view your order history.'}
 				{/if}
 			</p>
 		</div>
@@ -319,7 +319,7 @@
 				<svg class="h-4 w-4 shrink-0 text-amber-600" viewBox="0 0 20 20" fill="currentColor">
 					<path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd" />
 				</svg>
-				<span>Collector sign-in is required to check out and reserve numismatic items.</span>
+				<span>User sign-in is required to check out and reserve numismatic items.</span>
 			</div>
 		{/if}
 
@@ -336,7 +336,7 @@
 						? 'border-b-2 border-store-accent bg-white text-store-header-text'
 						: 'text-stone-500 hover:text-stone-800'}"
 				>
-					Existing Collector Sign In
+					Existing User Sign In
 				</button>
 				<button
 					type="button"
@@ -349,7 +349,7 @@
 						? 'border-b-2 border-store-accent bg-white text-store-header-text'
 						: 'text-stone-500 hover:text-stone-800'}"
 				>
-					New Collector Registration
+					New User Registration
 				</button>
 			</div>
 		{/if}
@@ -379,7 +379,7 @@
 							required
 							autocomplete="email"
 							bind:value={loginEmail}
-							placeholder="collector@example.com"
+							placeholder="user@example.com"
 							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
@@ -534,7 +534,7 @@
 							required
 							autocomplete="email"
 							bind:value={forgotEmail}
-							placeholder="collector@example.com"
+							placeholder="user@example.com"
 							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
@@ -580,7 +580,7 @@
 							required
 							autocomplete="email"
 							bind:value={resetEmail}
-							placeholder="collector@example.com"
+							placeholder="user@example.com"
 							class="mt-1 w-full rounded-lg border border-stone-300 px-3.5 py-2.5 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent"
 						/>
 					</div>
