@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-@theme {
+@theme inline {
 	--color-store-accent: var(--store-accent);
 	--color-store-accent-dark: var(--store-accent-dark);
 	--color-store-container: var(--store-container);
@@ -17,17 +17,17 @@
 	--store-accent: #1976D2;
 	--store-accent-dark: #004BA0;
 	--store-teal: #009688;
-	--store-container: #F4F6F9;
-	--store-card-bg: #FAFAFA;
+	--store-container: #EEF3FA;
+	--store-card-bg: #FFFFFF;
 	--store-header-start: #D8E6FD;
 	--store-header-end: #EBF2FD;
-	--store-header-border: rgba(4, 30, 73, 0.04);
+	--store-header-border: rgba(4, 30, 73, 0.08);
 	--store-header-text: #041E49;
 	--store-header-subtext: #415F85;
-	--store-chip-active-bg: #E8F2FF;
+	--store-chip-active-bg: #DCEBFE;
 	--store-chip-active-text: #003355;
-	--store-chip-active-border: #CDE5FF;
-	--store-surface-tint: #F8FAFF;
+	--store-chip-active-border: #B6D4FE;
+	--store-surface-tint: #F0F6FF;
 	--store-badge-major-bg: #E8F2FF;
 	--store-badge-major-text: #003355;
 	--store-badge-minor-bg: #EAF8F0;
@@ -40,102 +40,102 @@
 	--store-accent: #1976D2;
 	--store-accent-dark: #004BA0;
 	--store-teal: #009688;
-	--store-container: #F4F6F9;
-	--store-card-bg: #FAFAFA;
+	--store-container: #EEF3FA;
+	--store-card-bg: #FFFFFF;
 	--store-header-start: #D8E6FD;
 	--store-header-end: #EBF2FD;
-	--store-header-border: rgba(4, 30, 73, 0.04);
+	--store-header-border: rgba(4, 30, 73, 0.08);
 	--store-header-text: #041E49;
 	--store-header-subtext: #415F85;
-	--store-chip-active-bg: #E8F2FF;
+	--store-chip-active-bg: #DCEBFE;
 	--store-chip-active-text: #003355;
-	--store-chip-active-border: #CDE5FF;
-	--store-surface-tint: #F8FAFF;
+	--store-chip-active-border: #B6D4FE;
+	--store-surface-tint: #F0F6FF;
 }
 
 [data-theme="DARK_VELVET"] {
 	--store-accent: #1B4D3E;
 	--store-accent-dark: #113329;
 	--store-teal: #2E7D32;
-	--store-container: #F2F7F4;
-	--store-card-bg: #FCFDFC;
-	--store-header-start: #D1E7DD;
-	--store-header-end: #E6F2EC;
-	--store-header-border: rgba(27, 77, 62, 0.08);
-	--store-header-text: #1B4D3E;
+	--store-container: #E9F3EE;
+	--store-card-bg: #FAFCFB;
+	--store-header-start: #C3E2D3;
+	--store-header-end: #DCEEE5;
+	--store-header-border: rgba(27, 77, 62, 0.14);
+	--store-header-text: #143D30;
 	--store-header-subtext: #2E6B56;
-	--store-chip-active-bg: #D1E7DD;
+	--store-chip-active-bg: #CBE5D8;
 	--store-chip-active-text: #113329;
-	--store-chip-active-border: #A3CFBB;
-	--store-surface-tint: #EDF7F2;
+	--store-chip-active-border: #94C5AE;
+	--store-surface-tint: #E2F0E9;
 }
 
 [data-theme="ROYAL_GOLD"] {
 	--store-accent: #8B0000;
 	--store-accent-dark: #5C0000;
 	--store-teal: #B45309;
-	--store-container: #FAF6F0;
-	--store-card-bg: #FFFDF9;
-	--store-header-start: #FDE68A;
-	--store-header-end: #FEF3C7;
-	--store-header-border: rgba(139, 0, 0, 0.08);
+	--store-container: #F6EFE2;
+	--store-card-bg: #FFFDF8;
+	--store-header-start: #FDE078;
+	--store-header-end: #FEF0B8;
+	--store-header-border: rgba(139, 0, 0, 0.14);
 	--store-header-text: #6B0F1A;
 	--store-header-subtext: #92400E;
-	--store-chip-active-bg: #FEF3C7;
+	--store-chip-active-bg: #FDE68A;
 	--store-chip-active-text: #6B0F1A;
-	--store-chip-active-border: #FCD34D;
-	--store-surface-tint: #FFFBEB;
+	--store-chip-active-border: #F59E0B;
+	--store-surface-tint: #FEF5DF;
 }
 
 [data-theme="HERITAGE_GOLD"] {
 	--store-accent: #B45309;
 	--store-accent-dark: #78350F;
 	--store-teal: #009688;
-	--store-container: #FAF7F2;
+	--store-container: #F5EFE6;
 	--store-card-bg: #FFFDF9;
-	--store-header-start: #FEF3C7;
-	--store-header-end: #FDF8E8;
-	--store-header-border: rgba(120, 53, 15, 0.06);
+	--store-header-start: #FDE68A;
+	--store-header-end: #FEF3C7;
+	--store-header-border: rgba(120, 53, 15, 0.12);
 	--store-header-text: #78350F;
 	--store-header-subtext: #92400E;
-	--store-chip-active-bg: #FEF3C7;
+	--store-chip-active-bg: #FDE68A;
 	--store-chip-active-text: #78350F;
-	--store-chip-active-border: #FDE68A;
-	--store-surface-tint: #FFFBEB;
+	--store-chip-active-border: #F59E0B;
+	--store-surface-tint: #FEF3C7;
 }
 
 [data-theme="ROYAL_NAVY"] {
 	--store-accent: #1D4ED8;
 	--store-accent-dark: #1E3A8A;
 	--store-teal: #0D9488;
-	--store-container: #F8FAFC;
+	--store-container: #EBF1FA;
 	--store-card-bg: #FFFFFF;
-	--store-header-start: #DBEAFE;
-	--store-header-end: #EDF4FE;
-	--store-header-border: rgba(30, 58, 138, 0.06);
+	--store-header-start: #C7DCFE;
+	--store-header-end: #E0ECFF;
+	--store-header-border: rgba(30, 58, 138, 0.12);
 	--store-header-text: #1E3A8A;
 	--store-header-subtext: #2563EB;
 	--store-chip-active-bg: #DBEAFE;
 	--store-chip-active-text: #1E3A8A;
-	--store-chip-active-border: #BFDBFE;
-	--store-surface-tint: #EFF6FF;
+	--store-chip-active-border: #93C5FD;
+	--store-surface-tint: #E0ECFF;
 }
 
 [data-theme="PHILATELIC_CRIMSON"] {
 	--store-accent: #9F1239;
 	--store-accent-dark: #4C0519;
 	--store-teal: #0F766E;
-	--store-container: #FCF7F8;
-	--store-card-bg: #FFFDFD;
-	--store-header-start: #FFE4E6;
-	--store-header-end: #FFF1F3;
-	--store-header-border: rgba(136, 19, 55, 0.06);
+	--store-container: #F8EEF0;
+	--store-card-bg: #FFFCFD;
+	--store-header-start: #FECDD3;
+	--store-header-end: #FFE4E6;
+	--store-header-border: rgba(136, 19, 55, 0.12);
 	--store-header-text: #881337;
 	--store-header-subtext: #9F1239;
 	--store-chip-active-bg: #FFE4E6;
 	--store-chip-active-text: #881337;
-	--store-chip-active-border: #FECDD3;
-	--store-surface-tint: #FFF1F2;
+	--store-chip-active-border: #FDA4AF;
+	--store-surface-tint: #FFE4E8;
 }
 
 [data-theme="MODERN_SLATE"],
@@ -143,15 +143,15 @@
 	--store-accent: #334155;
 	--store-accent-dark: #0F172A;
 	--store-teal: #0D9488;
-	--store-container: #F1F5F9;
-	--store-card-bg: #FAFAFA;
-	--store-header-start: #E2E8F0;
-	--store-header-end: #F1F5F9;
-	--store-header-border: rgba(30, 41, 59, 0.06);
+	--store-container: #E6ECF2;
+	--store-card-bg: #FBFDFF;
+	--store-header-start: #CBD5E1;
+	--store-header-end: #E2E8F0;
+	--store-header-border: rgba(30, 41, 59, 0.12);
 	--store-header-text: #1E293B;
 	--store-header-subtext: #475569;
 	--store-chip-active-bg: #E2E8F0;
-	--store-chip-active-text: #1E293B;
-	--store-chip-active-border: #CBD5E1;
-	--store-surface-tint: #F8FAFC;
+	--store-chip-active-text: #0F172A;
+	--store-chip-active-border: #94A3B8;
+	--store-surface-tint: #F1F5F9;
 }

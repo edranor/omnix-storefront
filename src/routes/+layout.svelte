@@ -74,7 +74,7 @@
 		if (presetDefaults.includes(upperHex)) {
 			return '';
 		}
-		return `--store-accent: ${rawHex};`;
+		return `--store-accent: ${rawHex}; --color-store-accent: ${rawHex};`;
 	});
 </script>
 
@@ -186,15 +186,18 @@
 	</main>
 
 	<!-- Soft Co-Branded Persistent Footer -->
-	<footer class="mt-6 border-t border-stone-200 bg-stone-100/90 text-stone-600">
+	<footer
+		class="mt-6 border-t border-store-chip-border/80 transition-colors duration-200"
+		style="background: linear-gradient(to right, var(--store-header-end, #EBF2FD), var(--store-surface-tint, #F0F6FF)); color: var(--store-header-subtext, #415F85);"
+	>
 		<div class="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-4 py-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
 			<div>
-				<div class="font-semibold text-stone-800">{branding.storeName}</div>
-				<div class="mt-1 text-xs text-stone-500">
-					<a href="/" class="underline hover:text-stone-800">Catalog</a> •
-					<a href="/about" class="underline hover:text-stone-800">About</a> •
-					<a href="/terms" class="underline hover:text-stone-800">Terms &amp; Conditions</a> •
-					<a href="/contact" class="underline hover:text-stone-800">Contact</a>
+				<div class="font-semibold text-store-header-text">{branding.storeName}</div>
+				<div class="mt-1 text-xs text-store-header-subtext">
+					<a href="/" class="underline hover:text-store-header-text">Catalog</a> •
+					<a href="/about" class="underline hover:text-store-header-text">About</a> •
+					<a href="/terms" class="underline hover:text-store-header-text">Terms &amp; Conditions</a> •
+					<a href="/contact" class="underline hover:text-store-header-text">Contact</a>
 				</div>
 			</div>
 
