@@ -10,6 +10,7 @@ import {
 	syncEvents
 } from '$lib/server/db/schema';
 import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
+import { clearCheckoutPresence } from '$lib/server/metrics';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
@@ -216,6 +217,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		text: interpolateEmailTemplate(bodyTpl, placeholders)
 	});
 
+	if (orderRow.customerId) {
+		clearCheckoutPresence(orderRow.customerId);
+	}
 	notifyBackofficeSync('ORDER_UPDATED', orderRow.id);
 
 	const updatedOrder = db.select().from(orders).where(eq(orders.id, orderRow.id)).get()!;

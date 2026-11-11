@@ -36,6 +36,20 @@
 		page.url.pathname.startsWith('/login')
 	);
 
+	let wasInCheckoutRoute = false;
+	$effect(() => {
+		const inCheckoutRoute = page.url.pathname.startsWith('/checkout');
+		if (wasInCheckoutRoute && !inCheckoutRoute && typeof window !== 'undefined') {
+			fetch('/api/checkout/presence', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ itemCount: 0, active: false }),
+				keepalive: true
+			}).catch(() => {});
+		}
+		wasInCheckoutRoute = inCheckoutRoute;
+	});
+
 	function formatCurrency(amount: number, curr: string = 'GBP'): string {
 		const symbols: Record<string, string> = { GBP: '£', USD: '$', EUR: '€' };
 		const sym = symbols[curr] || `${curr} `;

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
 	import { bundleStore } from '$lib/stores/bundleStore';
 	import { formatNumismaticTitle, formatCurrency } from '$lib/utils/numismatics';
 	import { COUNTRIES, EUROPE_CODES } from '$lib/constants/countries';
@@ -133,29 +133,49 @@
 	const amountNeededToMeetMinimum = $derived(Math.max(0, minimumBundleValue - basketSubtotal));
 
 	let presenceTimer: ReturnType<typeof setInterval> | null = null;
+	let isCheckoutMounted = false;
+	let removeWindowUnloadListeners: (() => void) | null = null;
 
 	function sendCheckoutPresence(active = true) {
 		if (typeof window === 'undefined') return;
+		if (active && !isCheckoutMounted) return;
 		const count = active && !completedOrder ? $bundleStore.length : 0;
+		const payload = JSON.stringify({ itemCount: count, active: count > 0 });
 		fetch('/api/checkout/presence', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ itemCount: count, active: count > 0 }),
+			body: payload,
 			keepalive: true
 		}).catch(() => {});
 	}
 
+	function leaveCheckoutPresence() {
+		isCheckoutMounted = false;
+		if (presenceTimer) {
+			clearInterval(presenceTimer);
+			presenceTimer = null;
+		}
+		if (removeWindowUnloadListeners) {
+			removeWindowUnloadListeners();
+			removeWindowUnloadListeners = null;
+		}
+		sendCheckoutPresence(false);
+	}
+
+	beforeNavigate(() => {
+		leaveCheckoutPresence();
+	});
+
 	$effect(() => {
 		const count = $bundleStore.length;
 		const done = Boolean(completedOrder);
-		if (!loadingAccount) {
+		if (!loadingAccount && isCheckoutMounted) {
 			sendCheckoutPresence(!done && count > 0);
 		}
 	});
 
 	onDestroy(() => {
-		if (presenceTimer) clearInterval(presenceTimer);
-		sendCheckoutPresence(false);
+		leaveCheckoutPresence();
 	});
 
 	onMount(async () => {
@@ -167,8 +187,16 @@
 			await goto('/login?redirect=/checkout');
 			return;
 		}
+		isCheckoutMounted = true;
 		sendCheckoutPresence(true);
-		presenceTimer = setInterval(() => sendCheckoutPresence(true), 60_000);
+		presenceTimer = setInterval(() => sendCheckoutPresence(true), 30_000);
+		const handlePageHide = () => leaveCheckoutPresence();
+		window.addEventListener('pagehide', handlePageHide);
+		window.addEventListener('beforeunload', handlePageHide);
+		removeWindowUnloadListeners = () => {
+			window.removeEventListener('pagehide', handlePageHide);
+			window.removeEventListener('beforeunload', handlePageHide);
+		};
 		try {
 			const res = await fetch('/api/account');
 			if (res.ok) {

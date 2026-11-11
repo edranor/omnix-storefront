@@ -11,6 +11,7 @@ import {
 	syncEvents
 } from '$lib/server/db/schema';
 import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
+import { clearCheckoutPresence } from '$lib/server/metrics';
 import { pluginRegistry } from '$lib/server/plugins/PluginRegistry';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
@@ -544,6 +545,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	if (isInvoiceOrder) {
+		clearCheckoutPresence(customerRow.id);
 		const placeholders = {
 			storeName: config.branding.storeName,
 			orderNumber,
@@ -562,6 +564,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		});
 
 		notifyBackofficeSync('ORDER_CREATED', orderId);
+	} else {
+		notifyBackofficeSync('ORDER_UPDATED', orderId);
 	}
 
 	return json(

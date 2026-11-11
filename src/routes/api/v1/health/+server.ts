@@ -13,18 +13,25 @@ export const GET: RequestHandler = async ({ request, platform, url }) => {
 	const metrics = getStorefrontHealthMetrics(db, { forceRefreshSlowMetrics: forceRefresh });
 	const capabilities = await AdapterRegistry.getAllCapabilities();
 
-	return json({
-		status: 'ok',
-		healthStatus: metrics.integrity.overallStatus,
-		service: 'omnix-storefront',
-		version: '1.0.0',
-		timestamp: new Date().toISOString(),
-		listingCount: metrics.catalog.totalListedCount,
-		adapters: capabilities.map((c) => ({
-			adapterId: c.adapterId,
-			displayName: c.displayName,
-			isConfigured: c.isConfigured
-		})),
-		metrics
-	});
+	return json(
+		{
+			status: 'ok',
+			healthStatus: metrics.integrity.overallStatus,
+			service: 'omnix-storefront',
+			version: '1.0.0',
+			timestamp: new Date().toISOString(),
+			listingCount: metrics.catalog.totalListedCount,
+			adapters: capabilities.map((c) => ({
+				adapterId: c.adapterId,
+				displayName: c.displayName,
+				isConfigured: c.isConfigured
+			})),
+			metrics
+		},
+		{
+			headers: {
+				'Cache-Control': 'no-store, no-cache, must-revalidate'
+			}
+		}
+	);
 };
