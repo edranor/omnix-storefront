@@ -4,7 +4,16 @@ import { AdapterRegistry } from '$lib/server/adapters/AdapterRegistry';
 import type { ListingPayload } from '$lib/server/adapters/StoreAdapter';
 import { verifyBearerToken } from '$lib/server/auth/apiAuth';
 import { getDb } from '$lib/server/db';
-import { listings, orderItems, orders, syncEvents } from '$lib/server/db/schema';
+import {
+	customerAddresses,
+	customerSessions,
+	customers,
+	emailVerificationCodes,
+	listings,
+	orderItems,
+	orders,
+	syncEvents
+} from '$lib/server/db/schema';
 import { createUlid } from '$lib/server/utils/ulid';
 import { slugify, deriveListingSlug } from '$lib/utils/slug';
 import { getDisplayFaceValue, formatNumismaticTitle } from '$lib/utils/numismatics';
@@ -211,6 +220,7 @@ export const DELETE: RequestHandler = async ({ request, platform, url }) => {
 	const db = getDb();
 	const purge = url.searchParams.get('purge') === 'true';
 	const purgeOrders = url.searchParams.get('purgeOrders') === 'true';
+	const purgeCustomers = url.searchParams.get('purgeCustomers') === 'true';
 	const now = new Date().toISOString();
 
 	const activeRows = db.select().from(listings).all();
@@ -246,12 +256,22 @@ export const DELETE: RequestHandler = async ({ request, platform, url }) => {
 		clearedOrdersCount = Number(delOrders.changes ?? 0);
 	}
 
+	let clearedCustomersCount = 0;
+	if (purgeCustomers) {
+		db.delete(customerAddresses).run();
+		db.delete(customerSessions).run();
+		db.delete(emailVerificationCodes).run();
+		const delCust = db.delete(customers).run();
+		clearedCustomersCount = Number(delCust.changes ?? 0);
+	}
+
 	invalidateCatalogCache();
 	invalidateSlowMetricsCache();
 
 	return json({
 		clearedCount: activeRows.length,
 		clearedOrdersCount,
+		clearedCustomersCount,
 		status: purge ? 'PURGED' : 'ENDED',
 		timestamp: now
 	});

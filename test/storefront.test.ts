@@ -1,6 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getDb, resetDbForTesting, getStorefrontConfigPayload } from '$lib/server/db';
-import { listings, orderItems, orders, syncEvents } from '$lib/server/db/schema';
+import {
+	customerAddresses,
+	customers,
+	listings,
+	orderItems,
+	orders,
+	syncEvents
+} from '$lib/server/db/schema';
 import { ImageStore } from '$lib/server/storage/ImageStore';
 import { verifyBearerToken, getConfiguredApiKey } from '$lib/server/auth/apiAuth';
 import { AdapterRegistry } from '$lib/server/adapters/AdapterRegistry';
@@ -14,6 +21,7 @@ import { PUT as storefrontPut } from '../src/routes/api/v1/storefront/+server';
 import { POST as batchPost } from '../src/routes/api/v1/listings/batch/+server';
 import { DELETE as listingsDelete } from '../src/routes/api/v1/listings/+server';
 import { DELETE as ordersDelete } from '../src/routes/api/v1/orders/+server';
+import { DELETE as customersDelete } from '../src/routes/api/v1/customers/+server';
 import { POST as inquiriesPost } from '../src/routes/api/inquiries/+server';
 import { GET as syncUpdatesGet } from '../src/routes/api/v1/sync/updates/+server';
 
@@ -802,6 +810,85 @@ describe('Omnix Storefront Core Specifications', () => {
 			expect(delData.status).toBe('PURGED');
 			expect(delData.clearedOrdersCount).toBe(1);
 			expect(db.select().from(orders).all().length).toBe(0);
+		});
+
+		it('optionally flushes customers when purgeCustomers=true is passed', async () => {
+			const db = getDb();
+			const token = getConfiguredApiKey();
+
+			db.insert(customers)
+				.values({
+					id: 'cust_purge_1',
+					email: 'purge@example.com',
+					passwordHash: 'hash',
+					name: 'Purge User',
+					createdAt: new Date().toISOString(),
+					updatedAt: new Date().toISOString()
+				})
+				.run();
+
+			db.insert(customerAddresses)
+				.values({
+					id: 'addr_purge_1',
+					customerId: 'cust_purge_1',
+					recipientName: 'Purge User',
+					line1: '1 High St',
+					city: 'London',
+					postcode: 'SW1A 1AA',
+					createdAt: new Date().toISOString(),
+					updatedAt: new Date().toISOString()
+				})
+				.run();
+
+			expect(db.select().from(customers).all().length).toBe(1);
+			expect(db.select().from(customerAddresses).all().length).toBe(1);
+
+			const purgeRes = await listingsDelete({
+				request: new Request('http://localhost/api/v1/listings?purge=true&purgeCustomers=true', {
+					method: 'DELETE',
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				url: new URL('http://localhost/api/v1/listings?purge=true&purgeCustomers=true')
+			} as any);
+
+			expect(purgeRes.status).toBe(200);
+			const purgeData = await purgeRes.json();
+			expect(purgeData.status).toBe('PURGED');
+			expect(purgeData.clearedCustomersCount).toBe(1);
+			expect(db.select().from(customers).all().length).toBe(0);
+			expect(db.select().from(customerAddresses).all().length).toBe(0);
+		});
+
+		it('allows flushing customers directly via DELETE /api/v1/customers?purge=true', async () => {
+			const db = getDb();
+			const token = getConfiguredApiKey();
+
+			db.insert(customers)
+				.values({
+					id: 'cust_direct_1',
+					email: 'direct@example.com',
+					passwordHash: 'hash',
+					name: 'Direct User',
+					createdAt: new Date().toISOString(),
+					updatedAt: new Date().toISOString()
+				})
+				.run();
+
+			expect(db.select().from(customers).all().length).toBe(1);
+
+			const delRes = await customersDelete({
+				request: new Request('http://localhost/api/v1/customers?purge=true', {
+					method: 'DELETE',
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				url: new URL('http://localhost/api/v1/customers?purge=true')
+			} as any);
+
+			expect(delRes.status).toBe(200);
+			const delData = await delRes.json();
+			expect(delData.status).toBe('PURGED');
+			expect(delData.clearedCustomersCount).toBe(1);
+			expect(db.select().from(customers).all().length).toBe(0);
 		});
 
 		it('returns inquiryDetails for sync events with either nested or flat payloads', async () => {

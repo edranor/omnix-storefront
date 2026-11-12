@@ -5,7 +5,9 @@ import { revokeAllCustomerSessions, toSafeCustomer } from '$lib/server/auth/cust
 import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import {
 	customerAddresses,
+	customerSessions,
 	customers,
+	emailVerificationCodes,
 	listings,
 	orderItems,
 	orders
@@ -158,5 +160,31 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 			...toSafeCustomer(updated),
 			notes: updated.notes ?? null
 		}
+	});
+};
+
+export const DELETE: RequestHandler = async ({ request, platform, url }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	const purge = url.searchParams.get('purge') === 'true';
+	if (!purge) {
+		return json(
+			{ error: 'Bad Request', message: 'Query parameter purge=true is required to flush customers.' },
+			{ status: 400 }
+		);
+	}
+
+	const db = getDb();
+	const deletedAddresses = db.delete(customerAddresses).run();
+	const deletedSessions = db.delete(customerSessions).run();
+	const deletedCodes = db.delete(emailVerificationCodes).run();
+	const deletedCustomers = db.delete(customers).run();
+
+	return json({
+		clearedCustomersCount: Number(deletedCustomers.changes ?? 0),
+		clearedAddressesCount: Number(deletedAddresses.changes ?? 0),
+		status: 'PURGED',
+		timestamp: new Date().toISOString()
 	});
 };
