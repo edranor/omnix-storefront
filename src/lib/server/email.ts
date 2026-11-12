@@ -235,3 +235,44 @@ export async function sendTransactionalEmail(params: {
 		}
 	}
 }
+
+export async function sendTestEmail(recipient: string): Promise<{ success: boolean; message: string; host?: string; port?: number }> {
+	const cleanTo = recipient.trim();
+	if (!cleanTo || !cleanTo.includes('@')) {
+		throw new Error('A valid recipient email address is required.');
+	}
+
+	const smtpConfig = resolveSmtpConfig();
+	if (!smtpConfig) {
+		throw new Error('SMTP is not configured. Please fill in the SMTP Host and credentials in settings.');
+	}
+
+	const transporter = nodemailer.createTransport({
+		host: smtpConfig.host,
+		port: smtpConfig.port,
+		secure: smtpConfig.secure,
+		auth: smtpConfig.auth
+	});
+
+	await transporter.verify();
+
+	const info = await transporter.sendMail({
+		from: smtpConfig.from,
+		to: cleanTo,
+		subject: 'Omnix Storefront — SMTP Test Email',
+		text: `Hello,\n\nThis is a test email sent from your Omnix Storefront to verify SMTP relay functionality.\n\nRelay Host: ${smtpConfig.host}:${smtpConfig.port}\nSecure SSL: ${smtpConfig.secure}\nFrom: ${smtpConfig.from}\nSent At: ${new Date().toISOString()}\n\nIf you received this message, your email configuration is working properly!`
+	});
+
+	lastEmailSentAt = new Date().toISOString();
+	lastEmailError = null;
+
+	console.info(`[Omnix Storefront Email] Successfully sent test email to ${cleanTo} via ${smtpConfig.host}:${smtpConfig.port}`);
+
+	return {
+		success: true,
+		message: `Test email successfully delivered to ${cleanTo} via ${smtpConfig.host}:${smtpConfig.port} (Message ID: ${info.messageId})`,
+		host: smtpConfig.host,
+		port: smtpConfig.port
+	};
+}
+
