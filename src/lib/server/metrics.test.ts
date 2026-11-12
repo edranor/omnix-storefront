@@ -37,6 +37,9 @@ describe('Storefront Health & Dealer Metrics (/api/v1/health)', () => {
 			activeCollectorSessions: 0,
 			verifiedCollectors: 0,
 			soldLast30Days: 0,
+			soldOrdersLast30Days: 0,
+			soldItemsLast30Days: 0,
+			soldRevenueLast30Days: 0,
 			abandonedCheckoutLocks: 0
 		});
 		expect(metrics.catalog.activeCount).toBe(0);
@@ -248,6 +251,9 @@ describe('Storefront Health & Dealer Metrics (/api/v1/health)', () => {
 			activeCollectorSessions: 1,
 			verifiedCollectors: 1,
 			soldLast30Days: 1,
+			soldOrdersLast30Days: 1,
+			soldItemsLast30Days: 0,
+			soldRevenueLast30Days: 46.25,
 			abandonedCheckoutLocks: 2
 		});
 

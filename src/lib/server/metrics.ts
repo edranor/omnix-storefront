@@ -19,6 +19,9 @@ export interface ShopFloorMetrics {
 	activeCollectorSessions: number;
 	verifiedCollectors: number;
 	soldLast30Days: number;
+	soldOrdersLast30Days: number;
+	soldItemsLast30Days: number;
+	soldRevenueLast30Days: number;
 	abandonedCheckoutLocks: number;
 }
 
@@ -416,9 +419,19 @@ export function getStorefrontHealthMetrics(
 			readyToDispatch: sql<number>`coalesce(sum(case when ${schema.orders.status} = 'PAID' then 1 else 0 end), 0)`,
 			awaitingPayment: sql<number>`coalesce(sum(case when ${schema.orders.status} = 'AWAITING_PAYMENT' then 1 else 0 end), 0)`,
 			activeLocks: sql<number>`coalesce(sum(case when ${schema.orders.status} = 'CHECKOUT_LOCK' and (${schema.orders.expiresAt} is null or ${schema.orders.expiresAt} > ${nowIso}) then 1 else 0 end), 0)`,
-			soldLast30Days: sql<number>`coalesce(sum(case when ${schema.orders.status} in ('PAID', 'DISPATCHED') and ${schema.orders.createdAt} >= ${thirtyDaysAgoIso} then 1 else 0 end), 0)`
+			soldLast30Days: sql<number>`coalesce(sum(case when ${schema.orders.status} in ('PAID', 'DISPATCHED') and ${schema.orders.createdAt} >= ${thirtyDaysAgoIso} then 1 else 0 end), 0)`,
+			soldRevenueLast30Days: sql<number>`coalesce(sum(case when ${schema.orders.status} in ('PAID', 'DISPATCHED') and ${schema.orders.createdAt} >= ${thirtyDaysAgoIso} then ${schema.orders.totalAmount} else 0 end), 0)`
 		})
 		.from(schema.orders)
+		.get();
+
+	const orderItemAgg = db
+		.select({
+			soldItemsLast30Days: sql<number>`coalesce(count(${schema.orderItems.id}), 0)`
+		})
+		.from(schema.orderItems)
+		.innerJoin(schema.orders, sql`${schema.orderItems.orderId} = ${schema.orders.id}`)
+		.where(sql`${schema.orders.status} in ('PAID', 'DISPATCHED') and ${schema.orders.createdAt} >= ${thirtyDaysAgoIso}`)
 		.get();
 
 	// 2. Fast Sync Events / Inquiry Metrics
@@ -459,11 +472,18 @@ export function getStorefrontHealthMetrics(
 	const presenceCount = getActiveCheckoutPresenceCount();
 	const activeCollectorsCount = getActiveCollectorPresenceCount();
 
+	const soldOrders = Number(orderAgg?.soldLast30Days ?? 0);
+	const soldItems = Number(orderItemAgg?.soldItemsLast30Days ?? 0);
+	const soldRevenue = Math.round(Number(orderAgg?.soldRevenueLast30Days ?? 0) * 100) / 100;
+
 	const shopFloor: ShopFloorMetrics = {
 		activeCheckoutLocks: Math.max(dbActiveLocks, presenceCount),
 		activeCollectorSessions: activeCollectorsCount,
 		verifiedCollectors: Number(customerAgg?.verifiedCollectors ?? 0),
-		soldLast30Days: Number(orderAgg?.soldLast30Days ?? 0),
+		soldLast30Days: soldOrders,
+		soldOrdersLast30Days: soldOrders,
+		soldItemsLast30Days: soldItems,
+		soldRevenueLast30Days: soldRevenue,
 		abandonedCheckoutLocks: Number(customerAgg?.abandonedCheckoutLocks ?? 0)
 	};
 
