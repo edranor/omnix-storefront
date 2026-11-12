@@ -22,6 +22,7 @@ services:
       - HOST=0.0.0.0
       - DATABASE_URL=/app/data/omnix-storefront.db
       - IMAGE_STORAGE_DIR=/app/data/images
+      - BODY_SIZE_LIMIT=2M
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
