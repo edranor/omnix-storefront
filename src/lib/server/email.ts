@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { getStorefrontConfigPayload } from './db';
 
 export interface DevOutboxEmail {
 	id: string;
@@ -81,10 +82,42 @@ export function resolveSmtpConfig(): {
 	auth?: { user: string; pass: string };
 	from: string;
 } | null {
-	const host = process.env.SMTP_HOST?.trim();
+	let host = process.env.SMTP_HOST?.trim();
+	let port = parseInt(process.env.SMTP_PORT || '587', 10);
+	let secure = process.env.SMTP_SECURE === 'true' || port === 465;
+	let user = process.env.SMTP_USER?.trim();
+	let pass = process.env.SMTP_PASS?.trim();
+	let from = process.env.SMTP_FROM?.trim();
+
+	// Check DB-backed smtpConfig if not fully defined in .env
+	try {
+		const payload = getStorefrontConfigPayload();
+		if (payload.smtpConfig) {
+			if (!host && payload.smtpConfig.host?.trim()) {
+				host = payload.smtpConfig.host.trim();
+			}
+			if (isNaN(port) || port <= 0 || !process.env.SMTP_PORT) {
+				if (payload.smtpConfig.port && payload.smtpConfig.port > 0) {
+					port = payload.smtpConfig.port;
+				}
+			}
+			if (payload.smtpConfig.secure !== undefined && !process.env.SMTP_SECURE) {
+				secure = payload.smtpConfig.secure;
+			}
+			if (!user && payload.smtpConfig.user?.trim()) {
+				user = payload.smtpConfig.user.trim();
+			}
+			if (!pass && payload.smtpConfig.pass?.trim()) {
+				pass = payload.smtpConfig.pass.trim();
+			}
+			if (!from && payload.smtpConfig.from?.trim()) {
+				from = payload.smtpConfig.from.trim();
+			}
+		}
+	} catch {}
+
 	if (!host) return null;
 
-	let port = parseInt(process.env.SMTP_PORT || '587', 10);
 	if (isNaN(port) || port <= 0) port = 587;
 	if (port === 993) {
 		console.warn(
@@ -93,11 +126,13 @@ export function resolveSmtpConfig(): {
 		port = 465;
 	}
 
-	const secure = process.env.SMTP_SECURE === 'true' || port === 465;
-	const user = process.env.SMTP_USER?.trim();
-	const pass = process.env.SMTP_PASS?.trim();
+	if (port === 465) {
+		secure = true;
+	}
 
-	let from = process.env.SMTP_FROM?.trim() || (user ? `Omnix Storefront <${user}>` : 'no-reply@omnix.local');
+	if (!from) {
+		from = user ? `Omnix Storefront <${user}>` : 'no-reply@omnix.local';
+	}
 	if (user && !from.includes('@')) {
 		from = `"${from.replace(/"/g, '')}" <${user}>`;
 	}

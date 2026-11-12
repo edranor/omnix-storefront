@@ -25,6 +25,11 @@ export interface PaymentMethodConfig {
 	enableStripe: boolean;
 	enablePaypal: boolean;
 	enableInvoice: boolean;
+	paypalEnvironment?: 'sandbox' | 'production';
+	paypalClientId?: string;
+	paypalClientSecret?: string;
+	stripePublishableKey?: string;
+	stripeSecretKey?: string;
 }
 
 export const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig = {
@@ -32,6 +37,15 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig = {
 	enablePaypal: true,
 	enableInvoice: true
 };
+
+export interface SmtpServerConfig {
+	host?: string;
+	port?: number;
+	secure?: boolean;
+	user?: string;
+	pass?: string;
+	from?: string;
+}
 
 export interface EmailTemplatesConfig {
 	dispatchedSubject?: string;
@@ -81,6 +95,7 @@ export interface StorefrontConfigPayload {
 	priceBands?: PriceBandConfig[];
 	shippingRates: ShippingRateConfig;
 	paymentMethods?: PaymentMethodConfig;
+	smtpConfig?: SmtpServerConfig;
 	emailTemplates?: EmailTemplatesConfig;
 }
 
@@ -339,6 +354,9 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN payment_methods_json TEXT');
 	} catch {}
 	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN smtp_config_json TEXT');
+	} catch {}
+	try {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN email_templates_json TEXT');
 	} catch {}
 	try {
@@ -389,6 +407,9 @@ export function resetDbForTesting(): BetterSQLite3Database<typeof schema> {
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN payment_methods_json TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN smtp_config_json TEXT');
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN email_templates_json TEXT');
@@ -563,10 +584,23 @@ export function getStorefrontConfigPayload(
 				return {
 					enableStripe: parsed.enableStripe ?? DEFAULT_PAYMENT_METHODS.enableStripe,
 					enablePaypal: parsed.enablePaypal ?? DEFAULT_PAYMENT_METHODS.enablePaypal,
-					enableInvoice: parsed.enableInvoice ?? DEFAULT_PAYMENT_METHODS.enableInvoice
+					enableInvoice: parsed.enableInvoice ?? DEFAULT_PAYMENT_METHODS.enableInvoice,
+					paypalEnvironment: parsed.paypalEnvironment,
+					paypalClientId: parsed.paypalClientId,
+					paypalClientSecret: parsed.paypalClientSecret,
+					stripePublishableKey: parsed.stripePublishableKey,
+					stripeSecretKey: parsed.stripeSecretKey
 				};
 			} catch {
 				return { ...DEFAULT_PAYMENT_METHODS };
+			}
+		})(),
+		smtpConfig: (() => {
+			if (!row.smtpConfigJson) return undefined;
+			try {
+				return JSON.parse(row.smtpConfigJson) as SmtpServerConfig;
+			} catch {
+				return undefined;
 			}
 		})(),
 		emailTemplates: (() => {

@@ -24,6 +24,7 @@ export const storefrontConfig = sqliteTable('storefront_config', {
 	priceBandsJson: text('price_bands_json'),
 	shippingRatesJson: text('shipping_rates_json'),
 	paymentMethodsJson: text('payment_methods_json'),
+	smtpConfigJson: text('smtp_config_json'),
 	emailTemplatesJson: text('email_templates_json'),
 	updatedAt: text('updated_at').notNull()
 });

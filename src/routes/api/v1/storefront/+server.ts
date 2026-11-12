@@ -72,6 +72,12 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 				...body.paymentMethods
 		  }) : null)
 		: undefined;
+	const nextSmtpConfigJson = body.smtpConfig !== undefined
+		? (body.smtpConfig ? JSON.stringify({
+				...current.smtpConfig,
+				...body.smtpConfig
+		  }) : null)
+		: undefined;
 	const nextEmailTemplatesJson = body.emailTemplates !== undefined
 		? (body.emailTemplates ? JSON.stringify({
 				...current.emailTemplates,
@@ -108,6 +114,9 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	}
 	if (nextPaymentMethodsJson !== undefined) {
 		updateValues.paymentMethodsJson = nextPaymentMethodsJson;
+	}
+	if (nextSmtpConfigJson !== undefined) {
+		updateValues.smtpConfigJson = nextSmtpConfigJson;
 	}
 	if (nextEmailTemplatesJson !== undefined) {
 		updateValues.emailTemplatesJson = nextEmailTemplatesJson;

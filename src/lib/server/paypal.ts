@@ -1,46 +1,77 @@
 // ============================================================================
 // PayPal REST API Client (Orders v2 - Standard Checkout)
-// Supports Sandbox and Production
+// Supports Sandbox and Production (configured via Database or .env)
 // ============================================================================
 
-const PAYPAL_ENV = process.env.PAYPAL_ENVIRONMENT || 'sandbox';
-const PAYPAL_BASE_URL =
-	PAYPAL_ENV === 'production'
-		? 'https://api-m.paypal.com'
-		: 'https://api-m.sandbox.paypal.com';
+import { getStorefrontConfigPayload } from './db';
 
-const CLIENT_ID = process.env.PAYPAL_CLIENT_ID || '';
-const CLIENT_SECRET = process.env.PAYPAL_CLIENT_SECRET || '';
+let cachedToken: { token: string; expiresAt: number; key: string } | null = null;
 
-let cachedToken: { token: string; expiresAt: number } | null = null;
+function resolvePayPalConfig(): {
+	environment: 'sandbox' | 'production';
+	baseUrl: string;
+	clientId: string;
+	clientSecret: string;
+} {
+	let env = (process.env.PAYPAL_ENVIRONMENT || '').trim().toLowerCase();
+	let clientId = (process.env.PAYPAL_CLIENT_ID || '').trim();
+	let clientSecret = (process.env.PAYPAL_CLIENT_SECRET || '').trim();
+
+	// Check DB-backed paymentMethods config if not set in .env
+	try {
+		const payload = getStorefrontConfigPayload();
+		if (payload.paymentMethods) {
+			if (!clientId && payload.paymentMethods.paypalClientId?.trim()) {
+				clientId = payload.paymentMethods.paypalClientId.trim();
+			}
+			if (!clientSecret && payload.paymentMethods.paypalClientSecret?.trim()) {
+				clientSecret = payload.paymentMethods.paypalClientSecret.trim();
+			}
+			if (!env && payload.paymentMethods.paypalEnvironment?.trim()) {
+				env = payload.paymentMethods.paypalEnvironment.trim().toLowerCase();
+			}
+		}
+	} catch {}
+
+	const isProd = env === 'production';
+	return {
+		environment: isProd ? 'production' : 'sandbox',
+		baseUrl: isProd ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com',
+		clientId,
+		clientSecret
+	};
+}
 
 export function isPayPalConfigured(): boolean {
-	return Boolean(CLIENT_ID && CLIENT_SECRET);
+	const cfg = resolvePayPalConfig();
+	return Boolean(cfg.clientId && cfg.clientSecret);
 }
 
 export function getPayPalClientId(): string {
-	return CLIENT_ID;
+	return resolvePayPalConfig().clientId;
 }
 
 export function getPayPalEnvironment(): 'sandbox' | 'production' {
-	return PAYPAL_ENV === 'production' ? 'production' : 'sandbox';
+	return resolvePayPalConfig().environment;
 }
 
 /**
  * Fetch OAuth 2.0 Access Token using Client ID and Secret
  */
 async function getAccessToken(): Promise<string> {
-	if (!isPayPalConfigured()) {
+	const cfg = resolvePayPalConfig();
+	if (!cfg.clientId || !cfg.clientSecret) {
 		throw new Error('PayPal credentials (PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET) are not configured.');
 	}
 
+	const cacheKey = `${cfg.clientId}:${cfg.environment}`;
 	const now = Date.now();
-	if (cachedToken && cachedToken.expiresAt > now + 60_000) {
+	if (cachedToken && cachedToken.key === cacheKey && cachedToken.expiresAt > now + 60_000) {
 		return cachedToken.token;
 	}
 
-	const credentials = Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64');
-	const res = await fetch(`${PAYPAL_BASE_URL}/v1/oauth2/token`, {
+	const credentials = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString('base64');
+	const res = await fetch(`${cfg.baseUrl}/v1/oauth2/token`, {
 		method: 'POST',
 		headers: {
 			Authorization: `Basic ${credentials}`,
@@ -57,7 +88,8 @@ async function getAccessToken(): Promise<string> {
 	const data = (await res.json()) as { access_token: string; expires_in: number };
 	cachedToken = {
 		token: data.access_token,
-		expiresAt: now + data.expires_in * 1000
+		expiresAt: now + data.expires_in * 1000,
+		key: cacheKey
 	};
 
 	return cachedToken.token;
@@ -96,7 +128,8 @@ export async function createPayPalOrder(params: CreateOrderParams): Promise<{ id
 		}
 	};
 
-	const res = await fetch(`${PAYPAL_BASE_URL}/v2/checkout/orders`, {
+	const cfg = resolvePayPalConfig();
+	const res = await fetch(`${cfg.baseUrl}/v2/checkout/orders`, {
 		method: 'POST',
 		headers: {
 			Authorization: `Bearer ${token}`,
@@ -127,7 +160,8 @@ export interface CaptureOrderResult {
 export async function capturePayPalOrder(paypalOrderId: string): Promise<CaptureOrderResult> {
 	const token = await getAccessToken();
 
-	const res = await fetch(`${PAYPAL_BASE_URL}/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}/capture`, {
+	const cfg = resolvePayPalConfig();
+	const res = await fetch(`${cfg.baseUrl}/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}/capture`, {
 		method: 'POST',
 		headers: {
 			Authorization: `Bearer ${token}`,
