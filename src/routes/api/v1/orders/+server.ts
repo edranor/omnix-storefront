@@ -6,6 +6,7 @@ import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import { listings, orderItems, orders } from '$lib/server/db/schema';
 import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
 import { sendCommercialInvoiceEmail } from '$lib/server/invoicing';
+import { invalidateSlowMetricsCache } from '$lib/server/metrics';
 
 export const GET: RequestHandler = async ({ request, platform }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -164,5 +165,30 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 			...updated,
 			items
 		}
+	});
+};
+
+export const DELETE: RequestHandler = async ({ request, platform, url }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	const purge = url.searchParams.get('purge') === 'true';
+	if (!purge) {
+		return json(
+			{ error: 'Bad Request', message: 'Query parameter purge=true is required to flush orders.' },
+			{ status: 400 }
+		);
+	}
+
+	const db = getDb();
+	const deletedItems = db.delete(orderItems).run();
+	const deletedOrders = db.delete(orders).run();
+	invalidateSlowMetricsCache();
+
+	return json({
+		clearedOrdersCount: Number(deletedOrders.changes ?? 0),
+		clearedItemsCount: Number(deletedItems.changes ?? 0),
+		status: 'PURGED',
+		timestamp: new Date().toISOString()
 	});
 };

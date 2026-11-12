@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getDb, resetDbForTesting, getStorefrontConfigPayload } from '$lib/server/db';
-import { listings, syncEvents } from '$lib/server/db/schema';
+import { listings, orderItems, orders, syncEvents } from '$lib/server/db/schema';
 import { ImageStore } from '$lib/server/storage/ImageStore';
 import { verifyBearerToken, getConfiguredApiKey } from '$lib/server/auth/apiAuth';
 import { AdapterRegistry } from '$lib/server/adapters/AdapterRegistry';
@@ -13,6 +13,7 @@ import { computePriceFacets, PRESET_PRICE_TIERS, type PriceBandConfig } from '$l
 import { PUT as storefrontPut } from '../src/routes/api/v1/storefront/+server';
 import { POST as batchPost } from '../src/routes/api/v1/listings/batch/+server';
 import { DELETE as listingsDelete } from '../src/routes/api/v1/listings/+server';
+import { DELETE as ordersDelete } from '../src/routes/api/v1/orders/+server';
 import { POST as inquiriesPost } from '../src/routes/api/inquiries/+server';
 import { GET as syncUpdatesGet } from '../src/routes/api/v1/sync/updates/+server';
 
@@ -705,6 +706,102 @@ describe('Omnix Storefront Core Specifications', () => {
 			expect(purgeData.status).toBe('PURGED');
 			expect(purgeData.clearedCount).toBe(3);
 			expect(db.select().from(listings).all().length).toBe(0);
+		});
+
+		it('optionally flushes orders when purgeOrders=true is passed', async () => {
+			const db = getDb();
+			const token = getConfiguredApiKey();
+
+			// Insert a test order and order item
+			db.insert(orders)
+				.values({
+					id: 'ord_test_purge_1',
+					orderNumber: 'ORD-TEST-PURGE-1',
+					customerId: 'cust_1',
+					customerEmail: 'test@example.com',
+					customerName: 'Test Customer',
+					status: 'PAID',
+					paymentMethod: 'INVOICE',
+					subtotalAmount: 10.0,
+					shippingOptionId: 'std',
+					shippingLabel: 'Standard',
+					shippingAmount: 2.0,
+					totalAmount: 12.0,
+					shippingAddressJson: '{}',
+					createdAt: new Date().toISOString(),
+					updatedAt: new Date().toISOString()
+				})
+				.run();
+
+			db.insert(orderItems)
+				.values({
+					id: 'item_test_purge_1',
+					orderId: 'ord_test_purge_1',
+					inventoryItemId: 'inv_1',
+					title: 'Test Coin',
+					price: 10.0
+				})
+				.run();
+
+			expect(db.select().from(orders).all().length).toBe(1);
+			expect(db.select().from(orderItems).all().length).toBe(1);
+
+			// Call DELETE /api/v1/listings?purge=true&purgeOrders=true
+			const purgeRes = await listingsDelete({
+				request: new Request('http://localhost/api/v1/listings?purge=true&purgeOrders=true', {
+					method: 'DELETE',
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				url: new URL('http://localhost/api/v1/listings?purge=true&purgeOrders=true')
+			} as any);
+
+			expect(purgeRes.status).toBe(200);
+			const purgeData = await purgeRes.json();
+			expect(purgeData.status).toBe('PURGED');
+			expect(purgeData.clearedOrdersCount).toBe(1);
+			expect(db.select().from(orders).all().length).toBe(0);
+			expect(db.select().from(orderItems).all().length).toBe(0);
+		});
+
+		it('allows flushing orders directly via DELETE /api/v1/orders?purge=true', async () => {
+			const db = getDb();
+			const token = getConfiguredApiKey();
+
+			db.insert(orders)
+				.values({
+					id: 'ord_direct_1',
+					orderNumber: 'ORD-DIRECT-1',
+					customerId: 'cust_1',
+					customerEmail: 'test@example.com',
+					customerName: 'Test Customer',
+					status: 'DISPATCHED',
+					paymentMethod: 'PAYPAL',
+					subtotalAmount: 5.0,
+					shippingOptionId: 'std',
+					shippingLabel: 'Standard',
+					shippingAmount: 1.0,
+					totalAmount: 6.0,
+					shippingAddressJson: '{}',
+					createdAt: new Date().toISOString(),
+					updatedAt: new Date().toISOString()
+				})
+				.run();
+
+			expect(db.select().from(orders).all().length).toBe(1);
+
+			const delRes = await ordersDelete({
+				request: new Request('http://localhost/api/v1/orders?purge=true', {
+					method: 'DELETE',
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				url: new URL('http://localhost/api/v1/orders?purge=true')
+			} as any);
+
+			expect(delRes.status).toBe(200);
+			const delData = await delRes.json();
+			expect(delData.status).toBe('PURGED');
+			expect(delData.clearedOrdersCount).toBe(1);
+			expect(db.select().from(orders).all().length).toBe(0);
 		});
 
 		it('returns inquiryDetails for sync events with either nested or flat payloads', async () => {
