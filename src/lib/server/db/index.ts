@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import * as schema from './schema';
 import { slugify } from '../../utils/slug';
+import { decryptPayload, encryptPayload, isEncrypted } from '../security/encryption';
 import type { PriceBandConfig } from '../../utils/priceBands';
 export type { PriceBandConfig } from '../../utils/priceBands';
 import {
@@ -553,6 +554,13 @@ export function ensureDefaultStorefrontConfig(db: BetterSQLite3Database<typeof s
 		if (!existing.aboutMarkdown) {
 			updates.aboutMarkdown = DEFAULT_STOREFRONT_CONFIG.aboutPage.bodyMarkdown;
 		}
+		// Migrate legacy unencrypted sensitive credentials to AES-256-GCM
+		if (existing.paymentMethodsJson && !isEncrypted(existing.paymentMethodsJson)) {
+			updates.paymentMethodsJson = encryptPayload(existing.paymentMethodsJson);
+		}
+		if (existing.smtpConfigJson && !isEncrypted(existing.smtpConfigJson)) {
+			updates.smtpConfigJson = encryptPayload(existing.smtpConfigJson);
+		}
 		if (Object.keys(updates).length > 0) {
 			updates.updatedAt = new Date().toISOString();
 			db.update(schema.storefrontConfig)
@@ -607,7 +615,9 @@ export function getStorefrontConfigPayload(
 				return { ...DEFAULT_PAYMENT_METHODS };
 			}
 			try {
-				const parsed = JSON.parse(row.paymentMethodsJson) as Partial<PaymentMethodConfig>;
+				const decrypted = decryptPayload(row.paymentMethodsJson);
+				if (!decrypted) return { ...DEFAULT_PAYMENT_METHODS };
+				const parsed = JSON.parse(decrypted) as Partial<PaymentMethodConfig>;
 				return {
 					enableStripe: parsed.enableStripe ?? DEFAULT_PAYMENT_METHODS.enableStripe,
 					enablePaypal: parsed.enablePaypal ?? DEFAULT_PAYMENT_METHODS.enablePaypal,
@@ -616,7 +626,16 @@ export function getStorefrontConfigPayload(
 					paypalClientId: parsed.paypalClientId,
 					paypalClientSecret: parsed.paypalClientSecret,
 					stripePublishableKey: parsed.stripePublishableKey,
-					stripeSecretKey: parsed.stripeSecretKey
+					stripeSecretKey: parsed.stripeSecretKey,
+					invoicePrefix: parsed.invoicePrefix ?? DEFAULT_PAYMENT_METHODS.invoicePrefix,
+					invoiceDueDays: parsed.invoiceDueDays ?? DEFAULT_PAYMENT_METHODS.invoiceDueDays,
+					invoiceVatNumber: parsed.invoiceVatNumber,
+					bankName: parsed.bankName ?? DEFAULT_PAYMENT_METHODS.bankName,
+					bankAccountName: parsed.bankAccountName ?? DEFAULT_PAYMENT_METHODS.bankAccountName,
+					bankSortCode: parsed.bankSortCode ?? DEFAULT_PAYMENT_METHODS.bankSortCode,
+					bankAccountNumber: parsed.bankAccountNumber ?? DEFAULT_PAYMENT_METHODS.bankAccountNumber,
+					bankIban: parsed.bankIban,
+					invoiceFooterNote: parsed.invoiceFooterNote ?? DEFAULT_PAYMENT_METHODS.invoiceFooterNote
 				};
 			} catch {
 				return { ...DEFAULT_PAYMENT_METHODS };
@@ -625,7 +644,9 @@ export function getStorefrontConfigPayload(
 		smtpConfig: (() => {
 			if (!row.smtpConfigJson) return undefined;
 			try {
-				return JSON.parse(row.smtpConfigJson) as SmtpServerConfig;
+				const decrypted = decryptPayload(row.smtpConfigJson);
+				if (!decrypted) return undefined;
+				return JSON.parse(decrypted) as SmtpServerConfig;
 			} catch {
 				return undefined;
 			}

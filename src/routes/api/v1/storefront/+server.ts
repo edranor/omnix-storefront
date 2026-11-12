@@ -9,6 +9,7 @@ import {
 } from '$lib/server/db';
 import { storefrontConfig } from '$lib/server/db/schema';
 import { pluginRegistry } from '$lib/server/plugins/PluginRegistry';
+import { encryptPayload } from '$lib/server/security/encryption';
 
 export const GET: RequestHandler = async ({ request, platform }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -114,10 +115,10 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 		updateValues.shippingRatesJson = nextShippingRatesJson;
 	}
 	if (nextPaymentMethodsJson !== undefined) {
-		updateValues.paymentMethodsJson = nextPaymentMethodsJson;
+		updateValues.paymentMethodsJson = encryptPayload(nextPaymentMethodsJson);
 	}
 	if (nextSmtpConfigJson !== undefined) {
-		updateValues.smtpConfigJson = nextSmtpConfigJson;
+		updateValues.smtpConfigJson = encryptPayload(nextSmtpConfigJson);
 	}
 	if (nextEmailTemplatesJson !== undefined) {
 		updateValues.emailTemplatesJson = nextEmailTemplatesJson;
