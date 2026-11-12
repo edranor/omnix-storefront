@@ -1,5 +1,5 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { and, count, eq, or } from 'drizzle-orm';
+import { and, count, eq, like, or } from 'drizzle-orm';
 import { expireStaleCheckoutLocks } from '$lib/server/auth/customerAuth';
 import { DEFAULT_PAYMENT_METHODS, getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import {
@@ -19,9 +19,23 @@ import { formatNumismaticTitle } from '$lib/utils/numismatics';
 
 function generateOrderNumber(db: ReturnType<typeof getDb>): string {
 	const year = new Date().getUTCFullYear();
-	const countResult = db.select({ total: count() }).from(orders).get();
-	const countVal = (countResult?.total ?? 0) + 1;
-	return `ORD-${year}-${String(countVal).padStart(4, '0')}`;
+	const prefix = `ORD-${year}-`;
+	const matchingOrders = db
+		.select({ orderNumber: orders.orderNumber })
+		.from(orders)
+		.where(like(orders.orderNumber, `${prefix}%`))
+		.all();
+
+	let maxSeq = 0;
+	for (const row of matchingOrders) {
+		const seqPart = row.orderNumber.slice(prefix.length);
+		const num = parseInt(seqPart, 10);
+		if (!isNaN(num) && num > maxSeq) {
+			maxSeq = num;
+		}
+	}
+
+	return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
 }
 
 export const POST: RequestHandler = async ({ request, locals }) => {
