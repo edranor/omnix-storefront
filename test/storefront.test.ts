@@ -65,6 +65,22 @@ describe('Omnix Storefront Core Specifications', () => {
 			const result = verifyBearerToken(authReq);
 			expect(result.valid).toBe(true);
 		});
+
+		it('accepts PULSE_API_KEY only when allowPulseToken is enabled', () => {
+			const pulseToken = 'pulse_read_only_secret_token_123';
+			const env = { PULSE_API_KEY: pulseToken };
+			const req = new Request('http://localhost/api/v1/health', {
+				headers: { Authorization: `Bearer ${pulseToken}` }
+			});
+
+			// Standard endpoint: rejected
+			const normalResult = verifyBearerToken(req, env);
+			expect(normalResult.valid).toBe(false);
+
+			// Health endpoint with allowPulseToken: accepted
+			const pulseResult = verifyBearerToken(req, env, { allowPulseToken: true });
+			expect(pulseResult.valid).toBe(true);
+		});
 	});
 
 	describe('Content-Addressed Image Store (SHA-256)', () => {

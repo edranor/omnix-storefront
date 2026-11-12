@@ -23,9 +23,27 @@ export function getConfiguredApiKey(platformEnv?: Record<string, unknown>): stri
 	return envKey.trim();
 }
 
+export function getConfiguredPulseApiKey(platformEnv?: Record<string, unknown>): string | undefined {
+	loadLocalEnvFiles();
+	const key =
+		(platformEnv?.PULSE_API_KEY as string | undefined) ||
+		process.env.PULSE_API_KEY;
+	return key?.trim() || undefined;
+}
+
+function safeCompareTokens(provided: string, expected: string): boolean {
+	const providedBuf = Buffer.from(provided, 'utf8');
+	const expectedBuf = Buffer.from(expected, 'utf8');
+	if (providedBuf.length !== expectedBuf.length) {
+		return false;
+	}
+	return timingSafeEqual(providedBuf, expectedBuf);
+}
+
 export function verifyBearerToken(
 	request: Request,
-	platformEnv?: Record<string, unknown>
+	platformEnv?: Record<string, unknown>,
+	options?: { allowPulseToken?: boolean }
 ): { valid: boolean; errorResponse?: Response } {
 	const authHeader = request.headers.get('authorization') || request.headers.get('Authorization');
 	if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -52,21 +70,22 @@ export function verifyBearerToken(
 		};
 	}
 
-	const providedBuf = Buffer.from(providedToken, 'utf8');
-	const expectedBuf = Buffer.from(expectedToken, 'utf8');
-
-	if (
-		providedBuf.length !== expectedBuf.length ||
-		!timingSafeEqual(providedBuf, expectedBuf)
-	) {
-		return {
-			valid: false,
-			errorResponse: json(
-				{ error: 'Unauthorized', message: 'Invalid Bearer API token' },
-				{ status: 401 }
-			)
-		};
+	if (safeCompareTokens(providedToken, expectedToken)) {
+		return { valid: true };
 	}
 
-	return { valid: true };
+	if (options?.allowPulseToken) {
+		const pulseToken = getConfiguredPulseApiKey(platformEnv);
+		if (pulseToken && safeCompareTokens(providedToken, pulseToken)) {
+			return { valid: true };
+		}
+	}
+
+	return {
+		valid: false,
+		errorResponse: json(
+			{ error: 'Unauthorized', message: 'Invalid Bearer API token' },
+			{ status: 401 }
+		)
+	};
 }

@@ -5,7 +5,7 @@ import { getDb } from '$lib/server/db';
 import { getStorefrontHealthMetrics } from '$lib/server/metrics';
 
 export const GET: RequestHandler = async ({ request, platform, url }) => {
-	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined, { allowPulseToken: true });
 	if (!auth.valid) return auth.errorResponse!;
 
 	const db = getDb();
