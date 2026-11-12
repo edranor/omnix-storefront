@@ -532,6 +532,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			}
 		});
 	} catch (err: any) {
+		console.error('[Checkout Error]', err);
 		if (err?.message === 'CONFLICT_LISTING_UNAVAILABLE') {
 			return json(
 				{
@@ -541,7 +542,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				{ status: 409 }
 			);
 		}
-		throw err;
+		return json(
+			{
+				error: 'InternalError',
+				message: err?.message || 'Failed to process checkout order.'
+			},
+			{ status: 500 }
+		);
 	}
 
 	if (isInvoiceOrder) {
