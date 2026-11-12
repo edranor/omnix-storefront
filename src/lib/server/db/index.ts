@@ -30,12 +30,30 @@ export interface PaymentMethodConfig {
 	paypalClientSecret?: string;
 	stripePublishableKey?: string;
 	stripeSecretKey?: string;
+	// Invoicing & Bank Remittance
+	invoicePrefix?: string;
+	invoiceDueDays?: number;
+	invoiceVatNumber?: string;
+	bankName?: string;
+	bankAccountName?: string;
+	bankSortCode?: string;
+	bankAccountNumber?: string;
+	bankIban?: string;
+	invoiceFooterNote?: string;
 }
 
 export const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig = {
 	enableStripe: true,
 	enablePaypal: true,
-	enableInvoice: true
+	enableInvoice: true,
+	invoicePrefix: 'INV-',
+	invoiceDueDays: 7,
+	bankName: 'Barclays Bank UK',
+	bankAccountName: 'Coins on a Budget',
+	bankSortCode: '20-00-00',
+	bankAccountNumber: '12345678',
+	invoiceFooterNote:
+		'Payment is due within 7 days of invoice date. Please quote your Order Reference on payment transfer.'
 };
 
 export interface SmtpServerConfig {

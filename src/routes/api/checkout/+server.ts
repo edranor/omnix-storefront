@@ -11,6 +11,7 @@ import {
 	syncEvents
 } from '$lib/server/db/schema';
 import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
+import { sendCommercialInvoiceEmail } from '$lib/server/invoicing';
 import { clearCheckoutPresence } from '$lib/server/metrics';
 import { pluginRegistry } from '$lib/server/plugins/PluginRegistry';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
@@ -469,7 +470,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 					currency,
 					shippingAddressJson: JSON.stringify(shippingAddress),
 					customerNote: body.customerNote?.trim() || null,
-					invoiceSentAt: null,
+					invoiceSentAt: isInvoiceOrder ? nowIso : null,
 					paidAt: null,
 					dispatchedAt: null,
 					trackingNumber: null,
@@ -567,23 +568,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	if (isInvoiceOrder) {
 		clearCheckoutPresence(customerRow.id);
-		const placeholders = {
-			storeName: config.branding.storeName,
-			orderNumber,
-			customerName: customerRow.name,
-			itemCount: resolvedListings.length,
-			taxAmount: taxAmount.toFixed(2),
-			taxLabel,
-			totalAmount: totalAmount.toFixed(2)
-		};
-		const subTpl = config.emailTemplates?.invoiceSubject || `${config.branding.storeName} — Invoice Order Received (${orderNumber})`;
-		const bodyTpl = config.emailTemplates?.invoiceBody || `Hello ${customerRow.name},\n\nThank you for your order ${orderNumber} (${resolvedListings.length} item(s), Total: £${totalAmount.toFixed(2)}).\n\nYour items are reserved while we prepare and send your invoice.\n\nBest regards,\n${config.branding.storeName}`;
-		await sendTransactionalEmail({
-			to: customerRow.email,
-			subject: interpolateEmailTemplate(subTpl, placeholders),
-			text: interpolateEmailTemplate(bodyTpl, placeholders)
-		});
-
+		try {
+			await sendCommercialInvoiceEmail(orderId, db);
+		} catch (err) {
+			console.error('[Invoice Email Error]', err);
+		}
 		notifyBackofficeSync('ORDER_CREATED', orderId);
 	} else {
 		notifyBackofficeSync('ORDER_UPDATED', orderId);

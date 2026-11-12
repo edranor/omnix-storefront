@@ -6,6 +6,7 @@ export interface DevOutboxEmail {
 	to: string;
 	subject: string;
 	text: string;
+	html?: string;
 	verificationCode?: string;
 	createdAt: string;
 }
@@ -150,6 +151,7 @@ export async function sendTransactionalEmail(params: {
 	to: string;
 	subject: string;
 	text: string;
+	html?: string;
 	verificationCode?: string;
 }): Promise<void> {
 	const entry: DevOutboxEmail = {
@@ -157,6 +159,7 @@ export async function sendTransactionalEmail(params: {
 		to: params.to.trim(),
 		subject: params.subject,
 		text: params.text,
+		html: params.html,
 		verificationCode: params.verificationCode,
 		createdAt: new Date().toISOString()
 	};
@@ -190,7 +193,8 @@ export async function sendTransactionalEmail(params: {
 				from: smtpConfig.from,
 				to: entry.to,
 				subject: entry.subject,
-				text: entry.text
+				text: entry.text,
+				...(entry.html ? { html: entry.html } : {})
 			});
 			lastEmailSentAt = entry.createdAt;
 			lastEmailError = null;

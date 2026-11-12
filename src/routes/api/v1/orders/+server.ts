@@ -5,6 +5,7 @@ import { expireStaleCheckoutLocks } from '$lib/server/auth/customerAuth';
 import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import { listings, orderItems, orders } from '$lib/server/db/schema';
 import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
+import { sendCommercialInvoiceEmail } from '$lib/server/invoicing';
 
 export const GET: RequestHandler = async ({ request, platform }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -148,22 +149,12 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 			subject: interpolateEmailTemplate(subTpl, placeholders),
 			text: interpolateEmailTemplate(bodyTpl, placeholders)
 		});
-	} else if (body.invoiceSent && !existing.invoiceSentAt) {
-		const placeholders = {
-			storeName: config.branding.storeName,
-			orderNumber: existing.orderNumber,
-			customerName: existing.customerName,
-			taxAmount: (existing.taxAmount ?? 0).toFixed(2),
-			taxLabel: existing.taxLabel ?? 'Exempt',
-			totalAmount: existing.totalAmount.toFixed(2)
-		};
-		const subTpl = config.emailTemplates?.invoiceSubject || `${config.branding.storeName} — Invoice for Order ${existing.orderNumber}`;
-		const bodyTpl = config.emailTemplates?.invoiceBody || `Hello {customerName},\n\nYour invoice for Order {orderNumber} (Total: £{totalAmount}) has been issued.\n\nBest regards,\n{storeName}`;
-		await sendTransactionalEmail({
-			to: existing.customerEmail,
-			subject: interpolateEmailTemplate(subTpl, placeholders),
-			text: interpolateEmailTemplate(bodyTpl, placeholders)
-		});
+	} else if (body.invoiceSent) {
+		try {
+			await sendCommercialInvoiceEmail(existing.id, db);
+		} catch (err) {
+			console.error('[Invoice Email Error]', err);
+		}
 	}
 
 	const updated = db.select().from(orders).where(eq(orders.id, existing.id)).get()!;
