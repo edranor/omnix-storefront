@@ -89,6 +89,7 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	const updateValues: Record<string, any> = {
 		storeName: nextBranding.storeName,
 		tagline: nextBranding.tagline,
+		publicUrl: nextBranding.publicUrl !== undefined ? (nextBranding.publicUrl?.trim() || null) : current.branding.publicUrl ?? null,
 		logoImageHash: nextBranding.logoImageHash ?? null,
 		heroBannerImageHash: nextBranding.heroBannerImageHash ?? null,
 		themePreset: nextBranding.themePreset,

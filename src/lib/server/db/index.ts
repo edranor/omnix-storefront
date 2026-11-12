@@ -62,6 +62,7 @@ export interface StorefrontConfigPayload {
 	branding: {
 		storeName: string;
 		tagline: string;
+		publicUrl?: string | null;
 		logoImageHash: string | null;
 		heroBannerImageHash: string | null;
 		themePreset:
@@ -103,6 +104,7 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfigPayload = {
 	branding: {
 		storeName: 'Omnix Storefront',
 		tagline: 'Numismatics & Collectables Showcase',
+		publicUrl: null,
 		logoImageHash: null,
 		heroBannerImageHash: null,
 		themePreset: 'OMNIX_CLASSIC',
@@ -339,6 +341,9 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
 	sqliteInstance.pragma('busy_timeout = 5000');
 	sqliteInstance.exec(INIT_SQL);
 	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN public_url TEXT');
+	} catch {}
+	try {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN about_headline TEXT');
 	} catch {}
 	try {
@@ -393,6 +398,9 @@ export function resetDbForTesting(): BetterSQLite3Database<typeof schema> {
 	}
 	sqliteInstance = new Database(':memory:');
 	sqliteInstance.exec(INIT_SQL);
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN public_url TEXT');
+	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN about_headline TEXT');
 	} catch {}
@@ -551,6 +559,7 @@ export function getStorefrontConfigPayload(
 		branding: {
 			storeName: row.storeName,
 			tagline: row.tagline,
+			publicUrl: row.publicUrl ?? null,
 			logoImageHash: row.logoImageHash ?? null,
 			heroBannerImageHash: row.heroBannerImageHash ?? null,
 			themePreset: (row.themePreset as StorefrontConfigPayload['branding']['themePreset']) || 'HERITAGE_GOLD',

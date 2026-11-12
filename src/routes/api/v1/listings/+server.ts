@@ -9,6 +9,7 @@ import { createUlid } from '$lib/server/utils/ulid';
 import { slugify, deriveListingSlug } from '$lib/utils/slug';
 import { getDisplayFaceValue, formatNumismaticTitle } from '$lib/utils/numismatics';
 import { invalidateCatalogCache } from '$lib/server/catalogCache';
+import { getPublicStorefrontUrl } from '$lib/server/url';
 
 export const GET: RequestHandler = async ({ request, platform, url }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -25,10 +26,7 @@ export const GET: RequestHandler = async ({ request, platform, url }) => {
 				.all()
 		: db.select().from(listings).orderBy(desc(listings.updatedAt)).all();
 
-	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
-		/\/$/,
-		''
-	);
+	const baseUrl = getPublicStorefrontUrl(request);
 
 	return json({
 		listings: rows.map((r) => {
@@ -190,10 +188,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 
 	invalidateCatalogCache();
 
-	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
-		/\/$/,
-		''
-	);
+	const baseUrl = getPublicStorefrontUrl(request);
 
 	return json(
 		{

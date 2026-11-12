@@ -3,6 +3,7 @@ import { getDb } from '../db';
 import { listings, syncEvents } from '../db/schema';
 import { createUlid } from '../utils/ulid';
 import { slugify, deriveListingSlug } from '../../utils/slug';
+import { getPublicStorefrontUrl } from '../url';
 import type {
 	ChannelListingResult,
 	InquiryDetails,
@@ -42,10 +43,7 @@ export class ShowcaseAdapter implements StoreAdapter {
 
 	async publishListing(payload: ListingPayload): Promise<ChannelListingResult> {
 		const listingId = payload.storefrontListingId || `lst_${payload.inventoryItemId.slice(0, 10)}`;
-		const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
-			/\/$/,
-			''
-		);
+		const baseUrl = getPublicStorefrontUrl();
 		const slug = payload.slug || deriveListingSlug(payload.item) || slugify(payload.item.title);
 		return {
 			channel: 'showcase',
@@ -59,10 +57,7 @@ export class ShowcaseAdapter implements StoreAdapter {
 		payload: ListingPayload
 	): Promise<ChannelListingResult> {
 		const listingId = payload.storefrontListingId || externalListingId;
-		const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
-			/\/$/,
-			''
-		);
+		const baseUrl = getPublicStorefrontUrl();
 		const slug = payload.slug || deriveListingSlug(payload.item) || slugify(payload.item.title);
 		return {
 			channel: 'showcase',

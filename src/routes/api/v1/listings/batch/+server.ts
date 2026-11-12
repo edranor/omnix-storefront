@@ -8,6 +8,7 @@ import { listings, syncEvents } from '$lib/server/db/schema';
 import { createUlid } from '$lib/server/utils/ulid';
 import { slugify, deriveListingSlug } from '$lib/utils/slug';
 import { getDisplayFaceValue, formatNumismaticTitle } from '$lib/utils/numismatics';
+import { getPublicStorefrontUrl } from '$lib/server/url';
 import { invalidateCatalogCache } from '$lib/server/catalogCache';
 
 export const POST: RequestHandler = async ({ request, platform }) => {
@@ -39,10 +40,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	}
 
 	const db = getDb();
-	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
-		/\/$/,
-		''
-	);
+	const baseUrl = getPublicStorefrontUrl(request);
 	const now = new Date().toISOString();
 
 	interface ValidOp {

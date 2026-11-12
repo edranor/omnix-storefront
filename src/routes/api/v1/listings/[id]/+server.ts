@@ -7,6 +7,7 @@ import { getDb } from '$lib/server/db';
 import { listings } from '$lib/server/db/schema';
 import { slugify, deriveListingSlug } from '$lib/utils/slug';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
+import { getPublicStorefrontUrl } from '$lib/server/url';
 import { invalidateCatalogCache } from '$lib/server/catalogCache';
 
 function findListingByIdOrInventoryId(idParam: string) {
@@ -33,10 +34,7 @@ export const GET: RequestHandler = async ({ request, platform, params }) => {
 		return json({ error: 'Not Found', message: 'Listing not found' }, { status: 404 });
 	}
 
-	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
-		/\/$/,
-		''
-	);
+	const baseUrl = getPublicStorefrontUrl(request);
 
 	const item = JSON.parse(row.itemJson);
 	if (item?.title) {
@@ -137,10 +135,7 @@ export const PUT: RequestHandler = async ({ request, platform, params }) => {
 
 	invalidateCatalogCache();
 
-	const baseUrl = (process.env.PUBLIC_STOREFRONT_URL || 'https://coins.example.co.uk').replace(
-		/\/$/,
-		''
-	);
+	const baseUrl = getPublicStorefrontUrl(request);
 
 	return json({
 		storefrontListingId: existing.id,

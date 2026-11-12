@@ -4,6 +4,7 @@ export const storefrontConfig = sqliteTable('storefront_config', {
 	id: integer('id').primaryKey(),
 	storeName: text('store_name').notNull(),
 	tagline: text('tagline').notNull(),
+	publicUrl: text('public_url'),
 	logoImageHash: text('logo_image_hash'),
 	heroBannerImageHash: text('hero_banner_image_hash'),
 	themePreset: text('theme_preset').notNull().default('OMNIX_CLASSIC'),
