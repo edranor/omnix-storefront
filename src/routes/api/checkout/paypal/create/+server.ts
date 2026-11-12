@@ -1,0 +1,74 @@
+import { json } from '@sveltejs/kit';
+import type { RequestHandler } from './$types';
+import { getDb } from '$lib/server/db';
+import { orders } from '$lib/server/db/schema';
+import { eq } from 'drizzle-orm';
+import { isPayPalConfigured, createPayPalOrder } from '$lib/server/paypal';
+
+export const POST: RequestHandler = async ({ request, locals }) => {
+	if (!locals.customer) {
+		return json({ error: 'Unauthorized', message: 'Authentication required.' }, { status: 401 });
+	}
+
+	let body: { orderId?: string } = {};
+	try {
+		body = await request.json();
+	} catch {
+		return json({ error: 'Bad Request', message: 'Invalid JSON body.' }, { status: 400 });
+	}
+
+	if (!body.orderId) {
+		return json({ error: 'Bad Request', message: 'Missing orderId.' }, { status: 400 });
+	}
+
+	const db = getDb();
+	const orderRow = db.select().from(orders).where(eq(orders.id, body.orderId)).get();
+	if (!orderRow) {
+		return json({ error: 'NotFound', message: 'Order not found.' }, { status: 404 });
+	}
+
+	if (orderRow.customerId !== locals.customer.id) {
+		return json({ error: 'Forbidden', message: 'Order does not belong to current user.' }, { status: 403 });
+	}
+
+	if (orderRow.status !== 'CHECKOUT_LOCK') {
+		return json(
+			{ error: 'Conflict', message: `Order cannot be paid (current status: ${orderRow.status}).` },
+			{ status: 409 }
+		);
+	}
+
+	if (orderRow.paymentMethod !== 'PAYPAL') {
+		return json(
+			{ error: 'BadRequest', message: `Order payment method is ${orderRow.paymentMethod}, not PAYPAL.` },
+			{ status: 400 }
+		);
+	}
+
+	if (!isPayPalConfigured()) {
+		return json(
+			{ error: 'ConfigError', message: 'PayPal is not configured on this server.' },
+			{ status: 503 }
+		);
+	}
+
+	try {
+		const paypalOrder = await createPayPalOrder({
+			orderId: orderRow.id,
+			orderNumber: orderRow.orderNumber,
+			amount: orderRow.totalAmount,
+			currency: orderRow.currency || 'GBP'
+		});
+
+		return json({
+			success: true,
+			paypalOrderId: paypalOrder.id
+		});
+	} catch (err: any) {
+		console.error('[PayPal create order error]', err);
+		return json(
+			{ error: 'PaymentGatewayError', message: err.message || 'Failed to initialize PayPal order.' },
+			{ status: 502 }
+		);
+	}
+};

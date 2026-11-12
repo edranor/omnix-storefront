@@ -14,6 +14,7 @@ import { clearCheckoutPresence } from '$lib/server/metrics';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
+import { capturePayPalOrder } from '$lib/server/paypal';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	const auth = verifyBearerToken(request);
@@ -25,6 +26,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	let body: {
 		orderId?: string;
+		paypalOrderId?: string;
 		paymentReference?: string;
 		simulatedDevPayment?: boolean;
 	};
@@ -66,7 +68,27 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const isProd = process.env.NODE_ENV === 'production';
-	if (isProd) {
+	let verifiedPaymentRef = body.paymentReference?.trim();
+
+	// If a PayPal Order ID is provided, verify and capture it with PayPal
+	if (body.paypalOrderId) {
+		try {
+			const capture = await capturePayPalOrder(body.paypalOrderId);
+			if (capture.status !== 'COMPLETED') {
+				return json(
+					{ error: 'PaymentFailed', message: `PayPal payment was not completed (status: ${capture.status}).` },
+					{ status: 400 }
+				);
+			}
+			verifiedPaymentRef = capture.paymentReference;
+		} catch (err: any) {
+			console.error('[PayPal capture error]', err);
+			return json(
+				{ error: 'PaymentFailed', message: err.message || 'Failed to capture PayPal payment.' },
+				{ status: 502 }
+			);
+		}
+	} else if (isProd) {
 		if (body.simulatedDevPayment) {
 			return json(
 				{ error: 'Forbidden', message: 'Simulated payments are disabled in production.' },
@@ -108,6 +130,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	const nowIso = new Date().toISOString();
 	const paymentRef =
+		verifiedPaymentRef ||
 		body.paymentReference?.trim() ||
 		`${orderRow.paymentMethod.toLowerCase()}_${createUlid().slice(0, 12)}`;
 

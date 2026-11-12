@@ -10,6 +10,7 @@
 	const branding = $derived(data.storefront.branding);
 	const shippingRates = $derived(data.storefront.shippingRates);
 	const termsConfig = $derived(data.storefront.termsPage);
+	const paypalConfig = $derived(data.paypal || { available: false, clientId: null, environment: 'sandbox' });
 	const paymentMethodsConfig = $derived(
 		data.storefront.paymentMethods || {
 			enableStripe: true,
@@ -291,6 +292,115 @@
 		}
 	}
 
+	let paypalButtonContainer = $state<HTMLDivElement | null>(null);
+	let paypalSdkLoaded = $state(false);
+	let paypalRendering = $state(false);
+
+	async function loadPayPalSdk(clientId: string, currency: string) {
+		if (typeof window === 'undefined') return;
+		if ((window as any).paypal) {
+			paypalSdkLoaded = true;
+			return;
+		}
+		const existingScript = document.getElementById('paypal-sdk-script');
+		if (existingScript) {
+			paypalSdkLoaded = true;
+			return;
+		}
+
+		return new Promise<void>((resolve, reject) => {
+			const script = document.createElement('script');
+			script.id = 'paypal-sdk-script';
+			script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(clientId)}&currency=${encodeURIComponent(currency)}&intent=capture`;
+			script.async = true;
+			script.onload = () => {
+				paypalSdkLoaded = true;
+				resolve();
+			};
+			script.onerror = () => {
+				reject(new Error('Failed to load PayPal SDK'));
+			};
+			document.head.appendChild(script);
+		});
+	}
+
+	$effect(() => {
+		if (
+			pendingOnlineOrder &&
+			pendingOnlineOrder.paymentMethod === 'PAYPAL' &&
+			paypalConfig.available &&
+			paypalConfig.clientId &&
+			paypalButtonContainer &&
+			!paypalRendering
+		) {
+			paypalRendering = true;
+			const orderToPay = pendingOnlineOrder;
+			loadPayPalSdk(paypalConfig.clientId, orderToPay.currency || 'GBP')
+				.then(() => {
+					const paypal = (window as any).paypal;
+					if (!paypal || !paypal.Buttons || !paypalButtonContainer) return;
+					paypalButtonContainer.innerHTML = '';
+					paypal
+						.Buttons({
+							createOrder: async () => {
+								errorMsg = '';
+								const res = await fetch('/api/checkout/paypal/create', {
+									method: 'POST',
+									headers: { 'Content-Type': 'application/json' },
+									body: JSON.stringify({ orderId: orderToPay.id })
+								});
+								const data = await res.json();
+								if (!res.ok) {
+									throw new Error(data.message || 'Failed to create PayPal order');
+								}
+								return data.paypalOrderId;
+							},
+							onApprove: async (data: any) => {
+								submitting = true;
+								errorMsg = '';
+								try {
+									const res = await fetch('/api/checkout/confirm', {
+										method: 'POST',
+										headers: { 'Content-Type': 'application/json' },
+										body: JSON.stringify({
+											orderId: orderToPay.id,
+											paypalOrderId: data.orderID
+										})
+									});
+									const result = await res.json();
+									if (!res.ok) {
+										errorMsg = result.message || 'Payment capture failed.';
+									} else {
+										bundleStore.clear();
+										await invalidateAll();
+										completedOrder = result.order;
+										pendingOnlineOrder = null;
+									}
+								} catch (err: any) {
+									errorMsg = err.message || 'Failed to complete payment.';
+								} finally {
+									submitting = false;
+								}
+							},
+							onError: (err: any) => {
+								console.error('[PayPal SDK Error]', err);
+								errorMsg = 'PayPal experienced an error. Please try again.';
+							}
+						})
+						.render(paypalButtonContainer)
+						.catch((err: any) => {
+							console.error('[PayPal Render Error]', err);
+							paypalRendering = false;
+						});
+				})
+				.catch((err) => {
+					console.error('[PayPal Load Error]', err);
+					errorMsg = 'Could not load PayPal buttons. Please reload or check your connection.';
+					paypalRendering = false;
+				});
+		}
+	});
+
 	async function handleConfirmOnlinePayment() {
 		if (!pendingOnlineOrder) return;
 		submitting = true;
@@ -396,18 +506,29 @@
 				</div>
 			{/if}
 
-			<div class="mt-6 space-y-3">
-				<button
-					type="button"
-					disabled={submitting}
-					onclick={handleConfirmOnlinePayment}
-					class="w-full rounded-lg bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-				>
-					{submitting
-						? 'Confirming Payment...'
-						: `Pay £${pendingOnlineOrder.totalAmount.toFixed(2)} with ${pendingOnlineOrder.paymentMethod} Now`}
-				</button>
-			</div>
+			{#if pendingOnlineOrder.paymentMethod === 'PAYPAL' && paypalConfig.available}
+				<div class="mt-6">
+					<div bind:this={paypalButtonContainer} class="min-h-[150px]"></div>
+					{#if !paypalSdkLoaded && !errorMsg}
+						<div class="py-4 text-center text-xs text-stone-500 animate-pulse">
+							Loading secure PayPal buttons...
+						</div>
+					{/if}
+				</div>
+			{:else}
+				<div class="mt-6 space-y-3">
+					<button
+						type="button"
+						disabled={submitting}
+						onclick={handleConfirmOnlinePayment}
+						class="w-full rounded-lg bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+					>
+						{submitting
+							? 'Confirming Payment...'
+							: `Pay £${pendingOnlineOrder.totalAmount.toFixed(2)} with ${pendingOnlineOrder.paymentMethod} Now`}
+					</button>
+				</div>
+			{/if}
 		</div>
 	{:else if $bundleStore.length === 0}
 		<div class="rounded-2xl border border-stone-200 bg-white p-8 text-center shadow-2xs">
