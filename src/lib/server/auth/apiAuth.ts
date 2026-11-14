@@ -137,8 +137,7 @@ function safeCompareTokens(provided: string, expected: string): boolean {
 
 export function verifyBearerToken(
 	request: Request,
-	platformEnv?: Record<string, unknown>,
-	options?: { allowPulseToken?: boolean }
+	platformEnv?: Record<string, unknown>
 ): { valid: boolean; errorResponse?: Response } {
 	const authHeader = request.headers.get('authorization') || request.headers.get('Authorization');
 	if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -169,17 +168,54 @@ export function verifyBearerToken(
 		return { valid: true };
 	}
 
-	if (options?.allowPulseToken) {
-		const pulseToken = getConfiguredPulseApiKey(platformEnv);
-		if (pulseToken && safeCompareTokens(providedToken, pulseToken)) {
-			return { valid: true };
-		}
+	return {
+		valid: false,
+		errorResponse: json(
+			{ error: 'Unauthorized', message: 'Invalid Bearer API token' },
+			{ status: 401 }
+		)
+	};
+}
+
+export function verifyPulseBearerToken(
+	request: Request,
+	platformEnv?: Record<string, unknown>
+): { valid: boolean; errorResponse?: Response } {
+	const authHeader = request.headers.get('authorization') || request.headers.get('Authorization');
+	if (!authHeader || !authHeader.startsWith('Bearer ')) {
+		return {
+			valid: false,
+			errorResponse: json(
+				{ error: 'Unauthorized', message: 'Missing or malformed Authorization: Bearer <token> header' },
+				{ status: 401 }
+			)
+		};
+	}
+
+	const providedToken = authHeader.slice('Bearer '.length).trim();
+	const expectedPulseToken = getConfiguredPulseApiKey(platformEnv);
+
+	if (!expectedPulseToken) {
+		return {
+			valid: false,
+			errorResponse: json(
+				{
+					error: 'Service Unavailable',
+					message: 'Omnix Pulse API key is not provisioned yet. Open BackOffice Settings -> Connectivity to generate one.'
+				},
+				{ status: 503 }
+			)
+		};
+	}
+
+	if (safeCompareTokens(providedToken, expectedPulseToken)) {
+		return { valid: true };
 	}
 
 	return {
 		valid: false,
 		errorResponse: json(
-			{ error: 'Unauthorized', message: 'Invalid Bearer API token' },
+			{ error: 'Unauthorized', message: 'Invalid Omnix Pulse API token' },
 			{ status: 401 }
 		)
 	};
