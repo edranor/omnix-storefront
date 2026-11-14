@@ -1,7 +1,14 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { json } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
+import { ensureDefaultStorefrontConfig, getDb } from '$lib/server/db';
+import { storefrontConfig } from '$lib/server/db/schema';
+import { decryptPayload, encryptPayload } from '$lib/server/security/encryption';
 
 export const DEFAULT_DEV_API_KEY = 'omnix_sk_dev_default_token_256bit_0123456789abcdef';
+
+export type StorefrontApiKeySource = 'database' | 'env' | 'default_dev';
+export type PulseApiKeySource = 'database' | 'env' | 'none';
 
 function loadLocalEnvFiles(): void {
 	try {
@@ -14,8 +21,32 @@ function loadLocalEnvFiles(): void {
 
 loadLocalEnvFiles();
 
+function readStoredKeysFromDb(): { storefrontApiKey?: string; pulseApiKey?: string } {
+	try {
+		const db = getDb();
+		const row = db
+			.select({
+				storefrontApiKeyEncrypted: storefrontConfig.storefrontApiKeyEncrypted,
+				pulseApiKeyEncrypted: storefrontConfig.pulseApiKeyEncrypted
+			})
+			.from(storefrontConfig)
+			.where(eq(storefrontConfig.id, 1))
+			.get();
+		if (!row) return {};
+		const storefrontApiKey = decryptPayload(row.storefrontApiKeyEncrypted)?.trim() || undefined;
+		const pulseApiKey = decryptPayload(row.pulseApiKeyEncrypted)?.trim() || undefined;
+		return { storefrontApiKey, pulseApiKey };
+	} catch {
+		return {};
+	}
+}
+
 export function getConfiguredApiKey(platformEnv?: Record<string, unknown>): string {
 	loadLocalEnvFiles();
+	const dbKeys = readStoredKeysFromDb();
+	if (dbKeys.storefrontApiKey) {
+		return dbKeys.storefrontApiKey;
+	}
 	const envKey =
 		(platformEnv?.OMNIX_API_KEY as string | undefined) ||
 		process.env.OMNIX_API_KEY ||
@@ -25,10 +56,74 @@ export function getConfiguredApiKey(platformEnv?: Record<string, unknown>): stri
 
 export function getConfiguredPulseApiKey(platformEnv?: Record<string, unknown>): string | undefined {
 	loadLocalEnvFiles();
+	const dbKeys = readStoredKeysFromDb();
+	if (dbKeys.pulseApiKey) {
+		return dbKeys.pulseApiKey;
+	}
 	const key =
 		(platformEnv?.PULSE_API_KEY as string | undefined) ||
 		process.env.PULSE_API_KEY;
 	return key?.trim() || undefined;
+}
+
+export function getApiKeySources(platformEnv?: Record<string, unknown>): {
+	storefrontKeySource: StorefrontApiKeySource;
+	pulseKeySource: PulseApiKeySource;
+} {
+	loadLocalEnvFiles();
+	const dbKeys = readStoredKeysFromDb();
+
+	const envAdminKey = ((platformEnv?.OMNIX_API_KEY as string | undefined) || process.env.OMNIX_API_KEY)?.trim();
+	const storefrontKeySource: StorefrontApiKeySource = dbKeys.storefrontApiKey
+		? 'database'
+		: envAdminKey
+			? 'env'
+			: 'default_dev';
+
+	const envPulseKey = ((platformEnv?.PULSE_API_KEY as string | undefined) || process.env.PULSE_API_KEY)?.trim();
+	const pulseKeySource: PulseApiKeySource = dbKeys.pulseApiKey
+		? 'database'
+		: envPulseKey
+			? 'env'
+			: 'none';
+
+	return { storefrontKeySource, pulseKeySource };
+}
+
+export function generateStorefrontApiKey(): string {
+	return `omnix_sk_${randomBytes(32).toString('hex')}`;
+}
+
+export function generatePulseApiKey(): string {
+	return `omnix_pk_${randomBytes(32).toString('hex')}`;
+}
+
+function persistEncryptedApiKey(
+	column: 'storefrontApiKeyEncrypted' | 'pulseApiKeyEncrypted',
+	nextKey: string
+): string {
+	const db = getDb();
+	ensureDefaultStorefrontConfig(db);
+	const encrypted = encryptPayload(nextKey);
+	const now = new Date().toISOString();
+	db.update(storefrontConfig)
+		.set({
+			[column]: encrypted,
+			updatedAt: now
+		})
+		.where(eq(storefrontConfig.id, 1))
+		.run();
+	return nextKey;
+}
+
+export function rotateStorefrontApiKey(customKey?: string): string {
+	const nextKey = customKey?.trim() || generateStorefrontApiKey();
+	return persistEncryptedApiKey('storefrontApiKeyEncrypted', nextKey);
+}
+
+export function rotatePulseApiKey(customKey?: string): string {
+	const nextKey = customKey?.trim() || generatePulseApiKey();
+	return persistEncryptedApiKey('pulseApiKeyEncrypted', nextKey);
 }
 
 function safeCompareTokens(provided: string, expected: string): boolean {

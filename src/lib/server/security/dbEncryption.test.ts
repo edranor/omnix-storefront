@@ -4,6 +4,8 @@ import * as schema from '$lib/server/db/schema';
 import { isEncrypted, encryptPayload } from '$lib/server/security/encryption';
 import { eq } from 'drizzle-orm';
 import { PUT as storefrontPut } from '../../../routes/api/v1/storefront/+server';
+import { POST as authKeysPost } from '../../../routes/api/v1/auth/keys/+server';
+import { getConfiguredApiKey, getConfiguredPulseApiKey } from '$lib/server/auth/apiAuth';
 
 describe('Database Configuration Encryption at Rest', () => {
 	beforeEach(() => {
@@ -118,5 +120,94 @@ describe('Database Configuration Encryption at Rest', () => {
 		const payload = getStorefrontConfigPayload(db);
 		expect(payload.smtpConfig?.pass).toBe('legacy-smtp-password');
 		expect(payload.paymentMethods?.paypalClientSecret).toBe('legacy-paypal-secret');
+	});
+
+	it('encrypts rotated Storefront and Pulse API keys with AES-256-GCM while keeping existing encrypted configs decryptable', async () => {
+		const db = getDb();
+		const env = {
+			OMNIX_API_KEY: 'env-fallback-admin-key-0123456789abcdef',
+			PULSE_API_KEY: 'env-fallback-pulse-key-0123456789abcdef'
+		};
+
+		// Store encrypted SMTP and payment secrets before rotating keys
+		const seedConfigReq = new Request('https://omnix.local/api/v1/storefront', {
+			method: 'PUT',
+			headers: {
+				Authorization: `Bearer ${env.OMNIX_API_KEY}`,
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify({
+				smtpConfig: {
+					host: 'smtp.example.com',
+					port: 587,
+					user: 'shop@example.com',
+					pass: 'smtp-secret-before-rotation'
+				},
+				paymentMethods: {
+					enableStripe: true,
+					enablePaypal: true,
+					enableInvoice: true,
+					stripeSecretKey: 'sk_test_before_rotation'
+				}
+			})
+		});
+		const seedRes = await storefrontPut({ request: seedConfigReq, platform: { env } } as any);
+		expect(seedRes.status).toBe(200);
+
+		// Rotate Pulse API Key via POST /api/v1/auth/keys
+		const pulseRotateReq = new Request('https://omnix.local/api/v1/auth/keys', {
+			method: 'POST',
+			headers: {
+				Authorization: `Bearer ${env.OMNIX_API_KEY}`,
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify({ target: 'pulse' })
+		});
+		const pulseRotateRes = await authKeysPost({ request: pulseRotateReq, platform: { env } } as any);
+		expect(pulseRotateRes.status).toBe(200);
+		const pulseRotateJson = await pulseRotateRes.json();
+		expect(pulseRotateJson.rotated).toBe('pulse');
+		expect(pulseRotateJson.pulseKeySource).toBe('database');
+		expect(pulseRotateJson.pulseApiKey).toMatch(/^omnix_pk_[0-9a-f]{64}$/);
+
+		// Rotate Storefront API Key via POST /api/v1/auth/keys
+		const sfRotateReq = new Request('https://omnix.local/api/v1/auth/keys', {
+			method: 'POST',
+			headers: {
+				Authorization: `Bearer ${env.OMNIX_API_KEY}`,
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify({ target: 'storefront' })
+		});
+		const sfRotateRes = await authKeysPost({ request: sfRotateReq, platform: { env } } as any);
+		expect(sfRotateRes.status).toBe(200);
+		const sfRotateJson = await sfRotateRes.json();
+		expect(sfRotateJson.rotated).toBe('storefront');
+		expect(sfRotateJson.storefrontKeySource).toBe('database');
+		expect(sfRotateJson.storefrontApiKey).toMatch(/^omnix_sk_[0-9a-f]{64}$/);
+
+		// Raw database check: verify both keys are AES-256-GCM encrypted in SQLite
+		const rawRow = db
+			.select({
+				storefrontApiKeyEncrypted: schema.storefrontConfig.storefrontApiKeyEncrypted,
+				pulseApiKeyEncrypted: schema.storefrontConfig.pulseApiKeyEncrypted
+			})
+			.from(schema.storefrontConfig)
+			.where(eq(schema.storefrontConfig.id, 1))
+			.get()!;
+
+		expect(isEncrypted(rawRow.storefrontApiKeyEncrypted)).toBe(true);
+		expect(isEncrypted(rawRow.pulseApiKeyEncrypted)).toBe(true);
+		expect(rawRow.storefrontApiKeyEncrypted).not.toContain(sfRotateJson.storefrontApiKey);
+		expect(rawRow.pulseApiKeyEncrypted).not.toContain(pulseRotateJson.pulseApiKey);
+
+		// DB-stored keys immediately override .env fallback keys
+		expect(getConfiguredApiKey(env)).toBe(sfRotateJson.storefrontApiKey);
+		expect(getConfiguredPulseApiKey(env)).toBe(pulseRotateJson.pulseApiKey);
+
+		// Existing encrypted SMTP & Payment secrets remain intact and decryptable after Storefront API key rotation
+		const payloadAfterRotation = getStorefrontConfigPayload(db);
+		expect(payloadAfterRotation.smtpConfig?.pass).toBe('smtp-secret-before-rotation');
+		expect(payloadAfterRotation.paymentMethods?.stripeSecretKey).toBe('sk_test_before_rotation');
 	});
 });

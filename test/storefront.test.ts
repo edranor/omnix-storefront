@@ -9,7 +9,7 @@ import {
 	syncEvents
 } from '$lib/server/db/schema';
 import { ImageStore } from '$lib/server/storage/ImageStore';
-import { verifyBearerToken, getConfiguredApiKey } from '$lib/server/auth/apiAuth';
+import { verifyBearerToken, getConfiguredApiKey, getConfiguredPulseApiKey } from '$lib/server/auth/apiAuth';
 import { AdapterRegistry } from '$lib/server/adapters/AdapterRegistry';
 import { ColnectAdapter } from '$lib/server/adapters/ColnectAdapter';
 import { ShowcaseAdapter } from '$lib/server/adapters/ShowcaseAdapter';
@@ -18,6 +18,8 @@ import { slugify } from '$lib/utils/slug';
 import { compareNumismaticSections, getSectionGroupKey, groupSectionsByType } from '$lib/utils/numismatic';
 import { computePriceFacets, PRESET_PRICE_TIERS, type PriceBandConfig } from '$lib/utils/priceBands';
 import { PUT as storefrontPut } from '../src/routes/api/v1/storefront/+server';
+import { GET as authKeysGet, POST as authKeysPost } from '../src/routes/api/v1/auth/keys/+server';
+import { GET as healthGet } from '../src/routes/api/v1/health/+server';
 import { POST as batchPost } from '../src/routes/api/v1/listings/batch/+server';
 import { DELETE as listingsDelete } from '../src/routes/api/v1/listings/+server';
 import { DELETE as ordersDelete } from '../src/routes/api/v1/orders/+server';
@@ -89,6 +91,115 @@ describe('Omnix Storefront Core Specifications', () => {
 			// Health endpoint with allowPulseToken: accepted
 			const pulseResult = verifyBearerToken(req, env, { allowPulseToken: true });
 			expect(pulseResult.valid).toBe(true);
+		});
+
+		it('provisions encrypted Pulse key via /api/v1/auth/keys when missing, respects .env fallback, and scopes rotated Pulse key strictly to health', async () => {
+			const adminKey = 'admin_key_for_rotation_tests_0123456789abcdef';
+			const prevPulseEnv = process.env.PULSE_API_KEY;
+			delete process.env.PULSE_API_KEY;
+			try {
+				// 1. When .env provides PULSE_API_KEY and DB is NULL, GET returns env fallback without writing DB
+				const envWithPulse = { OMNIX_API_KEY: adminKey, PULSE_API_KEY: 'env_pulse_fallback_token_0123456789' };
+				const envGetRes = await authKeysGet({
+					request: new Request('http://localhost/api/v1/auth/keys?ensurePulseKey=true', {
+						headers: { Authorization: `Bearer ${adminKey}` }
+					}),
+					url: new URL('http://localhost/api/v1/auth/keys?ensurePulseKey=true'),
+					platform: { env: envWithPulse }
+				} as any);
+				expect(envGetRes.status).toBe(200);
+				const envGetBody = await envGetRes.json();
+				expect(envGetBody.pulseApiKey).toBe('env_pulse_fallback_token_0123456789');
+				expect(envGetBody.pulseKeySource).toBe('env');
+				expect(envGetBody.storefrontKeySource).toBe('env');
+
+				// 2. When neither DB nor .env has PULSE_API_KEY, ensurePulseKey=true provisions an encrypted DB key
+				const envWithoutPulse = { OMNIX_API_KEY: adminKey };
+				const provGetRes = await authKeysGet({
+					request: new Request('http://localhost/api/v1/auth/keys?ensurePulseKey=true', {
+						headers: { Authorization: `Bearer ${adminKey}` }
+					}),
+					url: new URL('http://localhost/api/v1/auth/keys?ensurePulseKey=true'),
+					platform: { env: envWithoutPulse }
+				} as any);
+				expect(provGetRes.status).toBe(200);
+				const provBody = await provGetRes.json();
+				expect(provBody.pulseApiKey).toMatch(/^omnix_pk_[0-9a-f]{64}$/);
+				expect(provBody.pulseKeySource).toBe('database');
+
+				// 3. Provisioned Pulse key is accepted on GET /api/v1/health
+				const healthRes = await healthGet({
+					request: new Request('http://localhost/api/v1/health', {
+						headers: { Authorization: `Bearer ${provBody.pulseApiKey}` }
+					}),
+					url: new URL('http://localhost/api/v1/health'),
+					platform: { env: envWithoutPulse }
+				} as any);
+				expect(healthRes.status).toBe(200);
+
+				// 4. Provisioned Pulse key is rejected (401) on /api/v1/auth/keys and other admin endpoints
+				const pulseAdminAttempt = await authKeysGet({
+					request: new Request('http://localhost/api/v1/auth/keys', {
+						headers: { Authorization: `Bearer ${provBody.pulseApiKey}` }
+					}),
+					url: new URL('http://localhost/api/v1/auth/keys'),
+					platform: { env: envWithoutPulse }
+				} as any);
+				expect(pulseAdminAttempt.status).toBe(401);
+
+				const standardEndpointVerify = verifyBearerToken(
+					new Request('http://localhost/api/v1/storefront', {
+						headers: { Authorization: `Bearer ${provBody.pulseApiKey}` }
+					}),
+					envWithoutPulse
+				);
+				expect(standardEndpointVerify.valid).toBe(false);
+
+				// 5. Rotating Storefront key replaces .env admin key immediately
+				const rotateAdminRes = await authKeysPost({
+					request: new Request('http://localhost/api/v1/auth/keys', {
+						method: 'POST',
+						headers: {
+							Authorization: `Bearer ${adminKey}`,
+							'Content-Type': 'application/json'
+						},
+						body: JSON.stringify({ target: 'storefront' })
+					}),
+					platform: { env: envWithoutPulse }
+				} as any);
+				expect(rotateAdminRes.status).toBe(200);
+				const rotateAdminBody = await rotateAdminRes.json();
+				const newAdminKey = rotateAdminBody.storefrontApiKey as string;
+				expect(newAdminKey).toMatch(/^omnix_sk_[0-9a-f]{64}$/);
+				expect(getConfiguredApiKey(envWithoutPulse)).toBe(newAdminKey);
+
+				// Old fallback key is now rejected, new DB key is accepted
+				const oldKeyCheck = verifyBearerToken(
+					new Request('http://localhost/api/v1/auth/keys', {
+						headers: { Authorization: `Bearer ${adminKey}` }
+					}),
+					envWithoutPulse
+				);
+				expect(oldKeyCheck.valid).toBe(false);
+
+				const newKeyCheck = await authKeysGet({
+					request: new Request('http://localhost/api/v1/auth/keys', {
+						headers: { Authorization: `Bearer ${newAdminKey}` }
+					}),
+					url: new URL('http://localhost/api/v1/auth/keys'),
+					platform: { env: envWithoutPulse }
+				} as any);
+				expect(newKeyCheck.status).toBe(200);
+				const newKeyStatus = await newKeyCheck.json();
+				expect(newKeyStatus.storefrontKeySource).toBe('database');
+				expect(newKeyStatus.pulseApiKey).toBe(provBody.pulseApiKey);
+			} finally {
+				if (prevPulseEnv !== undefined) {
+					process.env.PULSE_API_KEY = prevPulseEnv;
+				} else {
+					delete process.env.PULSE_API_KEY;
+				}
+			}
 		});
 	});
 

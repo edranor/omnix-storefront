@@ -188,6 +188,8 @@ CREATE TABLE IF NOT EXISTS storefront_config (
 	about_headline TEXT,
 	about_markdown TEXT,
 	email_templates_json TEXT,
+	storefront_api_key_encrypted TEXT,
+	pulse_api_key_encrypted TEXT,
 	updated_at TEXT NOT NULL
 );
 
@@ -384,6 +386,12 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN email_templates_json TEXT');
 	} catch {}
 	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN storefront_api_key_encrypted TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN pulse_api_key_encrypted TEXT');
+	} catch {}
+	try {
 		sqliteInstance.exec('ALTER TABLE listings ADD COLUMN slug TEXT');
 	} catch {}
 	try {
@@ -440,6 +448,12 @@ export function resetDbForTesting(): BetterSQLite3Database<typeof schema> {
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN email_templates_json TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN storefront_api_key_encrypted TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN pulse_api_key_encrypted TEXT');
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE listings ADD COLUMN slug TEXT');
@@ -560,6 +574,12 @@ export function ensureDefaultStorefrontConfig(db: BetterSQLite3Database<typeof s
 		}
 		if (existing.smtpConfigJson && !isEncrypted(existing.smtpConfigJson)) {
 			updates.smtpConfigJson = encryptPayload(existing.smtpConfigJson);
+		}
+		if (existing.storefrontApiKeyEncrypted && !isEncrypted(existing.storefrontApiKeyEncrypted)) {
+			updates.storefrontApiKeyEncrypted = encryptPayload(existing.storefrontApiKeyEncrypted);
+		}
+		if (existing.pulseApiKeyEncrypted && !isEncrypted(existing.pulseApiKeyEncrypted)) {
+			updates.pulseApiKeyEncrypted = encryptPayload(existing.pulseApiKeyEncrypted);
 		}
 		if (Object.keys(updates).length > 0) {
 			updates.updatedAt = new Date().toISOString();
