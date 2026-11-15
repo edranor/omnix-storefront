@@ -19,8 +19,16 @@ import { POST as checkoutConfirmPost } from '../../../routes/api/checkout/confir
 import { GET as v1CustomersGet, PATCH as v1CustomersPatch } from '../../../routes/api/v1/customers/+server';
 import { GET as v1OrdersGet, PATCH as v1OrdersPatch } from '../../../routes/api/v1/orders/+server';
 import { POST as drupalMigratePost } from '../../../routes/api/v1/migration/drupal/+server';
+import { POST as ocfMigratePost } from '../../../routes/api/v1/migration/ocf/+server';
 import { getConfiguredApiKey } from '$lib/server/auth/apiAuth';
-import { listings, orderItems, orders } from '$lib/server/db/schema';
+import {
+	customerAddresses,
+	customers,
+	listings,
+	orderItems,
+	orders,
+	storefrontConfig
+} from '$lib/server/db/schema';
 import { renderMarkdown, sanitizeUrl } from '$lib/utils/markdown';
 import { ImageStore } from '$lib/server/storage/ImageStore';
 import { eq } from 'drizzle-orm';
@@ -781,5 +789,188 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		expect(response.headers.get('Permissions-Policy')).toBe('geolocation=(), microphone=(), camera=()');
 		expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'self'");
 		expect(response.headers.get('Content-Security-Policy')).toContain("object-src 'none'");
+	});
+
+	it('imports omnix_common_v1 OCF customers, addresses, rich orders, SKU image hashes, and CMS pages', async () => {
+		const res = await ocfMigratePost({
+			request: new Request('http://localhost/api/v1/migration/ocf', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					Authorization: `Bearer ${getConfiguredApiKey()}`
+				},
+				body: JSON.stringify({
+					format: 'omnix_common_v1',
+					source: 'Omnix Shop Export',
+					items: [
+						{
+							sku: 'BEL-10F',
+							title: 'Belgium 10 Francs 1974',
+							primary_image_hash: 'hash_bel_10f'
+						}
+					],
+					customers: [
+						{
+							id: 'cust_ocf_alice',
+							name: 'Alice Collector',
+							email: 'alice.ocf@example.co.uk',
+							phone: '+44 7700 900123',
+							invoiceApproved: false,
+							notes: 'Prefers tracked Royal Mail',
+							addresses: [
+								{
+									id: 'addr_alice_1',
+									label: 'Work',
+									recipientName: 'Alice Collector',
+									line1: '10 Numismatic Way',
+									city: 'York',
+									postcode: 'YO1 7AA',
+									countryCode: 'GB',
+									countryName: 'United Kingdom',
+									isDefault: true
+								}
+							]
+						}
+					],
+					orders: [
+						{
+							orderNumber: 'ORD-OCF-2001',
+							status: 'DISPATCHED',
+							paymentMethod: 'STRIPE',
+							customerName: 'Alice Collector',
+							customerEmail: 'alice.ocf@example.co.uk',
+							shippingLabel: 'Special Delivery',
+							shippingAmount: 7.5,
+							taxAmount: 1.25,
+							trackingNumber: 'RM999888777GB',
+							shippingAddress: { line1: '10 Numismatic Way', postcode: 'YO1 7AA' },
+							currency: 'GBP',
+							items: [
+								{
+									sku: 'BEL-10F',
+									title: 'Belgium 10 Francs 1974',
+									price: 12.5,
+									currency: 'GBP'
+								}
+							]
+						}
+					],
+					pages: {
+						about: {
+							headline: 'About Our Coin Shop',
+							bodyMarkdown: 'Independent numismatist since 1998.'
+						}
+					}
+				})
+			}),
+			platform: {}
+		} as any);
+
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.format).toBe('omnix_common_v1');
+		expect(body.importedCustomers).toBe(1);
+		expect(body.importedOrders).toBe(1);
+		expect(body.importedItems).toBe(1);
+		expect(body.updatedPages).toBe(true);
+
+		const db = getDb();
+		const custRow = db.select().from(customers).where(eq(customers.email, 'alice.ocf@example.co.uk')).get();
+		expect(custRow?.passwordHash).toBe('LEGACY_UNCLAIMED');
+		expect(custRow?.phone).toBe('+44 7700 900123');
+		expect(custRow?.invoiceApproved).toBe(false);
+		expect(custRow?.notes).toBe('Prefers tracked Royal Mail');
+
+		const addrRows = db
+			.select()
+			.from(customerAddresses)
+			.where(eq(customerAddresses.customerId, 'cust_ocf_alice'))
+			.all();
+		expect(addrRows).toHaveLength(1);
+		expect(addrRows[0].postcode).toBe('YO1 7AA');
+		expect(addrRows[0].label).toBe('Work');
+
+		const ordRow = db.select().from(orders).where(eq(orders.orderNumber, 'ORD-OCF-2001')).get();
+		expect(ordRow?.shippingLabel).toBe('Special Delivery');
+		expect(ordRow?.shippingAmount).toBe(7.5);
+		expect(ordRow?.taxAmount).toBe(1.25);
+		expect(ordRow?.trackingNumber).toBe('RM999888777GB');
+		expect(ordRow?.totalAmount).toBe(21.25);
+
+		const ordItemRows = db.select().from(orderItems).where(eq(orderItems.orderId, ordRow!.id)).all();
+		expect(ordItemRows).toHaveLength(1);
+		expect(ordItemRows[0].inventoryItemId).toBe('inv_test_1');
+		expect(ordItemRows[0].listingId).toBe('lst_test_1');
+		expect(ordItemRows[0].primaryImageHash).toBe('hash_bel_10f');
+
+		const cfg = db.select().from(storefrontConfig).where(eq(storefrontConfig.id, 1)).get();
+		expect(cfg?.aboutHeadline).toBe('About Our Coin Shop');
+		expect(cfg?.aboutMarkdown).toBe('Independent numismatist since 1998.');
+	});
+
+	it('synthesizes customer and order from SOLD items in omnix_common_v1 when customers/orders are omitted', async () => {
+		const res = await ocfMigratePost({
+			request: new Request('http://localhost/api/v1/migration/ocf', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					Authorization: `Bearer ${getConfiguredApiKey()}`
+				},
+				body: JSON.stringify({
+					format: 'omnix_common_v1',
+					source: 'Legacy Catalog + Inventory',
+					items: [
+						{
+							sku: 'COIN-900',
+							country: 'Great Britain',
+							denomination: 'Half Crown',
+							year: 1945,
+							inventory: {
+								status: 'SOLD',
+								sold_price: 9.5,
+								sold_date: '2024-02-14',
+								sold_to: 'Bob Collector',
+								currency: 'GBP',
+								custom_attributes: {
+									order_id: '777',
+									email: 'bob.sold@example.com'
+								}
+							}
+						}
+					]
+				})
+			}),
+			platform: {}
+		} as any);
+
+		expect(res.status).toBe(200);
+		const data = await res.json();
+		expect(data.importedCustomers).toBe(1);
+		expect(data.importedOrders).toBe(1);
+		expect(data.importedItems).toBe(1);
+
+		const db = getDb();
+		const ord = db.select().from(orders).where(eq(orders.orderNumber, 'ORD-777')).get();
+		expect(ord?.customerEmail).toBe('bob.sold@example.com');
+		expect(ord?.totalAmount).toBe(9.5);
+	});
+
+	it('rejects unsupported OCF format identifiers with 400', async () => {
+		const res = await ocfMigratePost({
+			request: new Request('http://localhost/api/v1/migration/ocf', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					Authorization: `Bearer ${getConfiguredApiKey()}`
+				},
+				body: JSON.stringify({
+					format: 'unknown_format_v99',
+					customers: []
+				})
+			}),
+			platform: {}
+		} as any);
+
+		expect(res.status).toBe(400);
 	});
 });
