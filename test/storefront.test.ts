@@ -23,8 +23,8 @@ import { GET as healthGet } from '../src/routes/api/v1/health/+server';
 import { GET as pulseHealthGet } from '../src/routes/api/v1/pulse/health/+server';
 import { POST as batchPost } from '../src/routes/api/v1/listings/batch/+server';
 import { DELETE as listingsDelete } from '../src/routes/api/v1/listings/+server';
-import { DELETE as ordersDelete } from '../src/routes/api/v1/orders/+server';
-import { DELETE as customersDelete } from '../src/routes/api/v1/customers/+server';
+import { DELETE as ordersDelete, GET as ordersGet, POST as ordersPost } from '../src/routes/api/v1/orders/+server';
+import { DELETE as customersDelete, GET as customersGet, POST as customersPost } from '../src/routes/api/v1/customers/+server';
 import { POST as inquiriesPost } from '../src/routes/api/inquiries/+server';
 import { GET as syncUpdatesGet } from '../src/routes/api/v1/sync/updates/+server';
 
@@ -1153,6 +1153,190 @@ describe('Omnix Storefront Core Specifications', () => {
 			expect(nestedEvt.inquiryDetails?.senderName).toBe('Nested Buyer');
 			expect(flatEvt.inquiryDetails?.orderNumber).toBe('ORD-FLAT-2');
 			expect(flatEvt.inquiryDetails?.senderName).toBe('Flat Buyer');
+		});
+
+		it('returns passwordHash on GET /api/v1/customers and restores customers + addresses + orders via POST', async () => {
+			const db = getDb();
+			const token = getConfiguredApiKey();
+			const now = new Date().toISOString();
+
+			// Restore 2 customers (one with scrypt hash + address, one without passwordHash)
+			const custPostRes = await customersPost({
+				request: new Request('http://localhost/api/v1/customers', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						Authorization: `Bearer ${token}`
+					},
+					body: JSON.stringify({
+						customers: [
+							{
+								id: 'cust_restored_1',
+								email: 'Collector@Example.com',
+								passwordHash: 'scrypt:abc123salt:deadbeefhash',
+								name: 'Alice Collector',
+								phone: '+44 7700 900123',
+								emailVerified: true,
+								status: 'ACTIVE',
+								invoiceRequested: true,
+								invoiceApproved: true,
+								abandonedLockCount: 2,
+								notes: 'VIP banknote buyer',
+								createdAt: now,
+								updatedAt: now,
+								addresses: [
+									{
+										id: 'addr_restored_1',
+										customerId: 'cust_restored_1',
+										label: 'Vault',
+										recipientName: 'Alice Collector',
+										line1: '10 Threadneedle St',
+										city: 'London',
+										postcode: 'EC2R 8AH',
+										countryCode: 'GB',
+										countryName: 'United Kingdom',
+										isDefault: true,
+										createdAt: now,
+										updatedAt: now
+									}
+								]
+							},
+							{
+								id: 'cust_restored_2',
+								email: 'nopass@example.com',
+								name: 'Legacy User'
+							}
+						]
+					})
+				}),
+				platform: undefined
+			} as any);
+
+			expect(custPostRes.status).toBe(200);
+			const custPostData = await custPostRes.json();
+			expect(custPostData.upsertedCount).toBe(2);
+			expect(custPostData.addressCount).toBe(1);
+
+			const custGetRes = await customersGet({
+				request: new Request('http://localhost/api/v1/customers', {
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				platform: undefined
+			} as any);
+			expect(custGetRes.status).toBe(200);
+			const custGetData = await custGetRes.json();
+			expect(custGetData.customers).toHaveLength(2);
+
+			const alice = custGetData.customers.find((c: any) => c.id === 'cust_restored_1');
+			expect(alice.email).toBe('collector@example.com');
+			expect(alice.passwordHash).toBe('scrypt:abc123salt:deadbeefhash');
+			expect(alice.abandonedLockCount).toBe(2);
+			expect(alice.invoiceApproved).toBe(true);
+			expect(alice.addresses).toHaveLength(1);
+			expect(alice.addresses[0].postcode).toBe('EC2R 8AH');
+
+			const legacy = custGetData.customers.find((c: any) => c.id === 'cust_restored_2');
+			expect(legacy.passwordHash).toMatch(/^!disabled:/);
+
+			// Upserting again without passwordHash must preserve existing scrypt hash
+			const custPreserveRes = await customersPost({
+				request: new Request('http://localhost/api/v1/customers', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						Authorization: `Bearer ${token}`
+					},
+					body: JSON.stringify({
+						customers: [
+							{
+								id: 'cust_restored_1',
+								email: 'collector@example.com',
+								name: 'Alice Updated'
+							}
+						]
+					})
+				}),
+				platform: undefined
+			} as any);
+			expect(custPreserveRes.status).toBe(200);
+			const preservedRow = db.select().from(customers).all().find((c) => c.id === 'cust_restored_1');
+			expect(preservedRow?.passwordHash).toBe('scrypt:abc123salt:deadbeefhash');
+			expect(preservedRow?.name).toBe('Alice Updated');
+
+			// Restore orders with tax and line items
+			const ordPostRes = await ordersPost({
+				request: new Request('http://localhost/api/v1/orders', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						Authorization: `Bearer ${token}`
+					},
+					body: JSON.stringify({
+						orders: [
+							{
+								id: 'ord_restored_1',
+								orderNumber: 'ORD-2026-0099',
+								customerId: 'cust_restored_1',
+								customerEmail: 'collector@example.com',
+								customerName: 'Alice Updated',
+								status: 'DISPATCHED',
+								paymentMethod: 'STRIPE',
+								paymentReference: 'pi_test_123',
+								subtotalAmount: 100.0,
+								shippingOptionId: 'special',
+								shippingLabel: 'Royal Mail Special Delivery',
+								shippingAmount: 9.95,
+								taxAmount: 20.0,
+								taxLabel: 'UK VAT (20%)',
+								totalAmount: 129.95,
+								currency: 'GBP',
+								shippingAddressJson: JSON.stringify({ line1: '10 Threadneedle St', postcode: 'EC2R 8AH' }),
+								trackingNumber: 'RM123456789GB',
+								paidAt: now,
+								dispatchedAt: now,
+								createdAt: now,
+								updatedAt: now,
+								items: [
+									{
+										id: 'oi_1',
+										orderId: 'ord_restored_1',
+										inventoryItemId: 'inv_99',
+										listingId: 'lst_99',
+										sku: 'BN-0099',
+										title: '1947 £5 White Note',
+										price: 100.0,
+										currency: 'GBP',
+										primaryImageHash: 'hash_99'
+									}
+								]
+							}
+						]
+					})
+				}),
+				platform: undefined
+			} as any);
+
+			expect(ordPostRes.status).toBe(200);
+			const ordPostData = await ordPostRes.json();
+			expect(ordPostData.upsertedCount).toBe(1);
+			expect(ordPostData.itemCount).toBe(1);
+
+			const ordGetRes = await ordersGet({
+				request: new Request('http://localhost/api/v1/orders', {
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				platform: undefined
+			} as any);
+			expect(ordGetRes.status).toBe(200);
+			const ordGetData = await ordGetRes.json();
+			expect(ordGetData.orders).toHaveLength(1);
+			expect(ordGetData.orders[0].orderNumber).toBe('ORD-2026-0099');
+			expect(ordGetData.orders[0].taxAmount).toBe(20.0);
+			expect(ordGetData.orders[0].taxLabel).toBe('UK VAT (20%)');
+			expect(ordGetData.orders[0].trackingNumber).toBe('RM123456789GB');
+			expect(ordGetData.orders[0].items).toHaveLength(1);
+			expect(ordGetData.orders[0].items[0].sku).toBe('BN-0099');
+			expect(db.select().from(orderItems).all()).toHaveLength(1);
 		});
 	});
 });

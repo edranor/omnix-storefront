@@ -7,6 +7,7 @@ import { listings, orderItems, orders } from '$lib/server/db/schema';
 import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
 import { sendCommercialInvoiceEmail } from '$lib/server/invoicing';
 import { invalidateSlowMetricsCache } from '$lib/server/metrics';
+import { createUlid } from '$lib/server/utils/ulid';
 
 export const GET: RequestHandler = async ({ request, platform }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -190,5 +191,176 @@ export const DELETE: RequestHandler = async ({ request, platform, url }) => {
 		clearedItemsCount: Number(deletedItems.changes ?? 0),
 		status: 'PURGED',
 		timestamp: new Date().toISOString()
+	});
+};
+
+export const POST: RequestHandler = async ({ request, platform }) => {
+	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
+	if (!auth.valid) return auth.errorResponse!;
+
+	let body: {
+		orders?: Array<{
+			id?: string;
+			orderNumber?: string;
+			customerId?: string;
+			customerEmail?: string;
+			customerName?: string;
+			status?: string;
+			paymentMethod?: string;
+			paymentReference?: string | null;
+			subtotalAmount?: number;
+			shippingOptionId?: string;
+			shippingLabel?: string;
+			shippingAmount?: number;
+			taxAmount?: number;
+			taxLabel?: string | null;
+			totalAmount?: number;
+			currency?: string;
+			shippingAddressJson?: string;
+			shippingAddress?: unknown;
+			customerNote?: string | null;
+			invoiceSentAt?: string | null;
+			paidAt?: string | null;
+			dispatchedAt?: string | null;
+			trackingNumber?: string | null;
+			expiresAt?: string | null;
+			createdAt?: string;
+			updatedAt?: string;
+			items?: Array<{
+				id?: string;
+				orderId?: string;
+				inventoryItemId?: string;
+				listingId?: string | null;
+				sku?: string | null;
+				title?: string;
+				price?: number;
+				currency?: string;
+				primaryImageHash?: string | null;
+			}>;
+		}>;
+	};
+	try {
+		body = await request.json();
+	} catch {
+		return json({ error: 'Bad Request', message: 'Invalid JSON body.' }, { status: 400 });
+	}
+
+	if (!Array.isArray(body.orders)) {
+		return json(
+			{ error: 'Bad Request', message: 'Request body must include an orders array.' },
+			{ status: 400 }
+		);
+	}
+
+	const db = getDb();
+	const now = new Date().toISOString();
+	let upsertedCount = 0;
+	let itemCount = 0;
+
+	for (const raw of body.orders) {
+		const orderNumber = typeof raw.orderNumber === 'string' ? raw.orderNumber.trim() : '';
+		const candidateId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : '';
+		if (!orderNumber && !candidateId) continue;
+
+		const byId = candidateId ? db.select().from(orders).where(eq(orders.id, candidateId)).get() : undefined;
+		const byNumber =
+			byId ?? (orderNumber ? db.select().from(orders).where(eq(orders.orderNumber, orderNumber)).get() : undefined);
+		const targetId = byNumber?.id ?? (candidateId || createUlid());
+		const resolvedOrderNumber = orderNumber || byNumber?.orderNumber || targetId;
+
+		const shippingAddressJson =
+			typeof raw.shippingAddressJson === 'string' && raw.shippingAddressJson.trim()
+				? raw.shippingAddressJson
+				: raw.shippingAddress !== undefined && raw.shippingAddress !== null
+					? JSON.stringify(raw.shippingAddress)
+					: byNumber?.shippingAddressJson ?? '{}';
+
+		const values = {
+			id: targetId,
+			orderNumber: resolvedOrderNumber,
+			customerId:
+				typeof raw.customerId === 'string' && raw.customerId.trim()
+					? raw.customerId.trim()
+					: byNumber?.customerId ?? '',
+			customerEmail:
+				typeof raw.customerEmail === 'string' ? raw.customerEmail.trim().toLowerCase() : byNumber?.customerEmail ?? '',
+			customerName: typeof raw.customerName === 'string' ? raw.customerName : byNumber?.customerName ?? '',
+			status:
+				typeof raw.status === 'string' && raw.status.trim()
+					? raw.status.trim()
+					: byNumber?.status ?? 'AWAITING_PAYMENT',
+			paymentMethod:
+				typeof raw.paymentMethod === 'string' && raw.paymentMethod.trim()
+					? raw.paymentMethod.trim()
+					: byNumber?.paymentMethod ?? 'INVOICE',
+			paymentReference:
+				raw.paymentReference !== undefined
+					? (raw.paymentReference ?? null)
+					: (byNumber?.paymentReference ?? null),
+			subtotalAmount: typeof raw.subtotalAmount === 'number' ? raw.subtotalAmount : (byNumber?.subtotalAmount ?? 0),
+			shippingOptionId:
+				typeof raw.shippingOptionId === 'string' ? raw.shippingOptionId : (byNumber?.shippingOptionId ?? 'standard'),
+			shippingLabel:
+				typeof raw.shippingLabel === 'string' ? raw.shippingLabel : (byNumber?.shippingLabel ?? 'Standard'),
+			shippingAmount: typeof raw.shippingAmount === 'number' ? raw.shippingAmount : (byNumber?.shippingAmount ?? 0),
+			taxAmount: typeof raw.taxAmount === 'number' ? raw.taxAmount : (byNumber?.taxAmount ?? 0),
+			taxLabel: raw.taxLabel !== undefined ? (raw.taxLabel ?? null) : (byNumber?.taxLabel ?? null),
+			totalAmount: typeof raw.totalAmount === 'number' ? raw.totalAmount : (byNumber?.totalAmount ?? 0),
+			currency:
+				typeof raw.currency === 'string' && raw.currency.trim() ? raw.currency.trim() : (byNumber?.currency ?? 'GBP'),
+			shippingAddressJson,
+			customerNote: raw.customerNote !== undefined ? (raw.customerNote ?? null) : (byNumber?.customerNote ?? null),
+			invoiceSentAt: raw.invoiceSentAt !== undefined ? (raw.invoiceSentAt ?? null) : (byNumber?.invoiceSentAt ?? null),
+			paidAt: raw.paidAt !== undefined ? (raw.paidAt ?? null) : (byNumber?.paidAt ?? null),
+			dispatchedAt: raw.dispatchedAt !== undefined ? (raw.dispatchedAt ?? null) : (byNumber?.dispatchedAt ?? null),
+			trackingNumber: raw.trackingNumber !== undefined ? (raw.trackingNumber ?? null) : (byNumber?.trackingNumber ?? null),
+			expiresAt: raw.expiresAt !== undefined ? (raw.expiresAt ?? null) : (byNumber?.expiresAt ?? null),
+			createdAt:
+				typeof raw.createdAt === 'string' && raw.createdAt.trim() ? raw.createdAt.trim() : (byNumber?.createdAt ?? now),
+			updatedAt:
+				typeof raw.updatedAt === 'string' && raw.updatedAt.trim() ? raw.updatedAt.trim() : (byNumber?.updatedAt ?? now)
+		};
+
+		if (byNumber) {
+			db.update(orders).set(values).where(eq(orders.id, targetId)).run();
+		} else {
+			db.insert(orders).values(values).run();
+		}
+		upsertedCount++;
+
+		if (Array.isArray(raw.items)) {
+			db.delete(orderItems).where(eq(orderItems.orderId, targetId)).run();
+			for (const item of raw.items) {
+				const itemId = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : createUlid();
+				const itemValues = {
+					id: itemId,
+					orderId: targetId,
+					inventoryItemId: typeof item.inventoryItemId === 'string' ? item.inventoryItemId : '',
+					listingId: item.listingId ?? null,
+					sku: item.sku ?? null,
+					title: typeof item.title === 'string' ? item.title : 'Item',
+					price: typeof item.price === 'number' ? item.price : 0,
+					currency:
+						typeof item.currency === 'string' && item.currency.trim() ? item.currency.trim() : values.currency,
+					primaryImageHash: item.primaryImageHash ?? null
+				};
+				db.insert(orderItems)
+					.values(itemValues)
+					.onConflictDoUpdate({
+						target: orderItems.id,
+						set: itemValues
+					})
+					.run();
+				itemCount++;
+			}
+		}
+	}
+
+	invalidateSlowMetricsCache();
+
+	return json({
+		upsertedCount,
+		itemCount,
+		status: 'OK'
 	});
 };
