@@ -30,6 +30,7 @@ import {
 	storefrontConfig
 } from '$lib/server/db/schema';
 import { renderMarkdown, sanitizeUrl } from '$lib/utils/markdown';
+import { getStorefrontHealthMetrics } from '$lib/server/metrics';
 import { ImageStore } from '$lib/server/storage/ImageStore';
 import { eq } from 'drizzle-orm';
 import { handle as serverHandle } from '../../../hooks.server';
@@ -972,5 +973,187 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		} as any);
 
 		expect(res.status).toBe(400);
+	});
+
+	it('imports blank-email offline orders, counts them in storefrontCounts, and upgrades existing orders in-place on re-import', async () => {
+		const historicalCustUpdatedAt = '2024-06-15T12:00:00.000Z';
+		const firstRes = await ocfMigratePost({
+			request: new Request('http://localhost/api/v1/migration/ocf', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					Authorization: `Bearer ${getConfiguredApiKey()}`
+				},
+				body: JSON.stringify({
+					format: 'omnix_common_v1',
+					customers: [
+						{
+							id: 'cust_ocf_c1',
+							name: 'Claire Collector',
+							email: 'claire.offline.test@example.co.uk',
+							createdAt: '2024-06-01T10:00:00.000Z',
+							updatedAt: historicalCustUpdatedAt
+						}
+					],
+					orders: [
+						{
+							id: 'ord_mail_1',
+							orderNumber: 'ORD-MAIL-1',
+							customerId: 'cust_ocf_c1',
+							customerEmail: 'claire.offline.test@example.co.uk',
+							customerName: 'Claire Collector',
+							status: 'PAID',
+							paymentMethod: 'PAYPAL',
+							subtotalAmount: 10.0,
+							shippingLabel: 'Standard',
+							shippingAmount: 1.5,
+							totalAmount: 11.5,
+							createdAt: '2024-06-10T10:00:00.000Z',
+							items: [
+								{
+									id: 'oi_mail_1',
+									sku: 'COIN-101',
+									title: 'Old Item Title',
+									price: 10.0
+								}
+							]
+						},
+						{
+							id: 'ord_offline_1',
+							orderNumber: 'ORD-OFFLINE-1',
+							customerId: 'cust_legacy_unassigned',
+							customerEmail: '',
+							customerName: 'Offline / Direct Sale',
+							status: 'DISPATCHED',
+							paymentMethod: 'CASH',
+							subtotalAmount: 25.0,
+							shippingLabel: 'In Person',
+							shippingAmount: 0.0,
+							totalAmount: 25.0,
+							createdAt: '2024-06-11T10:00:00.000Z',
+							items: [
+								{
+									id: 'oi_offline_1',
+									sku: 'COIN-102',
+									title: 'Offline Direct Coin',
+									price: 25.0
+								}
+							]
+						}
+					]
+				})
+			}),
+			platform: {}
+		} as any);
+
+		expect(firstRes.status).toBe(200);
+		const firstBody = await firstRes.json();
+		expect(firstBody.importedCustomers).toBe(1);
+		expect(firstBody.importedOrders).toBe(2);
+		expect(firstBody.importedItems).toBe(2);
+
+		const db = getDb();
+		const metrics1 = getStorefrontHealthMetrics(db, { forceRefreshSlowMetrics: true });
+		expect(metrics1.backofficeSync.storefrontCounts.customersCount).toBe(1);
+		expect(metrics1.backofficeSync.storefrontCounts.ordersCount).toBe(2);
+
+		const offlineRow = db.select().from(orders).where(eq(orders.orderNumber, 'ORD-OFFLINE-1')).get();
+		expect(offlineRow?.customerId).toBe('cust_legacy_unassigned');
+		expect(offlineRow?.customerEmail).toBe('');
+
+		// Re-import with upgraded details on ORD-MAIL-1 and omitted updatedAt on customer
+		const secondRes = await ocfMigratePost({
+			request: new Request('http://localhost/api/v1/migration/ocf', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					Authorization: `Bearer ${getConfiguredApiKey()}`
+				},
+				body: JSON.stringify({
+					format: 'omnix_common_v1',
+					customers: [
+						{
+							id: 'cust_ocf_c1',
+							name: 'Claire Collector',
+							email: 'claire.offline.test@example.co.uk'
+						}
+					],
+					orders: [
+						{
+							id: 'ord_mail_1',
+							orderNumber: 'ORD-MAIL-1',
+							customerId: 'cust_ocf_c1',
+							customerEmail: 'claire.offline.test@example.co.uk',
+							customerName: 'Claire Collector',
+							status: 'DISPATCHED',
+							paymentMethod: 'PAYPAL',
+							subtotalAmount: 10.0,
+							shippingLabel: 'Tracked 24',
+							shippingAmount: 3.5,
+							totalAmount: 13.5,
+							shippingAddress: { line1: '99 High St', city: 'York', postcode: 'SW1A 1AA' },
+							createdAt: '2024-06-10T10:00:00.000Z',
+							items: [
+								{
+									id: 'oi_mail_1',
+									sku: 'COIN-101',
+									title: 'Upgraded Item Title',
+									price: 10.0
+								}
+							]
+						},
+						{
+							id: 'ord_offline_1',
+							orderNumber: 'ORD-OFFLINE-1',
+							customerId: 'cust_legacy_unassigned',
+							customerEmail: '',
+							customerName: 'Offline / Direct Sale',
+							status: 'DISPATCHED',
+							paymentMethod: 'CASH',
+							subtotalAmount: 25.0,
+							shippingLabel: 'In Person',
+							shippingAmount: 0.0,
+							totalAmount: 25.0,
+							createdAt: '2024-06-11T10:00:00.000Z',
+							items: [
+								{
+									id: 'oi_offline_1',
+									sku: 'COIN-102',
+									title: 'Offline Direct Coin',
+									price: 25.0
+								}
+							]
+						}
+					]
+				})
+			}),
+			platform: {}
+		} as any);
+
+		expect(secondRes.status).toBe(200);
+		const secondBody = await secondRes.json();
+		expect(secondBody.importedCustomers).toBe(0);
+		expect(secondBody.importedOrders).toBe(0);
+
+		const allOrders = db.select().from(orders).all();
+		expect(allOrders).toHaveLength(2);
+
+		const upgradedMail = db.select().from(orders).where(eq(orders.orderNumber, 'ORD-MAIL-1')).get();
+		expect(upgradedMail?.status).toBe('DISPATCHED');
+		expect(upgradedMail?.shippingLabel).toBe('Tracked 24');
+		expect(upgradedMail?.shippingAmount).toBe(3.5);
+		expect(upgradedMail?.totalAmount).toBe(13.5);
+		expect(JSON.parse(upgradedMail?.shippingAddressJson ?? '{}').postcode).toBe('SW1A 1AA');
+
+		const mailItems = db.select().from(orderItems).where(eq(orderItems.orderId, upgradedMail!.id)).all();
+		expect(mailItems).toHaveLength(1);
+		expect(mailItems[0].title).toBe('Upgraded Item Title');
+
+		const custRow = db
+			.select()
+			.from(customers)
+			.where(eq(customers.email, 'claire.offline.test@example.co.uk'))
+			.get();
+		expect(custRow?.updatedAt).toBe(historicalCustUpdatedAt);
 	});
 });

@@ -3,6 +3,8 @@ import { json } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { verifyBearerToken } from '$lib/server/auth/apiAuth';
 import { ensureDefaultStorefrontConfig, getDb } from '$lib/server/db';
+import { invalidateSlowMetricsCache } from '$lib/server/metrics';
+import { notifyBackofficeSync } from '$lib/server/syncStream';
 import {
 	customerAddresses,
 	customers,
@@ -439,7 +441,7 @@ export async function handleOcfMigrationPost(
 						phone: c.phone !== undefined ? c.phone : existingCustomer.phone,
 						notes: resolvedNotes,
 						invoiceApproved: resolvedInvoiceApproved,
-						updatedAt: now
+						updatedAt: c.updatedAt?.trim() || existingCustomer.updatedAt || now
 					})
 					.where(eq(customers.id, existingCustomer.id))
 					.run();
@@ -529,12 +531,17 @@ export async function handleOcfMigrationPost(
 					? `ORD-${ord.orderId}`
 					: `ORD-OCF-${oIdx + 1}`);
 
-			const existingOrder = tx
-				.select({ id: orders.id })
+			const candidateOrderId = ord.id?.trim() || '';
+			const existingByNumber = tx
+				.select()
 				.from(orders)
 				.where(eq(orders.orderNumber, orderNumber))
 				.get();
-			if (existingOrder) continue;
+			const existingById =
+				!existingByNumber && candidateOrderId
+					? tx.select().from(orders).where(eq(orders.id, candidateOrderId)).get()
+					: undefined;
+			const existingOrder = existingByNumber ?? existingById;
 
 			const customerEmail = (ord.customerEmail ?? '').trim().toLowerCase();
 			const customerId =
@@ -557,39 +564,49 @@ export async function handleOcfMigrationPost(
 					? Number(ord.totalAmount) || 0
 					: subtotalAmount + shippingAmount + taxAmount;
 			const status = normalizeOrderStatus(ord.status);
-			const orderDate = ord.createdAt?.trim() || ord.orderDate?.trim() || now;
-			const orderId = ord.id?.trim() || `ord_ocf_${deterministicHash(`${orderNumber}|${orderDate}`)}`;
+			const orderDate = ord.createdAt?.trim() || ord.orderDate?.trim() || existingOrder?.createdAt || now;
+			const orderId =
+				existingOrder?.id || candidateOrderId || `ord_ocf_${deterministicHash(`${orderNumber}|${orderDate}`)}`;
 			const paidAt = ord.paidAt ?? (status === 'PAID' || status === 'DISPATCHED' ? orderDate : null);
 			const dispatchedAt = ord.dispatchedAt ?? (status === 'DISPATCHED' ? orderDate : null);
+			const resolvedUpdatedAt = ord.updatedAt?.trim() || existingOrder?.updatedAt || orderDate;
+			const orderValues = {
+				orderNumber,
+				customerId,
+				customerEmail,
+				customerName: ord.customerName?.trim() || 'Archived Customer',
+				status,
+				paymentMethod: ord.paymentMethod?.trim() || 'LEGACY',
+				paymentReference: ord.paymentReference ?? orderNumber,
+				subtotalAmount,
+				shippingOptionId: ord.shippingOptionId?.trim() || 'legacy',
+				shippingLabel: ord.shippingLabel?.trim() || 'Legacy Shipping',
+				shippingAmount,
+				taxAmount,
+				taxLabel: ord.taxLabel ?? null,
+				totalAmount,
+				currency: ord.currency?.trim() || 'GBP',
+				shippingAddressJson: resolveShippingAddressJson(ord),
+				customerNote: ord.customerNote ?? null,
+				paidAt,
+				dispatchedAt,
+				trackingNumber: ord.trackingNumber ?? null,
+				createdAt: orderDate,
+				updatedAt: resolvedUpdatedAt
+			};
 
-			tx.insert(orders)
-				.values({
-					id: orderId,
-					orderNumber,
-					customerId,
-					customerEmail,
-					customerName: ord.customerName?.trim() || 'Archived Customer',
-					status,
-					paymentMethod: ord.paymentMethod?.trim() || 'LEGACY',
-					paymentReference: ord.paymentReference ?? orderNumber,
-					subtotalAmount,
-					shippingOptionId: ord.shippingOptionId?.trim() || 'legacy',
-					shippingLabel: ord.shippingLabel?.trim() || 'Legacy Shipping',
-					shippingAmount,
-					taxAmount,
-					taxLabel: ord.taxLabel ?? null,
-					totalAmount,
-					currency: ord.currency?.trim() || 'GBP',
-					shippingAddressJson: resolveShippingAddressJson(ord),
-					customerNote: ord.customerNote ?? null,
-					paidAt,
-					dispatchedAt,
-					trackingNumber: ord.trackingNumber ?? null,
-					createdAt: orderDate,
-					updatedAt: ord.updatedAt?.trim() || orderDate
-				})
-				.run();
-			importedOrders++;
+			if (existingOrder) {
+				tx.update(orders).set(orderValues).where(eq(orders.id, orderId)).run();
+				tx.delete(orderItems).where(eq(orderItems.orderId, orderId)).run();
+			} else {
+				tx.insert(orders)
+					.values({
+						id: orderId,
+						...orderValues
+					})
+					.run();
+				importedOrders++;
+			}
 
 			for (let idx = 0; idx < lineItems.length; idx++) {
 				const li = lineItems[idx];
@@ -610,21 +627,29 @@ export async function handleOcfMigrationPost(
 					matchedListing?.primaryImageHash ||
 					matchedOcf?.primaryImageHash ||
 					null;
+				const itemId = li.id?.trim() || `oi_${deterministicHash(`${orderId}|${idx}|${inventoryItemId}`)}`;
+				const itemValues = {
+					id: itemId,
+					orderId,
+					inventoryItemId,
+					listingId,
+					sku: li.sku ?? null,
+					title,
+					price,
+					currency: li.currency?.trim() || ord.currency?.trim() || 'GBP',
+					primaryImageHash
+				};
 
 				tx.insert(orderItems)
-					.values({
-						id: li.id?.trim() || `oi_${deterministicHash(`${orderId}|${idx}|${inventoryItemId}`)}`,
-						orderId,
-						inventoryItemId,
-						listingId,
-						sku: li.sku ?? null,
-						title,
-						price,
-						currency: li.currency?.trim() || ord.currency?.trim() || 'GBP',
-						primaryImageHash
+					.values(itemValues)
+					.onConflictDoUpdate({
+						target: orderItems.id,
+						set: itemValues
 					})
 					.run();
-				importedItems++;
+				if (!existingOrder) {
+					importedItems++;
+				}
 			}
 		}
 
@@ -662,6 +687,9 @@ export async function handleOcfMigrationPost(
 			}
 		}
 	});
+
+	invalidateSlowMetricsCache();
+	notifyBackofficeSync('ORDER_UPDATED');
 
 	return json({
 		status: 'IMPORTED',
