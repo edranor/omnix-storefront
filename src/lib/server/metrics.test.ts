@@ -4,11 +4,13 @@ import { customers, customerSessions, listings, orders, syncEvents } from '$lib/
 import { getConfiguredApiKey } from '$lib/server/auth/apiAuth';
 import { recordEmailErrorForTesting } from '$lib/server/email';
 import {
+	clearBackofficeHeartbeat,
 	clearCollectorPresence,
 	clearMetricsForTesting,
 	getStorefrontHealthMetrics,
 	recordCollectorPresence,
-	recordZeroResultSearch
+	recordZeroResultSearch,
+	saveBackofficeHeartbeat
 } from '$lib/server/metrics';
 import { ImageStore } from '$lib/server/storage/ImageStore';
 import { GET as healthGet } from '../../routes/api/v1/health/+server';
@@ -47,6 +49,9 @@ describe('Storefront Health & Dealer Metrics (/api/v1/health)', () => {
 		expect(metrics.catalog.listingsMissingImages).toBe(0);
 		expect(metrics.integrity.overallStatus).toBe('ok');
 		expect(metrics.topZeroSearches).toEqual([]);
+		expect(metrics.backofficeSync.status).toBe('never_synced');
+		expect(metrics.backofficeSync.daemonOnline).toBe(false);
+		expect(metrics.backofficeSync.parityOk).toBe(true);
 	});
 
 	it('computes action queue, shop floor locks, catalog value, and missing image integrity', async () => {
@@ -290,5 +295,172 @@ describe('Storefront Health & Dealer Metrics (/api/v1/health)', () => {
 		expect(metrics.integrity.email.status).toBe('error');
 		expect(metrics.integrity.email.lastError?.message).toContain('SMTP authentication failed');
 		expect(metrics.integrity.email.failedCount).toBe(1);
+	});
+
+	it('computes backofficeSync states: in_sync, pending_sync, drift_detected, sync_error, and offline', () => {
+		const db = getDb();
+		const syncedAt = new Date(Date.now() - 5000).toISOString();
+		const itemTimestamp = new Date(Date.now() - 10000).toISOString();
+		const backupAt = new Date(Date.now() - 3600 * 1000).toISOString();
+
+		db.insert(listings)
+			.values({
+				id: 'lst_sync_1',
+				inventoryItemId: 'inv_sync_1',
+				slug: 'sync-test-coin',
+				status: 'ACTIVE',
+				targetChannel: 'DIRECT',
+				askingPrice: 100,
+				currency: 'GBP',
+				pricingJson: '{}',
+				itemJson: '{}',
+				createdAt: itemTimestamp,
+				updatedAt: itemTimestamp
+			})
+			.run();
+
+		db.insert(customers)
+			.values({
+				id: 'cus_sync_1',
+				email: 'sync@example.com',
+				passwordHash: 'hash',
+				name: 'Sync Buyer',
+				createdAt: itemTimestamp,
+				updatedAt: itemTimestamp
+			})
+			.run();
+
+		// 1. Fresh heartbeat with exact matching counts -> in_sync
+		saveBackofficeHeartbeat(
+			db,
+			{
+				pollIntervalSeconds: 15,
+				daemonActive: true,
+				syncStatus: 'ok',
+				lastSummary: 'Up to date',
+				lastError: null,
+				cmsDirty: false,
+				activeListings: 1,
+				reservedListings: 0,
+				soldListings: 0,
+				customersCount: 1,
+				ordersCount: 0,
+				lastBackupAt: backupAt
+			},
+			syncedAt
+		);
+
+		let sync = getStorefrontHealthMetrics(db).backofficeSync;
+		expect(sync.status).toBe('in_sync');
+		expect(sync.daemonOnline).toBe(true);
+		expect(sync.parityOk).toBe(true);
+		expect(sync.lastBackupAt).toBe(backupAt);
+		expect(sync.lastBackupAgeSeconds).not.toBeNull();
+		expect(sync.lastBackupAgeSeconds!).toBeGreaterThanOrEqual(3500);
+
+		// 2. New order created after lastSyncedAt -> pending_sync (and still parityOk = true during lag)
+		const laterIso = new Date(Date.now() - 1000).toISOString();
+		db.insert(orders)
+			.values({
+				id: 'ord_sync_1',
+				orderNumber: 'ORD-SYNC-1',
+				customerId: 'cus_sync_1',
+				customerEmail: 'sync@example.com',
+				customerName: 'Sync Buyer',
+				status: 'PAID',
+				paymentMethod: 'STRIPE',
+				subtotalAmount: 100,
+				shippingOptionId: 'uk',
+				shippingLabel: 'Royal Mail',
+				shippingAmount: 5,
+				totalAmount: 105,
+				shippingAddressJson: '{}',
+				createdAt: laterIso,
+				updatedAt: laterIso
+			})
+			.run();
+
+		sync = getStorefrontHealthMetrics(db).backofficeSync;
+		expect(sync.status).toBe('pending_sync');
+		expect(sync.unpulledOrdersCount).toBe(1);
+		expect(sync.parityOk).toBe(true);
+
+		// Clear pending order so edge queue is 0, then trigger mismatch -> drift_detected
+		db.delete(orders).run();
+		saveBackofficeHeartbeat(
+			db,
+			{
+				pollIntervalSeconds: 15,
+				daemonActive: true,
+				syncStatus: 'ok',
+				lastSummary: 'Up to date',
+				lastError: null,
+				cmsDirty: false,
+				activeListings: 3, // mismatch vs 1 active on Storefront
+				reservedListings: 0,
+				soldListings: 0,
+				customersCount: 1,
+				ordersCount: 0,
+				lastBackupAt: backupAt
+			},
+			syncedAt
+		);
+
+		sync = getStorefrontHealthMetrics(db).backofficeSync;
+		expect(sync.status).toBe('drift_detected');
+		expect(sync.parityOk).toBe(false);
+		expect(sync.driftSummary).toContain('Active listings: SF 1 vs BO 3');
+
+		// 4. Error reported in syncStatus -> sync_error
+		saveBackofficeHeartbeat(
+			db,
+			{
+				pollIntervalSeconds: 15,
+				daemonActive: true,
+				syncStatus: 'error',
+				lastSummary: 'Sync failed',
+				lastError: 'HTTP 500 on orders endpoint',
+				cmsDirty: false,
+				activeListings: 1,
+				reservedListings: 0,
+				soldListings: 0,
+				customersCount: 1,
+				ordersCount: 0,
+				lastBackupAt: backupAt
+			},
+			syncedAt
+		);
+
+		sync = getStorefrontHealthMetrics(db).backofficeSync;
+		expect(sync.status).toBe('sync_error');
+		expect(sync.lastError).toBe('HTTP 500 on orders endpoint');
+
+		// 5. Heartbeat older than staleThresholdSeconds -> offline
+		const staleIso = new Date(Date.now() - 120 * 1000).toISOString();
+		saveBackofficeHeartbeat(
+			db,
+			{
+				pollIntervalSeconds: 15,
+				daemonActive: true,
+				syncStatus: 'ok',
+				lastSummary: 'Up to date',
+				lastError: null,
+				cmsDirty: false,
+				activeListings: 1,
+				reservedListings: 0,
+				soldListings: 0,
+				customersCount: 1,
+				ordersCount: 0,
+				lastBackupAt: null
+			},
+			staleIso
+		);
+
+		sync = getStorefrontHealthMetrics(db).backofficeSync;
+		expect(sync.status).toBe('offline');
+		expect(sync.daemonOnline).toBe(false);
+
+		clearBackofficeHeartbeat(db);
+		expect(getStorefrontHealthMetrics(db).backofficeSync.status).toBe('never_synced');
 	});
 });

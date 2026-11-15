@@ -18,7 +18,7 @@ import { createUlid } from '$lib/server/utils/ulid';
 import { slugify, deriveListingSlug } from '$lib/utils/slug';
 import { getDisplayFaceValue, formatNumismaticTitle } from '$lib/utils/numismatics';
 import { invalidateCatalogCache } from '$lib/server/catalogCache';
-import { invalidateSlowMetricsCache } from '$lib/server/metrics';
+import { clearBackofficeHeartbeat, invalidateSlowMetricsCache } from '$lib/server/metrics';
 import { getPublicStorefrontUrl } from '$lib/server/url';
 
 export const GET: RequestHandler = async ({ request, platform, url }) => {
@@ -240,6 +240,7 @@ export const DELETE: RequestHandler = async ({ request, platform, url }) => {
 	if (purge) {
 		db.delete(listings).run();
 		db.delete(syncEvents).run();
+		clearBackofficeHeartbeat(db);
 	} else {
 		db.update(listings)
 			.set({

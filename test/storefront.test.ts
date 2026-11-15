@@ -26,6 +26,7 @@ import { DELETE as listingsDelete } from '../src/routes/api/v1/listings/+server'
 import { DELETE as ordersDelete, GET as ordersGet, POST as ordersPost } from '../src/routes/api/v1/orders/+server';
 import { DELETE as customersDelete, GET as customersGet, POST as customersPost } from '../src/routes/api/v1/customers/+server';
 import { POST as inquiriesPost } from '../src/routes/api/inquiries/+server';
+import { POST as syncHeartbeatPost } from '../src/routes/api/v1/sync/heartbeat/+server';
 import { GET as syncUpdatesGet } from '../src/routes/api/v1/sync/updates/+server';
 
 describe('Omnix Storefront Core Specifications', () => {
@@ -1337,6 +1338,106 @@ describe('Omnix Storefront Core Specifications', () => {
 			expect(ordGetData.orders[0].items).toHaveLength(1);
 			expect(ordGetData.orders[0].items[0].sku).toBe('BN-0099');
 			expect(db.select().from(orderItems).all()).toHaveLength(1);
+		});
+
+		it('enforces admin-only POST /api/v1/sync/heartbeat and exposes backofficeSync on /api/v1/pulse/health', async () => {
+			const db = getDb();
+			const adminKey = getConfiguredApiKey();
+			const envWithoutPulse: Record<string, unknown> = { OMNIX_API_KEY: adminKey };
+
+			// Ensure/provision a Pulse API key
+			const keysRes = await authKeysGet({
+				request: new Request('http://localhost/api/v1/auth/keys?ensurePulseKey=true', {
+					headers: { Authorization: `Bearer ${adminKey}` }
+				}),
+				url: new URL('http://localhost/api/v1/auth/keys?ensurePulseKey=true'),
+				platform: { env: envWithoutPulse }
+			} as any);
+			expect(keysRes.status).toBe(200);
+			const pulseKey = (await keysRes.json()).pulseApiKey as string;
+
+			const backupIso = new Date(Date.now() - 600_000).toISOString();
+			const heartbeatPayload = {
+				pollIntervalSeconds: 20,
+				daemonActive: true,
+				syncStatus: 'ok',
+				lastSummary: 'Up to date',
+				cmsDirty: false,
+				activeListings: 0,
+				reservedListings: 0,
+				soldListings: 0,
+				customersCount: 0,
+				ordersCount: 0,
+				lastBackupAt: backupIso
+			};
+
+			// Pulse key cannot POST heartbeats
+			const unauthorizedRes = await syncHeartbeatPost({
+				request: new Request('http://localhost/api/v1/sync/heartbeat', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						Authorization: `Bearer ${pulseKey}`
+					},
+					body: JSON.stringify(heartbeatPayload)
+				}),
+				platform: { env: envWithoutPulse }
+			} as any);
+			expect(unauthorizedRes.status).toBe(401);
+
+			// Storefront admin key posts heartbeat -> 200
+			const hbRes = await syncHeartbeatPost({
+				request: new Request('http://localhost/api/v1/sync/heartbeat', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						Authorization: `Bearer ${adminKey}`
+					},
+					body: JSON.stringify(heartbeatPayload)
+				}),
+				platform: { env: envWithoutPulse }
+			} as any);
+			expect(hbRes.status).toBe(200);
+			const hbBody = await hbRes.json();
+			expect(hbBody.status).toBe('ok');
+			expect(typeof hbBody.lastSyncedAt).toBe('string');
+
+			// Pulse health endpoint exposes backofficeSync with in_sync & backup info
+			const pulseRes = await pulseHealthGet({
+				request: new Request('http://localhost/api/v1/pulse/health', {
+					headers: { Authorization: `Bearer ${pulseKey}` }
+				}),
+				url: new URL('http://localhost/api/v1/pulse/health'),
+				platform: { env: envWithoutPulse }
+			} as any);
+			expect(pulseRes.status).toBe(200);
+			const pulseBody = await pulseRes.json();
+			expect(pulseBody.metrics.backofficeSync.status).toBe('in_sync');
+			expect(pulseBody.metrics.backofficeSync.daemonOnline).toBe(true);
+			expect(pulseBody.metrics.backofficeSync.parityOk).toBe(true);
+			expect(pulseBody.metrics.backofficeSync.lastBackupAt).toBe(backupIso);
+
+			// Purging storefront clears stored backoffice heartbeat
+			const purgeRes = await listingsDelete({
+				request: new Request('http://localhost/api/v1/listings?purge=true', {
+					method: 'DELETE',
+					headers: { Authorization: `Bearer ${adminKey}` }
+				}),
+				url: new URL('http://localhost/api/v1/listings?purge=true'),
+				platform: { env: envWithoutPulse }
+			} as any);
+			expect(purgeRes.status).toBe(200);
+
+			const afterPurgeRes = await pulseHealthGet({
+				request: new Request('http://localhost/api/v1/pulse/health', {
+					headers: { Authorization: `Bearer ${pulseKey}` }
+				}),
+				url: new URL('http://localhost/api/v1/pulse/health'),
+				platform: { env: envWithoutPulse }
+			} as any);
+			const afterPurgeBody = await afterPurgeRes.json();
+			expect(afterPurgeBody.metrics.backofficeSync.status).toBe('never_synced');
+			expect(db).toBeTruthy();
 		});
 	});
 });

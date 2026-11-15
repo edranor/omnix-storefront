@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
-import { getDb, getStorefrontConfigPayload } from './db';
+import { ensureDefaultStorefrontConfig, getDb, getStorefrontConfigPayload } from './db';
 import * as schema from './db/schema';
 import { getEmailHealthStatus, type EmailHealthStatus } from './email';
 
@@ -65,6 +65,60 @@ export interface ZeroResultSearchEntry {
 	lastSearchedAt: string;
 }
 
+export type BackofficeSyncState =
+	| 'never_synced'
+	| 'in_sync'
+	| 'pending_sync'
+	| 'offline'
+	| 'drift_detected'
+	| 'sync_error';
+
+export interface SyncEntityCounts {
+	activeListings: number;
+	reservedListings: number;
+	soldListings: number;
+	customersCount: number;
+	ordersCount: number;
+}
+
+export interface StoredBackofficeHeartbeat {
+	lastSyncedAt: string;
+	pollIntervalSeconds: number;
+	daemonActive: boolean;
+	syncStatus: 'ok' | 'error';
+	lastSummary: string | null;
+	lastError: string | null;
+	cmsDirty: boolean;
+	activeListings: number;
+	reservedListings: number;
+	soldListings: number;
+	customersCount: number;
+	ordersCount: number;
+	lastBackupAt: string | null;
+}
+
+export interface BackofficeSyncMetrics {
+	status: BackofficeSyncState;
+	daemonOnline: boolean;
+	daemonEnabled: boolean;
+	lastSyncedAt: string | null;
+	ageSeconds: number | null;
+	pollIntervalSeconds: number;
+	lastSummary: string | null;
+	lastError: string | null;
+	unacknowledgedEvents: number;
+	unpulledOrdersCount: number;
+	unpulledCustomersCount: number;
+	queuedListingsCount: number;
+	cmsDirty: boolean;
+	parityOk: boolean;
+	driftSummary: string | null;
+	storefrontCounts: SyncEntityCounts;
+	backofficeCounts: SyncEntityCounts | null;
+	lastBackupAt: string | null;
+	lastBackupAgeSeconds: number | null;
+}
+
 export interface StorefrontHealthMetrics {
 	actionQueue: ActionQueueMetrics;
 	shopFloor: ShopFloorMetrics;
@@ -72,6 +126,7 @@ export interface StorefrontHealthMetrics {
 	integrity: SystemIntegrityMetrics;
 	topZeroSearches: ZeroResultSearchEntry[];
 	cachedAt: string;
+	backofficeSync: BackofficeSyncMetrics;
 }
 
 const SLOW_METRICS_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -86,6 +141,7 @@ interface CachedSlowInspection {
 	cachedAtIso: string;
 	listingsMissingImages: number;
 	databaseBytes: number;
+	queuedCount: number;
 }
 
 let cachedSlowInspection: CachedSlowInspection | null = null;
@@ -275,7 +331,7 @@ function getDatabaseFileBytes(): number {
 function getCatalogAndStorageMetrics(
 	db: BetterSQLite3Database<typeof schema>,
 	forceRefresh = false
-): { catalog: CatalogPulseMetrics; storage: StorageMetrics; cachedAtIso: string } {
+): { catalog: CatalogPulseMetrics; storage: StorageMetrics; cachedAtIso: string; queuedCount: number } {
 	// 1. Fast single-row SQLite aggregate for listing counts & catalog value (<0.2ms)
 	const statusAgg = db
 		.select({
@@ -283,6 +339,7 @@ function getCatalogAndStorageMetrics(
 			reservedCount: sql<number>`coalesce(sum(case when ${schema.listings.status} = 'RESERVED' then 1 else 0 end), 0)`,
 			soldCount: sql<number>`coalesce(sum(case when ${schema.listings.status} = 'SOLD' then 1 else 0 end), 0)`,
 			endedCount: sql<number>`coalesce(sum(case when ${schema.listings.status} = 'ENDED' then 1 else 0 end), 0)`,
+			queuedCount: sql<number>`coalesce(sum(case when ${schema.listings.status} = 'QUEUED' then 1 else 0 end), 0)`,
 			totalListedCount: sql<number>`count(*)`,
 			activeCatalogValue: sql<number>`coalesce(sum(case when ${schema.listings.status} = 'ACTIVE' then ${schema.listings.askingPrice} else 0 end), 0)`,
 			primaryCurrency: sql<string | null>`max(${schema.listings.currency})`,
@@ -301,9 +358,10 @@ function getCatalogAndStorageMetrics(
 		.get();
 
 	const activeCount = Number(statusAgg?.activeCount ?? 0);
+	const queuedCount = Number(statusAgg?.queuedCount ?? 0);
 	const imageCount = Number(imgAgg?.imageCount ?? 0);
 	const imageBytes = Number(imgAgg?.imageBytes ?? 0);
-	const signature = `${activeCount}:${statusAgg?.totalListedCount ?? 0}:${statusAgg?.maxUpdatedAt ?? ''}:${imageCount}`;
+	const signature = `${activeCount}:${queuedCount}:${statusAgg?.totalListedCount ?? 0}:${statusAgg?.maxUpdatedAt ?? ''}:${imageCount}`;
 
 	const nowMs = Date.now();
 	if (
@@ -333,7 +391,8 @@ function getCatalogAndStorageMetrics(
 				totalStorageBytes,
 				totalStorageMb: Math.round((totalStorageBytes / (1024 * 1024)) * 100) / 100
 			},
-			cachedAtIso: cachedSlowInspection.cachedAtIso
+			cachedAtIso: cachedSlowInspection.cachedAtIso,
+			queuedCount: cachedSlowInspection.queuedCount
 		};
 	}
 
@@ -381,7 +440,8 @@ function getCatalogAndStorageMetrics(
 		computedAtMs: nowMs,
 		cachedAtIso,
 		listingsMissingImages,
-		databaseBytes
+		databaseBytes,
+		queuedCount
 	};
 
 	return {
@@ -402,7 +462,200 @@ function getCatalogAndStorageMetrics(
 			totalStorageBytes,
 			totalStorageMb: Math.round((totalStorageBytes / (1024 * 1024)) * 100) / 100
 		},
-		cachedAtIso
+		cachedAtIso,
+		queuedCount
+	};
+}
+
+export function saveBackofficeHeartbeat(
+	db: BetterSQLite3Database<typeof schema>,
+	input: Omit<StoredBackofficeHeartbeat, 'lastSyncedAt'>,
+	receivedAtIso = new Date().toISOString()
+): StoredBackofficeHeartbeat {
+	ensureDefaultStorefrontConfig(db);
+	const record: StoredBackofficeHeartbeat = {
+		lastSyncedAt: receivedAtIso,
+		pollIntervalSeconds: Math.min(3600, Math.max(5, Math.round(input.pollIntervalSeconds || 15))),
+		daemonActive: Boolean(input.daemonActive),
+		syncStatus: input.syncStatus === 'error' ? 'error' : 'ok',
+		lastSummary: typeof input.lastSummary === 'string' && input.lastSummary.trim() ? input.lastSummary.trim() : null,
+		lastError: typeof input.lastError === 'string' && input.lastError.trim() ? input.lastError.trim() : null,
+		cmsDirty: Boolean(input.cmsDirty),
+		activeListings: Math.max(0, Math.trunc(Number(input.activeListings) || 0)),
+		reservedListings: Math.max(0, Math.trunc(Number(input.reservedListings) || 0)),
+		soldListings: Math.max(0, Math.trunc(Number(input.soldListings) || 0)),
+		customersCount: Math.max(0, Math.trunc(Number(input.customersCount) || 0)),
+		ordersCount: Math.max(0, Math.trunc(Number(input.ordersCount) || 0)),
+		lastBackupAt: typeof input.lastBackupAt === 'string' && input.lastBackupAt.trim() ? input.lastBackupAt.trim() : null
+	};
+	db.update(schema.storefrontConfig)
+		.set({ backofficeSyncJson: JSON.stringify(record) })
+		.where(eq(schema.storefrontConfig.id, 1))
+		.run();
+	return record;
+}
+
+export function readBackofficeHeartbeat(
+	db: BetterSQLite3Database<typeof schema>
+): StoredBackofficeHeartbeat | null {
+	const row = db
+		.select({ backofficeSyncJson: schema.storefrontConfig.backofficeSyncJson })
+		.from(schema.storefrontConfig)
+		.where(eq(schema.storefrontConfig.id, 1))
+		.get();
+	if (!row?.backofficeSyncJson) return null;
+	try {
+		const parsed = JSON.parse(row.backofficeSyncJson) as Partial<StoredBackofficeHeartbeat>;
+		if (!parsed || typeof parsed.lastSyncedAt !== 'string' || !parsed.lastSyncedAt.trim()) {
+			return null;
+		}
+		return {
+			lastSyncedAt: parsed.lastSyncedAt,
+			pollIntervalSeconds: Math.min(3600, Math.max(5, Math.round(parsed.pollIntervalSeconds ?? 15))),
+			daemonActive: Boolean(parsed.daemonActive),
+			syncStatus: parsed.syncStatus === 'error' ? 'error' : 'ok',
+			lastSummary: typeof parsed.lastSummary === 'string' && parsed.lastSummary.trim() ? parsed.lastSummary.trim() : null,
+			lastError: typeof parsed.lastError === 'string' && parsed.lastError.trim() ? parsed.lastError.trim() : null,
+			cmsDirty: Boolean(parsed.cmsDirty),
+			activeListings: Math.max(0, Math.trunc(Number(parsed.activeListings) || 0)),
+			reservedListings: Math.max(0, Math.trunc(Number(parsed.reservedListings) || 0)),
+			soldListings: Math.max(0, Math.trunc(Number(parsed.soldListings) || 0)),
+			customersCount: Math.max(0, Math.trunc(Number(parsed.customersCount) || 0)),
+			ordersCount: Math.max(0, Math.trunc(Number(parsed.ordersCount) || 0)),
+			lastBackupAt: typeof parsed.lastBackupAt === 'string' && parsed.lastBackupAt.trim() ? parsed.lastBackupAt.trim() : null
+		};
+	} catch {
+		return null;
+	}
+}
+
+export function clearBackofficeHeartbeat(db: BetterSQLite3Database<typeof schema> = getDb()): void {
+	db.update(schema.storefrontConfig)
+		.set({ backofficeSyncJson: null })
+		.where(eq(schema.storefrontConfig.id, 1))
+		.run();
+}
+
+function buildParityMismatches(sf: SyncEntityCounts, bo: SyncEntityCounts): string[] {
+	const checks: Array<[string, number, number]> = [
+		['Active listings', sf.activeListings, bo.activeListings],
+		['Reserved listings', sf.reservedListings, bo.reservedListings],
+		['Sold listings', sf.soldListings, bo.soldListings],
+		['Customers', sf.customersCount, bo.customersCount],
+		['Orders', sf.ordersCount, bo.ordersCount]
+	];
+	return checks
+		.filter(([, a, b]) => a !== b)
+		.map(([label, a, b]) => `${label}: SF ${a} vs BO ${b}`);
+}
+
+function computeBackofficeSyncMetrics(
+	db: BetterSQLite3Database<typeof schema>,
+	params: {
+		storefrontCounts: SyncEntityCounts;
+		totalListedCount: number;
+		queuedListingsCount: number;
+		unacknowledgedEvents: number;
+	}
+): BackofficeSyncMetrics {
+	const { storefrontCounts, totalListedCount, queuedListingsCount, unacknowledgedEvents } = params;
+	const stored = readBackofficeHeartbeat(db);
+	if (!stored) {
+		return {
+			status: 'never_synced',
+			daemonOnline: false,
+			daemonEnabled: false,
+			lastSyncedAt: null,
+			ageSeconds: null,
+			pollIntervalSeconds: 15,
+			lastSummary: null,
+			lastError: null,
+			unacknowledgedEvents,
+			unpulledOrdersCount: storefrontCounts.ordersCount,
+			unpulledCustomersCount: storefrontCounts.customersCount,
+			queuedListingsCount,
+			cmsDirty: false,
+			parityOk: totalListedCount === 0 && storefrontCounts.ordersCount === 0 && storefrontCounts.customersCount === 0,
+			driftSummary: null,
+			storefrontCounts,
+			backofficeCounts: null,
+			lastBackupAt: null,
+			lastBackupAgeSeconds: null
+		};
+	}
+
+	const nowMs = Date.now();
+	const syncedMs = Date.parse(stored.lastSyncedAt);
+	const ageSeconds = Number.isFinite(syncedMs) ? Math.max(0, Math.floor((nowMs - syncedMs) / 1000)) : null;
+	const pollIntervalSeconds = Math.min(3600, Math.max(5, Math.round(stored.pollIntervalSeconds || 15)));
+	const staleThresholdSeconds = Math.max(45, Math.round(pollIntervalSeconds * 2.5) + 15);
+	const isStale = ageSeconds === null || ageSeconds > staleThresholdSeconds;
+
+	const unpulledOrdersRow = db
+		.select({ cnt: sql<number>`coalesce(count(*), 0)` })
+		.from(schema.orders)
+		.where(sql`${schema.orders.status} != 'CHECKOUT_LOCK' and ${schema.orders.updatedAt} > ${stored.lastSyncedAt}`)
+		.get();
+	const unpulledCustomersRow = db
+		.select({ cnt: sql<number>`coalesce(count(*), 0)` })
+		.from(schema.customers)
+		.where(sql`${schema.customers.updatedAt} > ${stored.lastSyncedAt}`)
+		.get();
+
+	const unpulledOrdersCount = Number(unpulledOrdersRow?.cnt ?? 0);
+	const unpulledCustomersCount = Number(unpulledCustomersRow?.cnt ?? 0);
+	const hasPendingEdgeActivity =
+		unacknowledgedEvents > 0 ||
+		unpulledOrdersCount > 0 ||
+		unpulledCustomersCount > 0 ||
+		queuedListingsCount > 0 ||
+		Boolean(stored.cmsDirty);
+
+	const backofficeCounts: SyncEntityCounts = {
+		activeListings: stored.activeListings,
+		reservedListings: stored.reservedListings,
+		soldListings: stored.soldListings,
+		customersCount: stored.customersCount,
+		ordersCount: stored.ordersCount
+	};
+	const mismatches = buildParityMismatches(storefrontCounts, backofficeCounts);
+	const countsExactMatch = mismatches.length === 0;
+	const parityOk = countsExactMatch || hasPendingEdgeActivity;
+	const driftSummary = !parityOk ? mismatches.join('; ') : null;
+
+	const status: BackofficeSyncState = isStale
+		? 'offline'
+		: stored.syncStatus === 'error'
+			? 'sync_error'
+			: !parityOk
+				? 'drift_detected'
+				: hasPendingEdgeActivity
+					? 'pending_sync'
+					: 'in_sync';
+
+	const backupMs = stored.lastBackupAt ? Date.parse(stored.lastBackupAt) : NaN;
+	const lastBackupAgeSeconds = Number.isFinite(backupMs) ? Math.max(0, Math.floor((nowMs - backupMs) / 1000)) : null;
+
+	return {
+		status,
+		daemonOnline: !isStale,
+		daemonEnabled: stored.daemonActive,
+		lastSyncedAt: stored.lastSyncedAt,
+		ageSeconds,
+		pollIntervalSeconds,
+		lastSummary: stored.lastSummary,
+		lastError: stored.lastError,
+		unacknowledgedEvents,
+		unpulledOrdersCount,
+		unpulledCustomersCount,
+		queuedListingsCount,
+		cmsDirty: stored.cmsDirty,
+		parityOk,
+		driftSummary,
+		storefrontCounts,
+		backofficeCounts,
+		lastBackupAt: stored.lastBackupAt,
+		lastBackupAgeSeconds
 	};
 }
 
@@ -419,6 +672,7 @@ export function getStorefrontHealthMetrics(
 			readyToDispatch: sql<number>`coalesce(sum(case when ${schema.orders.status} = 'PAID' then 1 else 0 end), 0)`,
 			awaitingPayment: sql<number>`coalesce(sum(case when ${schema.orders.status} = 'AWAITING_PAYMENT' then 1 else 0 end), 0)`,
 			activeLocks: sql<number>`coalesce(sum(case when ${schema.orders.status} = 'CHECKOUT_LOCK' and (${schema.orders.expiresAt} is null or ${schema.orders.expiresAt} > ${nowIso}) then 1 else 0 end), 0)`,
+			committedOrdersCount: sql<number>`coalesce(sum(case when ${schema.orders.status} != 'CHECKOUT_LOCK' then 1 else 0 end), 0)`,
 			soldLast30Days: sql<number>`coalesce(sum(case when ${schema.orders.status} in ('PAID', 'DISPATCHED') and ${schema.orders.createdAt} >= ${thirtyDaysAgoIso} then 1 else 0 end), 0)`,
 			soldRevenueLast30Days: sql<number>`coalesce(sum(case when ${schema.orders.status} in ('PAID', 'DISPATCHED') and ${schema.orders.createdAt} >= ${thirtyDaysAgoIso} then ${schema.orders.totalAmount} else 0 end), 0)`
 		})
@@ -448,6 +702,7 @@ export function getStorefrontHealthMetrics(
 		.select({
 			pendingInvoiceRequests: sql<number>`coalesce(sum(case when ${schema.customers.invoiceRequested} = 1 and ${schema.customers.invoiceApproved} = 0 and ${schema.customers.status} = 'ACTIVE' then 1 else 0 end), 0)`,
 			verifiedCollectors: sql<number>`coalesce(sum(case when ${schema.customers.emailVerified} = 1 and ${schema.customers.status} = 'ACTIVE' then 1 else 0 end), 0)`,
+			totalCustomersCount: sql<number>`count(*)`,
 			abandonedCheckoutLocks: sql<number>`coalesce(sum(${schema.customers.abandonedLocksCount}), 0)`
 		})
 		.from(schema.customers)
@@ -525,12 +780,26 @@ export function getStorefrontHealthMetrics(
 		storage: slow.storage
 	};
 
+	const backofficeSync = computeBackofficeSyncMetrics(db, {
+		storefrontCounts: {
+			activeListings: slow.catalog.activeCount,
+			reservedListings: slow.catalog.reservedCount,
+			soldListings: slow.catalog.soldCount,
+			customersCount: Number(customerAgg?.totalCustomersCount ?? 0),
+			ordersCount: Number(orderAgg?.committedOrdersCount ?? 0)
+		},
+		totalListedCount: slow.catalog.totalListedCount,
+		queuedListingsCount: slow.queuedCount,
+		unacknowledgedEvents
+	});
+
 	return {
 		actionQueue,
 		shopFloor,
 		catalog: slow.catalog,
 		integrity,
 		topZeroSearches: getTopZeroResultSearches(10),
-		cachedAt: slow.cachedAtIso
+		cachedAt: slow.cachedAtIso,
+		backofficeSync
 	};
 }

@@ -190,6 +190,7 @@ CREATE TABLE IF NOT EXISTS storefront_config (
 	email_templates_json TEXT,
 	storefront_api_key_encrypted TEXT,
 	pulse_api_key_encrypted TEXT,
+	backoffice_sync_json TEXT,
 	updated_at TEXT NOT NULL
 );
 
@@ -409,6 +410,9 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
 	try {
 		sqliteInstance.exec('ALTER TABLE orders ADD COLUMN tax_label TEXT');
 	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN backoffice_sync_json TEXT');
+	} catch {}
 
 	dbInstance = drizzle(sqliteInstance, { schema });
 	ensureListingSlugs(dbInstance);
@@ -472,6 +476,9 @@ export function resetDbForTesting(): BetterSQLite3Database<typeof schema> {
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE orders ADD COLUMN tax_label TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN backoffice_sync_json TEXT');
 	} catch {}
 	dbInstance = drizzle(sqliteInstance, { schema });
 	ensureListingSlugs(dbInstance);
