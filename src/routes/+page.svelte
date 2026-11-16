@@ -9,6 +9,11 @@
 	import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
 	import { page } from '$app/state';
 	import { advancedSearchModalOpen } from '$lib/stores/uiState';
+	import {
+		buildClearNarrowingFiltersUrl,
+		buildEmptyStateResetUrl,
+		resolveActiveCategoryFacet
+	} from '$lib/utils/catalogFilters';
 	import { getCountryFlagUrl } from '$lib/utils/countryFlags';
 
 	let { data } = $props();
@@ -67,18 +72,7 @@
 	}
 
 	function selectBrowseByCountryView() {
-		const params = new URLSearchParams(page.url.search);
-		params.delete('country');
-		params.delete('section');
-		params.delete('set');
-		params.delete('theme');
-		params.delete('view');
-		params.delete('q');
-		params.delete('minPrice');
-		params.delete('maxPrice');
-		params.delete('page');
-		const qs = params.toString();
-		goto(qs ? `/?${qs}` : '/', { reset: false });
+		goto(buildClearNarrowingFiltersUrl(page.url.search), { reset: false });
 	}
 
 	function clearCategory() {
@@ -168,7 +162,11 @@
 		goto(qs ? `/?${qs}` : '/', { reset: false });
 	}
 
-	function resetFilters() {
+	function resetEmptyStateFilters() {
+		goto(buildEmptyStateResetUrl(page.url.search, categoryFacets), { reset: false });
+	}
+
+	function resetAllFilters() {
 		goto('/', { reset: false });
 	}
 
@@ -224,6 +222,9 @@
 
 	// Server-computed facets and paginated page slice
 	const categoryFacets = $derived(data.categoryFacets);
+	const activeCategoryFacet = $derived(
+		resolveActiveCategoryFacet(selectedCategory, categoryFacets)
+	);
 	const countryFacets = $derived(data.countryFacets);
 	const priceFacets = $derived(data.priceFacets);
 	const catalogOptions = $derived(data.catalogOptions);
@@ -499,22 +500,43 @@
 				</p>
 
 				<div class="mt-5 flex flex-wrap items-center justify-center gap-2">
-					<button
-						type="button"
-						onclick={resetFilters}
-						class="inline-flex items-center gap-1.5 rounded-lg bg-store-accent px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-store-accent-dark"
-					>
-						<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-							<polyline points="1 4 1 10 7 10"></polyline>
-							<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
-						</svg>
-						<span>Clear All Filters</span>
-					</button>
+					{#if activeCategoryFacet}
+						<button
+							type="button"
+							onclick={resetEmptyStateFilters}
+							class="inline-flex items-center gap-1.5 rounded-lg bg-store-accent px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-store-accent-dark cursor-pointer"
+						>
+							<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+								<polyline points="1 4 1 10 7 10"></polyline>
+								<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+							</svg>
+							<span>Show All {activeCategoryFacet.label}</span>
+						</button>
+						<button
+							type="button"
+							onclick={resetAllFilters}
+							class="rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 shadow-2xs transition hover:bg-stone-50 cursor-pointer"
+						>
+							Clear All Filters
+						</button>
+					{:else}
+						<button
+							type="button"
+							onclick={resetAllFilters}
+							class="inline-flex items-center gap-1.5 rounded-lg bg-store-accent px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-store-accent-dark cursor-pointer"
+						>
+							<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+								<polyline points="1 4 1 10 7 10"></polyline>
+								<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+							</svg>
+							<span>Clear All Filters</span>
+						</button>
+					{/if}
 					{#if hasDeepFilters}
 						<button
 							type="button"
 							onclick={() => (isAdvancedOpen = true)}
-							class="rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 shadow-2xs transition hover:bg-stone-50"
+							class="rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 shadow-2xs transition hover:bg-stone-50 cursor-pointer"
 						>
 							Modify Search Filters
 						</button>
