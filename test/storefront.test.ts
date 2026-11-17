@@ -19,12 +19,28 @@ import {
 import { ImageStore } from '$lib/server/storage/ImageStore';
 import { VaultStore } from '$lib/server/storage/VaultStore';
 import {
+	checkAuthRateLimit,
+	clearAuthRateLimits,
 	createCustomerSession,
 	getCustomerFromSessionToken,
 	hashPassword,
+	hashPasswordAsync,
+	releaseListingIfNoOtherActiveOrder,
 	toSafeCustomer,
-	verifyPassword
+	verifyPassword,
+	verifyPasswordAsync
 } from '$lib/server/auth/customerAuth';
+import { encryptPayload, decryptPayload } from '$lib/server/security/encryption';
+import { renderInvoiceEmailHtml } from '$lib/server/invoicing';
+import { getDevOutboxForEmail } from '$lib/server/email';
+import { FlatRateShippingPlugin } from '$lib/server/plugins/shipping/FlatRateShippingPlugin';
+import { DEFAULT_SHIPPING_RATES } from '$lib/server/plugins/types';
+import { handle as serverHandle } from '../src/hooks.server';
+import { POST as registerPost } from '../src/routes/api/auth/register/+server';
+import { POST as loginPost } from '../src/routes/api/auth/login/+server';
+import { POST as resendCodePost } from '../src/routes/api/auth/resend-code/+server';
+import { POST as forgotPasswordPost } from '../src/routes/api/auth/forgot-password/+server';
+import { GET as imageHashGet } from '../src/routes/api/v1/images/[hash]/+server';
 import { getStorefrontHealthMetrics } from '$lib/server/metrics';
 import { verifyBearerToken, verifyPulseBearerToken, getConfiguredApiKey, getConfiguredPulseApiKey } from '$lib/server/auth/apiAuth';
 import { AdapterRegistry } from '$lib/server/adapters/AdapterRegistry';
@@ -2255,6 +2271,339 @@ describe('Omnix Storefront Core Specifications', () => {
 			const patchedOrder = await patchOrderRes.json();
 			expect(patchedOrder.order.trackingCarrier).toBe('Royal Mail');
 			expect(patchedOrder.order.trackingNumber).toBe('RM987654321GB');
+		});
+
+		it('Phase 2: enforces HKDF enc:v2:, login rate-limit reset, OTP-free email subjects, strict ACTIVE checks, country shipping, ShowcaseAdapter price trust, HTML escaping, 404 missing images, and CSRF Origin check', async () => {
+			// 1. enc:v2: HKDF encryption + async scrypt
+			const encV2 = encryptPayload('phase2-secret-value')!;
+			expect(encV2.startsWith('enc:v2:')).toBe(true);
+			expect(decryptPayload(encV2)).toBe('phase2-secret-value');
+
+			const asyncHash = await hashPasswordAsync('asyncPass!1234');
+			expect(await verifyPasswordAsync('asyncPass!1234', asyncHash)).toBe(true);
+			expect(await verifyPasswordAsync('wrongPass', asyncHash)).toBe(false);
+
+			// 2. OTP omitted from Subject headers & login_email rate limit reset on valid login
+			const regRes = await registerPost({
+				request: new Request('http://localhost/api/auth/register', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						name: 'Phase Two',
+						email: 'phase2@example.com',
+						password: 'Phase2Password!'
+					})
+				}),
+				cookies: { set: () => {} },
+				getClientAddress: () => '127.0.0.1'
+			} as any);
+			expect(regRes.status).toBe(201);
+			const regOutbox = getDevOutboxForEmail('phase2@example.com');
+			expect(regOutbox[0]?.subject).not.toMatch(/\(\d{6}\)/);
+
+			await resendCodePost({
+				request: new Request('http://localhost/api/auth/resend-code', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ email: 'phase2@example.com' })
+				}),
+				getClientAddress: () => '127.0.0.1'
+			} as any);
+			expect(getDevOutboxForEmail('phase2@example.com')[0]?.subject).not.toMatch(/\(\d{6}\)/);
+
+			await forgotPasswordPost({
+				request: new Request('http://localhost/api/auth/forgot-password', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ email: 'phase2@example.com' })
+				}),
+				getClientAddress: () => '127.0.0.1'
+			} as any);
+			expect(getDevOutboxForEmail('phase2@example.com')[0]?.subject).not.toMatch(/\(\d{6}\)/);
+
+			const origVitest = process.env.VITEST;
+			const origNodeEnv = process.env.NODE_ENV;
+			try {
+				clearAuthRateLimits();
+				delete process.env.VITEST;
+				process.env.NODE_ENV = 'production';
+				// 4 failed logins should still allow 5th valid login, which resets login_email bucket
+				for (let i = 0; i < 4; i++) {
+					expect(checkAuthRateLimit('login_email:phase2@example.com', 5, 60_000)).toBe(true);
+				}
+				const okLogin = await loginPost({
+					request: new Request('http://localhost/api/auth/login', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							email: 'phase2@example.com',
+							password: 'Phase2Password!'
+						})
+					}),
+					cookies: { set: () => {} },
+					getClientAddress: () => '127.0.0.1'
+				} as any);
+				expect(okLogin.status).toBe(200);
+				// Counter reset, so 5 more attempts allowed instead of hitting 429 on 6th check
+				for (let i = 0; i < 5; i++) {
+					expect(checkAuthRateLimit('login_email:phase2@example.com', 5, 60_000)).toBe(true);
+				}
+			} finally {
+				clearAuthRateLimits();
+				if (origVitest === undefined) delete process.env.VITEST;
+				else process.env.VITEST = origVitest;
+				process.env.NODE_ENV = origNodeEnv;
+			}
+
+			// 3. Reject QUEUED & ENDED listings on checkout and inquiry purchase
+			const db = getDb();
+			const now = new Date().toISOString();
+			const cust = seedVerifiedCustomer('cust_p2_1', 'p2buyer@example.com');
+			for (const [id, invId, st] of [
+				['lst_p2_queued', 'inv_p2_queued', 'QUEUED'],
+				['lst_p2_ended', 'inv_p2_ended', 'ENDED']
+			] as const) {
+				db.insert(listings)
+					.values({
+						id,
+						inventoryItemId: invId,
+						slug: id,
+						sku: id.toUpperCase(),
+						status: st,
+						targetChannel: 'showcase',
+						askingPrice: 40,
+						currency: 'GBP',
+						pricingJson: JSON.stringify({ askingPrice: 40, currency: 'GBP' }),
+						itemJson: JSON.stringify({ title: `Item ${st}` }),
+						createdAt: now,
+						updatedAt: now
+					})
+					.run();
+			}
+
+			for (const invId of ['inv_p2_queued', 'inv_p2_ended']) {
+				const coRes = await checkoutPost({
+					request: new Request('http://localhost/api/checkout', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							inventoryItemIds: [invId],
+							newAddress: {
+								recipientName: 'Buyer',
+								line1: '1 High St',
+								city: 'London',
+								postcode: 'SW1A 1AA',
+								countryCode: 'GB',
+								countryName: 'United Kingdom'
+							},
+							shippingOptionId: 'uk_1st',
+							paymentMethod: 'PAYPAL',
+							termsAccepted: true
+						})
+					}),
+					locals: { customer: cust }
+				} as any);
+				expect(coRes.status).toBe(409);
+
+				const inqRes = await inquiriesPost({
+					request: new Request('http://localhost/api/inquiries', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							inventoryItemId: invId,
+							inquiryType: 'PURCHASE',
+							senderName: 'Buyer',
+							senderEmail: 'buyer@example.com',
+							postalAddress: '1 High St, London',
+							paymentMethod: 'BACS',
+							termsAccepted: true
+						})
+					}),
+					locals: { customer: cust }
+				} as any);
+				expect(inqRes.status).toBe(409);
+			}
+
+			// 4. Safe lock release keeps listing RESERVED if a second active order holds it
+			seedActiveListing('lst_p2_shared', 'inv_p2_shared', 55, 'SH-55');
+			db.update(listings).set({ status: 'RESERVED' }).where(eq(listings.id, 'lst_p2_shared')).run();
+			for (const ordId of ['ord_hold_a', 'ord_hold_b']) {
+				db.insert(orders)
+					.values({
+						id: ordId,
+						orderNumber: `ORD-${ordId}`,
+						customerId: cust.id,
+						customerEmail: cust.email,
+						customerName: cust.name,
+						status: 'AWAITING_PAYMENT',
+						paymentMethod: 'INVOICE',
+						subtotalAmount: 55,
+						shippingOptionId: 'uk_1st',
+						shippingLabel: 'Royal Mail',
+						shippingAmount: 1.25,
+						totalAmount: 56.25,
+						currency: 'GBP',
+						shippingAddressJson: '{}',
+						createdAt: now,
+						updatedAt: now
+					})
+					.run();
+				db.insert(orderItems)
+					.values({
+						id: `ori_${ordId}`,
+						orderId: ordId,
+						inventoryItemId: 'inv_p2_shared',
+						listingId: 'lst_p2_shared',
+						title: 'Shared Sovereign',
+						price: 55,
+						currency: 'GBP'
+					})
+					.run();
+			}
+			releaseListingIfNoOtherActiveOrder(db, 'inv_p2_shared', 'ord_hold_a', now);
+			expect(db.select().from(listings).where(eq(listings.id, 'lst_p2_shared')).get()?.status).toBe('RESERVED');
+
+			// 5. Country-aware shipping options & checkout rejection for invalid zone
+			const shipPlugin = new FlatRateShippingPlugin();
+			const usOptions = await shipPlugin.getShippingOptions(
+				{
+					items: [{ inventoryItemId: 'inv_ship', price: 25 }],
+					subtotal: 25,
+					shippingAddress: { countryCode: 'US', countryName: 'United States', postcode: '10001' },
+					currency: 'GBP'
+				},
+				DEFAULT_SHIPPING_RATES
+			);
+			expect(usOptions.some((o) => o.id === 'uk_1st')).toBe(false);
+			expect(usOptions.some((o) => o.id === 'row')).toBe(true);
+
+			seedActiveListing('lst_p2_us', 'inv_p2_us', 25, 'US-25');
+			const badShipRes = await checkoutPost({
+				request: new Request('http://localhost/api/checkout', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						inventoryItemIds: ['inv_p2_us'],
+						newAddress: {
+							recipientName: 'US Buyer',
+							line1: '350 5th Ave',
+							city: 'New York',
+							postcode: '10118',
+							countryCode: 'US',
+							countryName: 'United States'
+						},
+						shippingOptionId: 'uk_1st',
+						paymentMethod: 'PAYPAL',
+						termsAccepted: true
+					})
+				}),
+				locals: { customer: cust }
+			} as any);
+			expect(badShipRes.status).toBe(400);
+
+			// 6. ShowcaseAdapter ignores client-spoofed bundle item prices
+			seedActiveListing('lst_p2_auth', 'inv_p2_auth', 80, 'AUTH-80');
+			const inquiryEvent = ShowcaseAdapter.createInquiryEvent({
+				inventoryItemId: 'inv_p2_auth',
+				senderName: 'Attacker',
+				senderEmail: 'atk@example.com',
+				message: 'Buy',
+				inquiryType: 'PURCHASE',
+				bundleItems: [{ inventoryItemId: 'inv_p2_auth', askingPrice: 0.01 }]
+			});
+			expect(inquiryEvent.inquiryDetails?.agreedPrice).toBe(80);
+			expect(inquiryEvent.inquiryDetails?.bundleItems?.[0]?.askingPrice).toBe(80);
+
+			// 7. renderInvoiceEmailHtml escapes HTML injection
+			const html = renderInvoiceEmailHtml({
+				orderId: 'ord_xss',
+				orderNumber: 'ORD-XSS-1',
+				invoiceNumber: 'INV-XSS-1',
+				status: 'AWAITING_PAYMENT',
+				createdAt: '2026-11-17',
+				dueDate: '2026-11-24',
+				customerName: '<script>alert(1)</script>',
+				customerEmail: 'xss@example.com',
+				shippingAddress: {
+					recipientName: '<img src=x onerror=alert(2)>',
+					line1: '<b>Line1</b>'
+				},
+				items: [{ sku: 'SKU<1>', title: '<svg onload=alert(3)>', price: 10, currency: 'GBP' }],
+				subtotalAmount: 10,
+				shippingLabel: 'Royal Mail',
+				shippingAmount: 1.25,
+				taxAmount: 0,
+				taxLabel: 'Exempt',
+				totalAmount: 11.25,
+				currency: 'GBP',
+				paymentMethod: 'INVOICE',
+				bankDetails: {
+					bankName: 'Bank',
+					accountName: 'Owner',
+					sortCode: '00-00-00',
+					accountNumber: '12345678'
+				},
+				footerNote: 'Note',
+				storeName: 'Omnix <Shop>',
+				storeEmail: 'shop@example.com',
+				storeAddress: 'London',
+				invoiceUrl: 'javascript:alert(4)'
+			});
+			expect(html).not.toContain('<script>alert(1)</script>');
+			expect(html).not.toContain('<img src=x onerror=alert(2)>');
+			expect(html).not.toContain('<svg onload=alert(3)>');
+			expect(html).not.toContain('href="javascript:alert(4)"');
+			expect(html).toContain('&lt;img src=x onerror=alert(2)&gt;');
+			expect(html).toContain('&lt;svg onload=alert(3)&gt;');
+			const fallbackNameHtml = renderInvoiceEmailHtml({
+				orderId: 'ord-xss-2',
+				orderNumber: 'ORD-XSS-2',
+				invoiceNumber: 'INV-XSS-2',
+				status: 'AWAITING_PAYMENT',
+				createdAt: '2026-11-17',
+				dueDate: '2026-11-24',
+				customerName: '<script>alert(1)</script>',
+				customerEmail: 'xss@example.com',
+				shippingAddress: { line1: 'Line1' },
+				items: [],
+				subtotalAmount: 10,
+				shippingLabel: 'Royal Mail',
+				shippingAmount: 1.25,
+				taxAmount: 0,
+				taxLabel: 'Exempt',
+				totalAmount: 11.25,
+				currency: 'GBP',
+				paymentMethod: 'INVOICE',
+				bankDetails: { bankName: 'Bank', accountName: 'Owner', sortCode: '00-00-00', accountNumber: '12345678' },
+				footerNote: 'Note',
+				storeName: 'Omnix',
+				storeEmail: 'shop@example.com',
+				storeAddress: 'London',
+				invoiceUrl: 'https://shop.example.com/inv/2'
+			});
+			expect(fallbackNameHtml).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+
+			// 8. Missing 64-hex image hash returns null & 404 with Cache-Control: no-store
+			const missingHash = 'f'.repeat(64);
+			expect(ImageStore.getImage(missingHash)).toBeNull();
+			const missingImgRes = await imageHashGet({ params: { hash: missingHash } } as any);
+			expect(missingImgRes.status).toBe(404);
+			expect(missingImgRes.headers.get('Cache-Control')).toBe('no-store');
+
+			// 9. CSRF Origin guard rejects cross-origin POST outside /api/v1/
+			const csrfRes = await serverHandle({
+				event: {
+					request: new Request('https://shop.example.com/api/checkout', {
+						method: 'POST',
+						headers: { Origin: 'https://evil.attacker' }
+					}),
+					url: new URL('https://shop.example.com/api/checkout'),
+					cookies: { get: () => undefined },
+					locals: {}
+				} as any,
+				resolve: async () => new Response('ok', { status: 200 })
+			});
+			expect(csrfRes.status).toBe(403);
 		});
 	});
 });

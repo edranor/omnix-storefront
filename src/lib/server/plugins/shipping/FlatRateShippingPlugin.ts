@@ -9,6 +9,14 @@ import {
 	type ShippingRateOption
 } from '../types';
 
+const UK_COUNTRY_CODES = new Set(['GB', 'UK', 'IM', 'JE', 'GG']);
+const EUROPE_COUNTRY_CODES = new Set([
+	'AL', 'AD', 'AM', 'AT', 'AZ', 'BA', 'BE', 'BG', 'BY', 'CH', 'CY', 'CZ', 'DE', 'DK',
+	'EE', 'ES', 'FI', 'FO', 'FR', 'GE', 'GI', 'GL', 'GR', 'HR', 'HU', 'IE', 'IS', 'IT',
+	'LI', 'LT', 'LU', 'LV', 'MC', 'MD', 'ME', 'MK', 'MT', 'NL', 'NO', 'PL', 'PT', 'RO',
+	'RS', 'SE', 'SI', 'SK', 'SM', 'TR', 'UA', 'VA', 'XK'
+]);
+
 /**
  * Canonical reference implementation of a ShippingPlugin.
  * Stores and reads its rate table from the unified `plugin_config` table
@@ -128,11 +136,37 @@ export class FlatRateShippingPlugin implements ShippingPlugin<ShippingRateConfig
 	}
 
 	async getShippingOptions(
-		_context: ShippingRateContext,
+		context: ShippingRateContext,
 		config: ShippingRateConfig
 	): Promise<ShippingOptionResult[]> {
 		const { normalized } = this.validateConfig(config);
-		return normalized.options.map((opt) => ({
+		const cc = context?.shippingAddress?.countryCode?.trim().toUpperCase() || '';
+		let options = normalized.options;
+		if (cc) {
+			const filtered = normalized.options.filter((opt) => {
+				const idLow = opt.id.toLowerCase();
+				if (idLow.startsWith('uk') || /\buk\b/i.test(opt.label)) {
+					return UK_COUNTRY_CODES.has(cc);
+				}
+				if (idLow.startsWith('europe') || idLow === 'eu' || /\beurope\b/i.test(opt.label)) {
+					return EUROPE_COUNTRY_CODES.has(cc);
+				}
+				if (idLow === 'row' || /rest of (the )?world/i.test(opt.label)) {
+					return !UK_COUNTRY_CODES.has(cc) && !EUROPE_COUNTRY_CODES.has(cc);
+				}
+				return true;
+			});
+			options = filtered.length > 0
+				? filtered
+				: [
+						{
+							id: 'row',
+							label: 'Royal Mail (Rest of the World)',
+							amount: Number(normalized.restOfWorldRate.toFixed(2))
+						}
+					];
+		}
+		return options.map((opt) => ({
 			id: opt.id,
 			label: opt.label,
 			amount: Number(opt.amount.toFixed(2))

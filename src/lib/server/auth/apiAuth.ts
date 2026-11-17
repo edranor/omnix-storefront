@@ -10,7 +10,11 @@ export const DEFAULT_DEV_API_KEY = 'omnix_sk_dev_default_token_256bit_0123456789
 export type StorefrontApiKeySource = 'database' | 'env' | 'default_dev';
 export type PulseApiKeySource = 'database' | 'env' | 'none';
 
+let envFilesLoaded = false;
+
 function loadLocalEnvFiles(): void {
+	if (envFilesLoaded) return;
+	envFilesLoaded = true;
 	try {
 		if (typeof process.loadEnvFile === 'function') {
 			try { process.loadEnvFile('.env'); } catch {}

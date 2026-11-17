@@ -6,7 +6,12 @@ export const GET: RequestHandler = async ({ params }) => {
 	const img = ImageStore.getImage(hash);
 
 	if (!img) {
-		return new Response('Image not found', { status: 404 });
+		return new Response('Image not found', {
+			status: 404,
+			headers: {
+				'Cache-Control': 'no-store'
+			}
+		});
 	}
 
 	return new Response(img.data as unknown as BodyInit, {

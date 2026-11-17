@@ -1,7 +1,10 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, desc, eq } from 'drizzle-orm';
 import { verifyBearerToken } from '$lib/server/auth/apiAuth';
-import { expireStaleCheckoutLocks } from '$lib/server/auth/customerAuth';
+import {
+	expireStaleCheckoutLocks,
+	releaseListingIfNoOtherActiveOrder
+} from '$lib/server/auth/customerAuth';
 import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import { listings, orderItems, orders } from '$lib/server/db/schema';
 import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
@@ -114,15 +117,7 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 			}
 		} else if (body.status === 'CANCELLED') {
 			for (const item of items) {
-				db.update(listings)
-					.set({ status: 'ACTIVE', updatedAt: nowIso })
-					.where(
-						and(
-							eq(listings.inventoryItemId, item.inventoryItemId),
-							eq(listings.status, 'RESERVED')
-						)
-					)
-					.run();
+				releaseListingIfNoOtherActiveOrder(db, item.inventoryItemId, existing.id, nowIso);
 			}
 		}
 	}

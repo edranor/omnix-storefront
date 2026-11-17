@@ -16,6 +16,29 @@ export const handle = async ({
 	event: RequestEvent;
 	resolve: (event: RequestEvent) => Promise<Response> | Response;
 }) => {
+	if (
+		event.request?.method &&
+		event.url?.pathname &&
+		['POST', 'PUT', 'PATCH', 'DELETE'].includes(event.request.method.toUpperCase()) &&
+		!event.url.pathname.startsWith('/api/v1/')
+	) {
+		const origin = event.request.headers.get('origin');
+		if (origin) {
+			let originHost: string | null = null;
+			try {
+				originHost = new URL(origin).host;
+			} catch {
+				originHost = null;
+			}
+			if (!originHost || originHost !== event.url.host) {
+				return new Response(
+					JSON.stringify({ error: 'Forbidden', message: 'Cross-origin request blocked.' }),
+					{ status: 403, headers: { 'Content-Type': 'application/json' } }
+				);
+			}
+		}
+	}
+
 	const now = Date.now();
 	if (now - lastLockCleanupMs > 30_000) {
 		lastLockCleanupMs = now;

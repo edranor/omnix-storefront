@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import {
 	getDb,
 	getStorefrontConfigPayload,
@@ -7,7 +7,51 @@ import {
 } from './db';
 import { orders, orderItems, customers } from './db/schema';
 import { sendTransactionalEmail } from './email';
+import { sanitizeUrl } from '$lib/utils/markdown';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
+
+function escapeHtml(raw: string | null | undefined): string {
+	if (!raw) return '';
+	return raw
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;');
+}
+
+export function generateOrderNumber(db = getDb()): string {
+	const year = new Date().getUTCFullYear();
+	const prefix = `ORD-${year}-`;
+	const matchingOrders = db
+		.select({ orderNumber: orders.orderNumber })
+		.from(orders)
+		.where(like(orders.orderNumber, `${prefix}%`))
+		.all();
+
+	let maxSeq = 0;
+	for (const row of matchingOrders) {
+		const seqPart = row.orderNumber.slice(prefix.length);
+		const num = parseInt(seqPart, 10);
+		if (!Number.isNaN(num) && num > maxSeq) {
+			maxSeq = num;
+		}
+	}
+
+	let nextSeq = maxSeq + 1;
+	while (true) {
+		const candidate = `${prefix}${String(nextSeq).padStart(4, '0')}`;
+		const existing = db
+			.select({ id: orders.id })
+			.from(orders)
+			.where(eq(orders.orderNumber, candidate))
+			.get();
+		if (!existing) {
+			return candidate;
+		}
+		nextSeq++;
+	}
+}
 
 export interface CommercialInvoicePayload {
 	orderId: string;
@@ -215,8 +259,8 @@ export function renderInvoiceEmailHtml(inv: CommercialInvoicePayload): string {
 			(item) => `
 		<tr style="border-bottom: 1px solid #e7e5e4;">
 			<td style="padding: 10px 8px; font-size: 13px; color: #1c1917;">
-				<strong>${item.title}</strong>
-				${item.sku ? `<div style="font-family: monospace; font-size: 11px; color: #78716c;">#${item.sku}</div>` : ''}
+				<strong>${escapeHtml(item.title)}</strong>
+				${item.sku ? `<div style="font-family: monospace; font-size: 11px; color: #78716c;">#${escapeHtml(item.sku)}</div>` : ''}
 			</td>
 			<td style="padding: 10px 8px; text-align: right; font-family: monospace; font-weight: 600; font-size: 13px; color: #1c1917;">
 				${sym}${item.price.toFixed(2)}
@@ -232,22 +276,24 @@ export function renderInvoiceEmailHtml(inv: CommercialInvoicePayload): string {
 			Bank Transfer / Remittance Details
 		</h3>
 		<table style="width: 100%; font-size: 12px; color: #14532d; border-collapse: collapse;">
-			<tr><td style="padding: 3px 0; font-weight: 600; width: 140px;">Bank:</td><td>${inv.bankDetails.bankName}</td></tr>
-			<tr><td style="padding: 3px 0; font-weight: 600;">Beneficiary Name:</td><td>${inv.bankDetails.accountName}</td></tr>
-			<tr><td style="padding: 3px 0; font-weight: 600;">Sort Code:</td><td style="font-family: monospace; font-weight: 700;">${inv.bankDetails.sortCode}</td></tr>
-			<tr><td style="padding: 3px 0; font-weight: 600;">Account Number:</td><td style="font-family: monospace; font-weight: 700;">${inv.bankDetails.accountNumber}</td></tr>
-			${inv.bankDetails.iban ? `<tr><td style="padding: 3px 0; font-weight: 600;">IBAN:</td><td style="font-family: monospace;">${inv.bankDetails.iban}</td></tr>` : ''}
-			<tr><td style="padding: 3px 0; font-weight: 600;">Payment Reference:</td><td style="font-family: monospace; font-weight: 700; color: #047857;">${inv.orderNumber} (Please quote on transfer)</td></tr>
+			<tr><td style="padding: 3px 0; font-weight: 600; width: 140px;">Bank:</td><td>${escapeHtml(inv.bankDetails.bankName)}</td></tr>
+			<tr><td style="padding: 3px 0; font-weight: 600;">Beneficiary Name:</td><td>${escapeHtml(inv.bankDetails.accountName)}</td></tr>
+			<tr><td style="padding: 3px 0; font-weight: 600;">Sort Code:</td><td style="font-family: monospace; font-weight: 700;">${escapeHtml(inv.bankDetails.sortCode)}</td></tr>
+			<tr><td style="padding: 3px 0; font-weight: 600;">Account Number:</td><td style="font-family: monospace; font-weight: 700;">${escapeHtml(inv.bankDetails.accountNumber)}</td></tr>
+			${inv.bankDetails.iban ? `<tr><td style="padding: 3px 0; font-weight: 600;">IBAN:</td><td style="font-family: monospace;">${escapeHtml(inv.bankDetails.iban)}</td></tr>` : ''}
+			<tr><td style="padding: 3px 0; font-weight: 600;">Payment Reference:</td><td style="font-family: monospace; font-weight: 700; color: #047857;">${escapeHtml(inv.orderNumber)} (Please quote on transfer)</td></tr>
 		</table>
 	</div>`
 		: '';
+
+	const safeInvoiceUrl = escapeHtml(sanitizeUrl(inv.invoiceUrl));
 
 	return `
 <!DOCTYPE html>
 <html>
 <head>
 	<meta charset="utf-8">
-	<title>Invoice ${inv.invoiceNumber}</title>
+	<title>Invoice ${escapeHtml(inv.invoiceNumber)}</title>
 </head>
 <body style="margin: 0; padding: 20px; background-color: #fafaf9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
 	<div style="max-width: 640px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e7e5e4; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
@@ -256,15 +302,15 @@ export function renderInvoiceEmailHtml(inv: CommercialInvoicePayload): string {
 			<table style="width: 100%; border-collapse: collapse;">
 				<tr>
 					<td style="vertical-align: top;">
-						<h1 style="margin: 0; font-size: 20px; font-weight: 700; color: #ffffff;">${inv.storeName}</h1>
+						<h1 style="margin: 0; font-size: 20px; font-weight: 700; color: #ffffff;">${escapeHtml(inv.storeName)}</h1>
 						<div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Commercial Invoice</div>
 					</td>
 					<td style="text-align: right; vertical-align: top;">
-						<div style="font-size: 16px; font-weight: 700; color: #38bdf8;">${inv.invoiceNumber}</div>
-						<div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">Order Ref: <strong>${inv.orderNumber}</strong></div>
-						<div style="font-size: 11px; color: #94a3b8;">Date: ${inv.createdAt}</div>
+						<div style="font-size: 16px; font-weight: 700; color: #38bdf8;">${escapeHtml(inv.invoiceNumber)}</div>
+						<div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">Order Ref: <strong>${escapeHtml(inv.orderNumber)}</strong></div>
+						<div style="font-size: 11px; color: #94a3b8;">Date: ${escapeHtml(inv.createdAt)}</div>
 						<div style="display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; background-color: ${isPaid ? '#15803d' : '#b45309'}; color: #ffffff;">
-							${isPaid ? 'PAID' : `DUE: ${inv.dueDate}`}
+							${isPaid ? 'PAID' : `DUE: ${escapeHtml(inv.dueDate)}`}
 						</div>
 					</td>
 				</tr>
@@ -278,17 +324,17 @@ export function renderInvoiceEmailHtml(inv: CommercialInvoicePayload): string {
 					<td style="vertical-align: top; width: 50%;">
 						<div style="font-weight: 700; color: #78716c; text-transform: uppercase; margin-bottom: 4px;">Invoice To:</div>
 						<div style="color: #1c1917; line-height: 1.5;">
-							${addrLines.map((l) => `<div>${l}</div>`).join('')}
-							<div style="color: #0284c7; margin-top: 2px;">${inv.customerEmail}</div>
+							${addrLines.map((l) => `<div>${escapeHtml(l)}</div>`).join('')}
+							<div style="color: #0284c7; margin-top: 2px;">${escapeHtml(inv.customerEmail)}</div>
 						</div>
 					</td>
 					<td style="vertical-align: top; width: 50%; text-align: right;">
 						<div style="font-weight: 700; color: #78716c; text-transform: uppercase; margin-bottom: 4px;">Seller Details:</div>
 						<div style="color: #1c1917; line-height: 1.5;">
-							<div>${inv.storeName}</div>
-							<div>${inv.storeAddress}</div>
-							<div style="color: #0284c7;">${inv.storeEmail}</div>
-							${inv.vatNumber ? `<div>VAT Reg: <strong>${inv.vatNumber}</strong></div>` : ''}
+							<div>${escapeHtml(inv.storeName)}</div>
+							<div>${escapeHtml(inv.storeAddress)}</div>
+							<div style="color: #0284c7;">${escapeHtml(inv.storeEmail)}</div>
+							${inv.vatNumber ? `<div>VAT Reg: <strong>${escapeHtml(inv.vatNumber)}</strong></div>` : ''}
 						</div>
 					</td>
 				</tr>
@@ -316,13 +362,13 @@ export function renderInvoiceEmailHtml(inv: CommercialInvoicePayload): string {
 					<td style="padding: 4px 8px; text-align: right; font-family: monospace; width: 120px;">${sym}${inv.subtotalAmount.toFixed(2)}</td>
 				</tr>
 				<tr>
-					<td style="padding: 4px 8px; text-align: right; color: #78716c;">Shipping (${inv.shippingLabel}):</td>
+					<td style="padding: 4px 8px; text-align: right; color: #78716c;">Shipping (${escapeHtml(inv.shippingLabel)}):</td>
 					<td style="padding: 4px 8px; text-align: right; font-family: monospace;">${sym}${inv.shippingAmount.toFixed(2)}</td>
 				</tr>
 				${
 					inv.taxAmount > 0
 						? `<tr>
-					<td style="padding: 4px 8px; text-align: right; color: #78716c;">Tax (${inv.taxLabel}):</td>
+					<td style="padding: 4px 8px; text-align: right; color: #78716c;">Tax (${escapeHtml(inv.taxLabel)}):</td>
 					<td style="padding: 4px 8px; text-align: right; font-family: monospace;">${sym}${inv.taxAmount.toFixed(2)}</td>
 				</tr>`
 						: ''
@@ -337,14 +383,14 @@ export function renderInvoiceEmailHtml(inv: CommercialInvoicePayload): string {
 
 			<!-- Action Button -->
 			<div style="margin-top: 24px; text-align: center;">
-				<a href="${inv.invoiceUrl}" style="display: inline-block; padding: 10px 24px; background-color: #0284c7; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 13px; border-radius: 6px;">
+				<a href="${safeInvoiceUrl}" style="display: inline-block; padding: 10px 24px; background-color: #0284c7; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 13px; border-radius: 6px;">
 					View & Print Full Invoice Online
 				</a>
 			</div>
 
 			<!-- Footer note -->
 			<div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #e7e5e4; font-size: 11px; color: #78716c; line-height: 1.5; text-align: center;">
-				${inv.footerNote}
+				${escapeHtml(inv.footerNote)}
 			</div>
 		</div>
 	</div>

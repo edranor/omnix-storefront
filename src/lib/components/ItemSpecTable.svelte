@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
+	import { sanitizeUrl } from '$lib/utils/markdown';
 	import { formatNumismaticTitle } from '$lib/utils/numismatics';
 
 	interface Props {
@@ -77,7 +78,7 @@
 					{item.certification.service} {item.certification.grade}
 					{#if item.certification.verificationUrl}
 						<a
-							href={item.certification.verificationUrl}
+							href={sanitizeUrl(item.certification.verificationUrl)}
 							target="_blank"
 							rel="noopener noreferrer"
 							class="ml-1 text-xs text-amber-700 underline"

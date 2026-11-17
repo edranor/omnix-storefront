@@ -2,21 +2,16 @@ import { createHash } from 'node:crypto';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, count, eq, or } from 'drizzle-orm';
 import { ShowcaseAdapter } from '$lib/server/adapters/ShowcaseAdapter';
-import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
+import { DEFAULT_PAYMENT_METHODS, getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import { listings, orderItems, orders } from '$lib/server/db/schema';
+import { generateOrderNumber } from '$lib/server/invoicing';
+import { pluginRegistry } from '$lib/server/plugins/PluginRegistry';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_REQUESTS_PER_WINDOW = 6;
 const ipRequestTimestamps = new Map<string, number[]>();
-
-function generateOrderNumber(db: ReturnType<typeof getDb>): string {
-	const year = new Date().getUTCFullYear();
-	const countResult = db.select({ total: count() }).from(orders).get();
-	const countVal = (countResult?.total ?? 0) + 1;
-	return `ORD-${year}-${String(countVal).padStart(4, '0')}`;
-}
 
 const BLOCKED_EMAIL_DOMAINS = new Set([
 	'mailinator.com',
@@ -218,6 +213,23 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	}
 
 	if (isPurchase) {
+		if (locals?.customer?.status === 'BLOCKED') {
+			return json(
+				{ error: 'Forbidden', message: 'Your account is not permitted to place purchase holds.' },
+				{ status: 403 }
+			);
+		}
+		const paymentMethodsConfig = config.paymentMethods ?? DEFAULT_PAYMENT_METHODS;
+		if (paymentMethodsConfig.enableInvoice === false) {
+			return json(
+				{
+					error: 'Bad Request',
+					message: 'Offline reserve / invoice holds are not currently enabled.'
+				},
+				{ status: 400 }
+			);
+		}
+
 		const rawBundle = Array.isArray(body.bundleItems) ? body.bundleItems.filter((b) => b && b.inventoryItemId) : [];
 		const itemId = (body.inventoryItemId || rawBundle[0]?.inventoryItemId || '').trim();
 		const postalAddress = (body.postalAddress || '').trim();
@@ -261,6 +273,13 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 
 		const targetItemIds = rawBundle.length > 0 ? rawBundle.map((b) => b.inventoryItemId.trim()) : [itemId];
 		let calculatedTotal = 0;
+		const resolvedItemsForTax: Array<{
+			inventoryItemId: string;
+			sku?: string | null;
+			title: string;
+			price: number;
+		}> = [];
+		let resolvedCurrency = 'GBP';
 
 		for (const targetId of targetItemIds) {
 			const existingListing = db
@@ -269,19 +288,40 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 				.where(or(eq(listings.inventoryItemId, targetId), eq(listings.id, targetId)))
 				.get();
 
-			if (existingListing && (existingListing.status === 'SOLD' || existingListing.status === 'RESERVED')) {
+			if (!existingListing) {
+				return json(
+					{ error: 'Not Found', message: `Listing "${targetId}" is no longer available.` },
+					{ status: 404 }
+				);
+			}
+
+			if (existingListing.status !== 'ACTIVE') {
 				return json(
 					{
 						error: 'Conflict',
 						message:
 							existingListing.status === 'SOLD'
 								? 'One or more selected items have already been sold.'
-								: 'One or more selected items are already on hold for another user.'
+								: existingListing.status === 'RESERVED'
+									? 'One or more selected items are already on hold for another user.'
+									: 'One or more selected items are no longer available.'
 					},
 					{ status: 409 }
 				);
 			}
-			calculatedTotal += existingListing?.askingPrice ?? 0;
+			calculatedTotal += existingListing.askingPrice ?? 0;
+			resolvedCurrency = existingListing.currency || resolvedCurrency;
+			let title = existingListing.sku || existingListing.inventoryItemId;
+			try {
+				const parsed = JSON.parse(existingListing.itemJson);
+				if (parsed?.title) title = parsed.title;
+			} catch {}
+			resolvedItemsForTax.push({
+				inventoryItemId: existingListing.inventoryItemId,
+				sku: existingListing.sku,
+				title,
+				price: existingListing.askingPrice ?? 0
+			});
 		}
 
 		const shippingOptions = config.shippingRates.options;
@@ -303,9 +343,28 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 			);
 		}
 
+		const { plugin: taxPlugin, config: taxPluginConfig } = pluginRegistry.getActiveTaxPlugin(db);
+		const taxResult = await taxPlugin.calculateTax(
+			{
+				items: resolvedItemsForTax,
+				subtotal: agreedPrice,
+				shippingAmount: postageAmount,
+				shippingAddress: {
+					countryCode: 'GB',
+					countryName: postalAddress,
+					postcode: ''
+				},
+				currency: resolvedCurrency
+			},
+			taxPluginConfig
+		);
+		const taxAmount = Number(taxResult.taxAmount.toFixed(2));
+		const taxLabel = taxResult.taxLabel || 'Exempt';
+		const totalAmount = Number((agreedPrice + postageAmount + taxAmount).toFixed(2));
+
 		const message =
 			rawMessage ||
-			`Purchase / Hold Request (${targetItemIds.length} ${targetItemIds.length === 1 ? 'item' : 'items'}) via ${paymentMethod}. Shipping: ${matchedOption?.label || shippingZone} (£${postageAmount.toFixed(2)}). Total Payable: £${(agreedPrice + postageAmount).toFixed(2)}.`;
+			`Purchase / Hold Request (${targetItemIds.length} ${targetItemIds.length === 1 ? 'item' : 'items'}) via ${paymentMethod}. Shipping: ${matchedOption?.label || shippingZone} (£${postageAmount.toFixed(2)}). Total Payable: £${totalAmount.toFixed(2)}.`;
 
 		const holdDurationDays = 7;
 
@@ -319,6 +378,8 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 			shippingZone,
 			agreedPrice,
 			postageAmount,
+			taxAmount,
+			taxLabel,
 			paymentMethod,
 			postalAddress,
 			holdDurationDays,
@@ -346,10 +407,10 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 					shippingOptionId: matchedOption?.id || shippingZone,
 					shippingLabel: matchedOption?.label || shippingZone,
 					shippingAmount: postageAmount,
-					taxAmount: 0.0,
-					taxLabel: 'Exempt',
-					totalAmount: Number((agreedPrice + postageAmount).toFixed(2)),
-					currency: 'GBP',
+					taxAmount,
+					taxLabel,
+					totalAmount,
+					currency: resolvedCurrency,
 					shippingAddressJson: JSON.stringify({ postalAddress }),
 					customerNote: message,
 					expiresAt: lockExpiresAt,

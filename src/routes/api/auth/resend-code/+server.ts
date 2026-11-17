@@ -47,7 +47,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	const config = getStorefrontConfigPayload(db);
 	await sendTransactionalEmail({
 		to: email,
-		subject: `${config.branding.storeName} — Your verification code (${code})`,
+		subject: `${config.branding.storeName} — Your verification code`,
 		text: `Hello ${customerRow.name},\n\nYour 6-digit verification code is: ${code}\n\nThis code is valid for 15 minutes.\n\nBest regards,\n${config.branding.storeName}`,
 		verificationCode: code
 	});

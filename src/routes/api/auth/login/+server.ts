@@ -3,10 +3,11 @@ import { eq } from 'drizzle-orm';
 import {
 	checkAuthRateLimit,
 	createCustomerSession,
-	performDummyPasswordCheck,
+	performDummyPasswordCheckAsync,
+	resetAuthRateLimit,
 	SESSION_COOKIE_NAME,
 	toSafeCustomer,
-	verifyPassword
+	verifyPasswordAsync
 } from '$lib/server/auth/customerAuth';
 import { getDb } from '$lib/server/db';
 import { customers } from '$lib/server/db/schema';
@@ -52,7 +53,7 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 	const customerRow = db.select().from(customers).where(eq(customers.email, email)).get();
 
 	if (!customerRow) {
-		performDummyPasswordCheck(password);
+		await performDummyPasswordCheckAsync(password);
 		return json(
 			{ error: 'Unauthorized', message: 'Invalid email address or password.' },
 			{ status: 401 }
@@ -70,7 +71,7 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 		);
 	}
 
-	if (!verifyPassword(password, customerRow.passwordHash)) {
+	if (!(await verifyPasswordAsync(password, customerRow.passwordHash))) {
 		return json(
 			{ error: 'Unauthorized', message: 'Invalid email address or password.' },
 			{ status: 401 }
@@ -86,6 +87,8 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 			{ status: 403 }
 		);
 	}
+
+	resetAuthRateLimit(`login_email:${email}`);
 
 	const session = createCustomerSession(customerRow.id);
 	cookies.set(SESSION_COOKIE_NAME, session.token, {

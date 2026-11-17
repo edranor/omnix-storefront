@@ -80,6 +80,8 @@ export class ShowcaseAdapter implements StoreAdapter {
 		shippingZone?: string;
 		agreedPrice?: number;
 		postageAmount?: number;
+		taxAmount?: number;
+		taxLabel?: string;
 		paymentMethod?: string;
 		postalAddress?: string;
 		holdDurationDays?: number;
@@ -118,12 +120,12 @@ export class ShowcaseAdapter implements StoreAdapter {
 								itemTitle = JSON.parse(existingListing.itemJson)?.title;
 							} catch {}
 						}
-						const price = bItem.askingPrice ?? existingListing.askingPrice;
+						const price = existingListing.askingPrice;
 						calculatedSum += price;
 						normalizedBundle.push({
 							inventoryItemId: existingListing.inventoryItemId,
 							storefrontListingId: existingListing.id,
-							sku: bItem.sku || existingListing.sku || undefined,
+							sku: existingListing.sku || bItem.sku || undefined,
 							title: itemTitle || existingListing.id,
 							askingPrice: price
 						});
@@ -135,18 +137,19 @@ export class ShowcaseAdapter implements StoreAdapter {
 							.where(eq(listings.id, existingListing.id))
 							.run();
 					} else {
-						const price = bItem.askingPrice ?? 0;
+						const price = 0;
 						calculatedSum += price;
-						normalizedBundle.push(bItem);
+						normalizedBundle.push({
+							...bItem,
+							askingPrice: price
+						});
 					}
 				}
 				resolvedBundleItems = normalizedBundle;
 				if (!resolvedInventoryItemId && normalizedBundle.length > 0) {
 					resolvedInventoryItemId = normalizedBundle[0].inventoryItemId;
 				}
-				if (resolvedAgreedPrice === undefined || resolvedAgreedPrice === null) {
-					resolvedAgreedPrice = Number(calculatedSum.toFixed(2));
-				}
+				resolvedAgreedPrice = Number(calculatedSum.toFixed(2));
 			} else if (params.inventoryItemId) {
 				const existingListing = db
 					.select()
@@ -161,9 +164,7 @@ export class ShowcaseAdapter implements StoreAdapter {
 
 				if (existingListing) {
 					resolvedInventoryItemId = existingListing.inventoryItemId;
-					if (resolvedAgreedPrice === undefined || resolvedAgreedPrice === null) {
-						resolvedAgreedPrice = existingListing.askingPrice;
-					}
+					resolvedAgreedPrice = existingListing.askingPrice;
 					db.update(listings)
 						.set({
 							status: 'RESERVED',
@@ -183,6 +184,8 @@ export class ShowcaseAdapter implements StoreAdapter {
 			...(params.shippingZone ? { shippingZone: params.shippingZone } : {}),
 			...(resolvedAgreedPrice !== undefined ? { agreedPrice: resolvedAgreedPrice } : {}),
 			...(params.postageAmount !== undefined ? { postageAmount: params.postageAmount } : {}),
+			...(params.taxAmount !== undefined ? { taxAmount: params.taxAmount } : {}),
+			...(params.taxLabel ? { taxLabel: params.taxLabel } : {}),
 			...(params.paymentMethod ? { paymentMethod: params.paymentMethod } : {}),
 			...(params.postalAddress ? { postalAddress: params.postalAddress.trim() } : {}),
 			...(params.holdDurationDays !== undefined ? { holdDurationDays: params.holdDurationDays } : {}),

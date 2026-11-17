@@ -69,9 +69,48 @@ describe('Storefront Tax & Shipping Plugin Engine (plugin_config)', () => {
 			},
 			config
 		);
-		expect(initialOptions.length).toBeGreaterThanOrEqual(4);
+		expect(initialOptions).toHaveLength(2);
 		expect(initialOptions[0].id).toBe('uk_1st');
 		expect(initialOptions[0].amount).toBe(1.25);
+		expect(initialOptions[1].id).toBe('uk_signed');
+		expect(initialOptions[1].amount).toBe(2.95);
+
+		const allOptions = await plugin.getShippingOptions(
+			{
+				items: [{ inventoryItemId: 'inv_1', price: 15.0 }],
+				subtotal: 15.0,
+				shippingAddress: { countryCode: '', countryName: '', postcode: '' },
+				currency: 'GBP'
+			},
+			config
+		);
+		expect(allOptions.length).toBeGreaterThanOrEqual(4);
+
+		const euOptions = await plugin.getShippingOptions(
+			{
+				items: [{ inventoryItemId: 'inv_1', price: 15.0 }],
+				subtotal: 15.0,
+				shippingAddress: { countryCode: 'FR', countryName: 'France', postcode: '75001' },
+				currency: 'GBP'
+			},
+			config
+		);
+		expect(euOptions).toHaveLength(1);
+		expect(euOptions[0].id).toBe('europe');
+		expect(euOptions[0].amount).toBe(4.0);
+
+		const usOptions = await plugin.getShippingOptions(
+			{
+				items: [{ inventoryItemId: 'inv_1', price: 15.0 }],
+				subtotal: 15.0,
+				shippingAddress: { countryCode: 'US', countryName: 'United States', postcode: '10001' },
+				currency: 'GBP'
+			},
+			config
+		);
+		expect(usOptions).toHaveLength(1);
+		expect(usOptions[0].id).toBe('row');
+		expect(usOptions[0].amount).toBe(6.0);
 
 		// Update shipping:flat-rate in plugin_config
 		const updateRes = pluginRegistry.updatePlugin(db, 'shipping:flat-rate', {

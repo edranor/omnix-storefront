@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import {
 	checkAuthRateLimit,
 	createCustomerSession,
-	hashPassword,
+	hashPasswordAsync,
 	issueEmailVerificationCode,
 	SESSION_COOKIE_NAME,
 	toSafeCustomer
@@ -93,7 +93,7 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 
 	const now = new Date().toISOString();
 	const customerId = existing ? existing.id : `cus_${createUlid()}`;
-	const passwordHash = hashPassword(password);
+	const passwordHash = await hashPasswordAsync(password);
 
 	if (existing) {
 		db.update(customers)
@@ -152,7 +152,7 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 	const config = getStorefrontConfigPayload(db);
 	await sendTransactionalEmail({
 		to: email,
-		subject: `${config.branding.storeName} — Verify your email address (${code})`,
+		subject: `${config.branding.storeName} — Verify your email address`,
 		text: `Hello ${name},\n\nWelcome to ${config.branding.storeName}.\n\nYour 6-digit email verification code is: ${code}\n\nThis code is valid for 15 minutes.\n\nBest regards,\n${config.branding.storeName}`,
 		verificationCode: code
 	});

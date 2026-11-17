@@ -1,6 +1,9 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { and, count, eq, like, or } from 'drizzle-orm';
-import { expireStaleCheckoutLocks } from '$lib/server/auth/customerAuth';
+import { and, count, eq, or } from 'drizzle-orm';
+import {
+	expireStaleCheckoutLocks,
+	releaseListingIfNoOtherActiveOrder
+} from '$lib/server/auth/customerAuth';
 import { DEFAULT_PAYMENT_METHODS, getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import {
 	customerAddresses,
@@ -11,33 +14,12 @@ import {
 	syncEvents
 } from '$lib/server/db/schema';
 import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
-import { sendCommercialInvoiceEmail } from '$lib/server/invoicing';
+import { generateOrderNumber, sendCommercialInvoiceEmail } from '$lib/server/invoicing';
 import { clearCheckoutPresence } from '$lib/server/metrics';
 import { pluginRegistry } from '$lib/server/plugins/PluginRegistry';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
-
-function generateOrderNumber(db: ReturnType<typeof getDb>): string {
-	const year = new Date().getUTCFullYear();
-	const prefix = `ORD-${year}-`;
-	const matchingOrders = db
-		.select({ orderNumber: orders.orderNumber })
-		.from(orders)
-		.where(like(orders.orderNumber, `${prefix}%`))
-		.all();
-
-	let maxSeq = 0;
-	for (const row of matchingOrders) {
-		const seqPart = row.orderNumber.slice(prefix.length);
-		const num = parseInt(seqPart, 10);
-		if (!isNaN(num) && num > maxSeq) {
-			maxSeq = num;
-		}
-	}
-
-	return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
-}
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	expireStaleCheckoutLocks();
@@ -274,15 +256,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			.where(eq(orderItems.orderId, prevLock.id))
 			.all();
 		for (const pi of prevItems) {
-			db.update(listings)
-				.set({ status: 'ACTIVE', updatedAt: nowIso })
-				.where(
-					and(
-						eq(listings.inventoryItemId, pi.inventoryItemId),
-						eq(listings.status, 'RESERVED')
-					)
-				)
-				.run();
+			releaseListingIfNoOtherActiveOrder(db, pi.inventoryItemId, prevLock.id, nowIso);
 		}
 		db.update(orders)
 			.set({ status: 'CANCELLED', updatedAt: nowIso })
@@ -316,14 +290,16 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				{ status: 404 }
 			);
 		}
-		if (row.status === 'SOLD' || row.status === 'RESERVED') {
+		if (row.status !== 'ACTIVE') {
 			return json(
 				{
 					error: 'Conflict',
 					message:
 						row.status === 'SOLD'
 							? `One or more items in your basket have already been sold.`
-							: `One or more items in your basket are currently reserved by another user.`
+							: row.status === 'RESERVED'
+								? `One or more items in your basket are currently reserved by another user.`
+								: `One or more items in your basket are no longer available.`
 				},
 				{ status: 409 }
 			);
@@ -380,13 +356,29 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		shippingPluginConfig
 	);
 	const requestedOptId = (body.shippingOptionId || '').trim();
-	const matchedShipping =
-		shippingOptions.find((o) => o.id === requestedOptId || o.label === requestedOptId) ||
-		shippingOptions[0] || {
-			id: 'uk_1st',
-			label: 'Royal Mail 1st Class (UK only)',
-			amount: config.shippingRates.ukRate ?? 1.25
+	let matchedShipping = requestedOptId
+		? shippingOptions.find((o) => o.id === requestedOptId || o.label === requestedOptId)
+		: shippingOptions[0] || {
+				id: 'uk_1st',
+				label: 'Royal Mail 1st Class (UK only)',
+				amount: config.shippingRates.ukRate ?? 1.25
+			};
+	if (requestedOptId && !matchedShipping) {
+		return json(
+			{
+				error: 'Bad Request',
+				message: 'Selected shipping option is not valid for the destination country.'
+			},
+			{ status: 400 }
+		);
+	}
+	if (!matchedShipping) {
+		matchedShipping = {
+			id: 'row',
+			label: 'Royal Mail (Rest of the World)',
+			amount: config.shippingRates.restOfWorldRate ?? 6.0
 		};
+	}
 
 	const shippingAmount = Number(matchedShipping.amount.toFixed(2));
 
@@ -447,7 +439,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 					.from(listings)
 					.where(eq(listings.id, item.listingId))
 					.get();
-				if (!current || current.status === 'SOLD' || current.status === 'RESERVED') {
+				if (!current || current.status !== 'ACTIVE') {
 					throw new Error('CONFLICT_LISTING_UNAVAILABLE');
 				}
 			}

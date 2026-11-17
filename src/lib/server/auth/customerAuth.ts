@@ -1,5 +1,5 @@
-import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
-import { and, eq, isNull, lte, or } from 'drizzle-orm';
+import { createHash, randomBytes, randomInt, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { and, eq, isNull, lte, ne, or } from 'drizzle-orm';
 import { getDb } from '$lib/server/db';
 import {
 	customers,
@@ -58,9 +58,24 @@ export function sha256Hex(input: string): string {
 	return createHash('sha256').update(input, 'utf8').digest('hex');
 }
 
+function scryptAsync(password: string, salt: string): Promise<Buffer> {
+	return new Promise((resolve, reject) => {
+		scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, derivedKey) => {
+			if (err) reject(err);
+			else resolve(derivedKey);
+		});
+	});
+}
+
 export function hashPassword(password: string): string {
 	const salt = randomBytes(16).toString('hex');
 	const derived = scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
+	return `scrypt:${salt}:${derived.toString('hex')}`;
+}
+
+export async function hashPasswordAsync(password: string): Promise<string> {
+	const salt = randomBytes(16).toString('hex');
+	const derived = await scryptAsync(password, salt);
 	return `scrypt:${salt}:${derived.toString('hex')}`;
 }
 
@@ -80,9 +95,34 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 	}
 }
 
+export async function verifyPasswordAsync(password: string, storedHash: string): Promise<boolean> {
+	try {
+		const parts = storedHash.split(':');
+		if (parts.length !== 3 || parts[0] !== 'scrypt') {
+			return false;
+		}
+		const salt = parts[1];
+		const expectedBuf = Buffer.from(parts[2], 'hex');
+		const derivedBuf = await scryptAsync(password, salt);
+		if (expectedBuf.length !== derivedBuf.length) return false;
+		return timingSafeEqual(expectedBuf, derivedBuf);
+	} catch {
+		return false;
+	}
+}
+
 export function performDummyPasswordCheck(password: string): void {
 	try {
 		const derivedBuf = scryptSync(password, DUMMY_SALT, 64, { N: 16384, r: 8, p: 1 });
+		timingSafeEqual(DUMMY_HASH_BUF, derivedBuf);
+	} catch {
+		// Ignore
+	}
+}
+
+export async function performDummyPasswordCheckAsync(password: string): Promise<void> {
+	try {
+		const derivedBuf = await scryptAsync(password, DUMMY_SALT);
 		timingSafeEqual(DUMMY_HASH_BUF, derivedBuf);
 	} catch {
 		// Ignore
@@ -122,6 +162,10 @@ export function checkAuthRateLimit(
 	recent.push(now);
 	authRateMap.set(key, recent);
 	return true;
+}
+
+export function resetAuthRateLimit(key: string): void {
+	authRateMap.delete(key);
 }
 
 export function clearAuthRateLimits(): void {
@@ -346,6 +390,44 @@ export function verifyEmailCode(
 	return { valid: true, customerId: record.customerId };
 }
 
+export function releaseListingIfNoOtherActiveOrder(
+	dbOrTx: Pick<ReturnType<typeof getDb>, 'select' | 'update'>,
+	inventoryItemId: string,
+	excludingOrderId: string,
+	nowIso: string
+): void {
+	const otherActiveHold = dbOrTx
+		.select({ orderId: orders.id })
+		.from(orderItems)
+		.innerJoin(orders, eq(orderItems.orderId, orders.id))
+		.where(
+			and(
+				eq(orderItems.inventoryItemId, inventoryItemId),
+				ne(orders.id, excludingOrderId),
+				or(
+					eq(orders.status, 'CHECKOUT_LOCK'),
+					eq(orders.status, 'AWAITING_PAYMENT'),
+					eq(orders.status, 'PAID'),
+					eq(orders.status, 'DISPATCHED')
+				)
+			)
+		)
+		.get();
+
+	if (!otherActiveHold) {
+		dbOrTx
+			.update(listings)
+			.set({ status: 'ACTIVE', updatedAt: nowIso })
+			.where(
+				and(
+					eq(listings.inventoryItemId, inventoryItemId),
+					eq(listings.status, 'RESERVED')
+				)
+			)
+			.run();
+	}
+}
+
 /**
  * Automatically expires any CHECKOUT_LOCK or AWAITING_PAYMENT orders whose expiresAt timestamp has passed,
  * releasing their reserved listings back to ACTIVE and tracking customer lock abandonments.
@@ -373,15 +455,7 @@ export function expireStaleCheckoutLocks(): number {
 			.all();
 
 		for (const item of items) {
-			db.update(listings)
-				.set({ status: 'ACTIVE', updatedAt: nowIso })
-				.where(
-					and(
-						eq(listings.inventoryItemId, item.inventoryItemId),
-						eq(listings.status, 'RESERVED')
-					)
-				)
-				.run();
+			releaseListingIfNoOtherActiveOrder(db, item.inventoryItemId, ord.id, nowIso);
 		}
 
 		db.update(orders)

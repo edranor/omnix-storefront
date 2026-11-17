@@ -4,6 +4,7 @@
 	import InquiryModal from '$lib/components/InquiryModal.svelte';
 	import ItemSpecTable from '$lib/components/ItemSpecTable.svelte';
 	import { formatCollectorNote, getDisplayCollectorNote, getDisplayFaceValue, formatNumismaticTitle } from '$lib/utils/numismatics';
+	import { sanitizeUrl } from '$lib/utils/markdown';
 	import { getCountryFlagUrl } from '$lib/utils/countryFlags';
 	import { bundleStore, bundleCheckoutModalOpen } from '$lib/stores/bundleStore';
 	import { page } from '$app/state';
@@ -381,7 +382,7 @@
 				<div class="mt-2.5 space-y-2">
 					{#if listing.targetChannel === 'colnect' && listing.externalUrl}
 						<a
-							href={listing.externalUrl}
+							href={sanitizeUrl(listing.externalUrl)}
 							target="_blank"
 							rel="noopener noreferrer"
 							class="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-2 text-center text-sm font-medium text-white shadow-2xs transition hover:bg-blue-800"

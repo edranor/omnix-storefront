@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import {
 	checkAuthRateLimit,
 	createCustomerSession,
-	hashPassword,
+	hashPasswordAsync,
 	revokeAllCustomerSessions,
 	SESSION_COOKIE_NAME,
 	toSafeCustomer,
@@ -81,7 +81,7 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 	}
 
 	const nowIso = new Date().toISOString();
-	const newPasswordHash = hashPassword(newPassword);
+	const newPasswordHash = await hashPasswordAsync(newPassword);
 
 	db.update(customers)
 		.set({

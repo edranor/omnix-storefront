@@ -48,7 +48,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 		const config = getStorefrontConfigPayload(db);
 		await sendTransactionalEmail({
 			to: email,
-			subject: `${config.branding.storeName} — Password reset code (${code})`,
+			subject: `${config.branding.storeName} — Password reset code`,
 			text: `Hello ${customerRow.name},\n\nA password reset request was received for your ${config.branding.storeName} account.\n\nYour 6-digit password reset code is: ${code}\n\nThis code is valid for 15 minutes. If you did not request this password reset, please ignore this email.\n\nBest regards,\n${config.branding.storeName}`,
 			verificationCode: code
 		});

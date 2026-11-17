@@ -1,7 +1,12 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, desc, eq } from 'drizzle-orm';
 import { verifyBearerToken } from '$lib/server/auth/apiAuth';
-import { hashPassword, revokeAllCustomerSessions, toSafeCustomer } from '$lib/server/auth/customerAuth';
+import {
+	hashPasswordAsync,
+	releaseListingIfNoOtherActiveOrder,
+	revokeAllCustomerSessions,
+	toSafeCustomer
+} from '$lib/server/auth/customerAuth';
 import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import {
 	customerAddresses,
@@ -116,7 +121,7 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 				{ status: 400 }
 			);
 		}
-		updateFields.passwordHash = hashPassword(body.newPassword);
+		updateFields.passwordHash = await hashPasswordAsync(body.newPassword);
 	}
 
 	db.update(customers)
@@ -145,15 +150,7 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 				.where(eq(orderItems.orderId, ord.id))
 				.all();
 			for (const item of items) {
-				db.update(listings)
-					.set({ status: 'ACTIVE', updatedAt: nowIso })
-					.where(
-						and(
-							eq(listings.inventoryItemId, item.inventoryItemId),
-							eq(listings.status, 'RESERVED')
-						)
-					)
-					.run();
+				releaseListingIfNoOtherActiveOrder(db, item.inventoryItemId, ord.id, nowIso);
 			}
 			db.update(orders)
 				.set({ status: 'CANCELLED', updatedAt: nowIso })
