@@ -152,6 +152,11 @@ export interface CaptureOrderResult {
 	status: string;
 	paymentReference: string;
 	payerEmail?: string;
+	referenceId?: string;
+	customId?: string;
+	capturedAmount?: string;
+	capturedCurrency?: string;
+	captureStatus?: string;
 }
 
 /**
@@ -175,16 +180,20 @@ export async function capturePayPalOrder(paypalOrderId: string): Promise<Capture
 	}
 
 	const data = (await res.json()) as any;
-	const captureId =
-		data.purchase_units?.[0]?.payments?.captures?.[0]?.id ||
-		data.id ||
-		paypalOrderId;
+	const purchaseUnit = data.purchase_units?.[0];
+	const captureObj = purchaseUnit?.payments?.captures?.[0];
+	const captureId = captureObj?.id || data.id || paypalOrderId;
 	const payerEmail = data.payer?.email_address;
 
 	return {
-		id: data.id,
+		id: data.id || paypalOrderId,
 		status: data.status,
 		paymentReference: `paypal_${captureId}`,
-		payerEmail
+		payerEmail,
+		referenceId: purchaseUnit?.reference_id,
+		customId: captureObj?.custom_id ?? purchaseUnit?.custom_id,
+		capturedAmount: captureObj?.amount?.value ?? purchaseUnit?.amount?.value,
+		capturedCurrency: captureObj?.amount?.currency_code ?? purchaseUnit?.amount?.currency_code,
+		captureStatus: captureObj?.status
 	};
 }

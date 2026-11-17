@@ -39,6 +39,7 @@ describe('Commercial Invoicing Engine', () => {
 		paidAt: null,
 		dispatchedAt: null,
 		trackingNumber: null,
+		trackingCarrier: null,
 		expiresAt: '2026-11-19T17:11:01.510Z',
 		createdAt: '2026-11-12T17:11:01.510Z',
 		updatedAt: '2026-11-12T17:11:01.510Z'

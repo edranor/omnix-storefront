@@ -67,47 +67,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		);
 	}
 
-	const isProd = process.env.NODE_ENV === 'production';
-	let verifiedPaymentRef = body.paymentReference?.trim();
-
-	// If a PayPal Order ID is provided, verify and capture it with PayPal
-	if (body.paypalOrderId) {
-		try {
-			const capture = await capturePayPalOrder(body.paypalOrderId);
-			if (capture.status !== 'COMPLETED') {
-				return json(
-					{ error: 'PaymentFailed', message: `PayPal payment was not completed (status: ${capture.status}).` },
-					{ status: 400 }
-				);
-			}
-			verifiedPaymentRef = capture.paymentReference;
-		} catch (err: any) {
-			console.error('[PayPal capture error]', err);
-			return json(
-				{ error: 'PaymentFailed', message: err.message || 'Failed to capture PayPal payment.' },
-				{ status: 502 }
-			);
-		}
-	} else if (isProd) {
-		if (body.simulatedDevPayment) {
-			return json(
-				{ error: 'Forbidden', message: 'Simulated payments are disabled in production.' },
-				{ status: 403 }
-			);
-		}
-		const auth = verifyBearerToken(request);
-		if (!auth.valid && !process.env.ALLOW_UNVERIFIED_PRODUCTION_PAYMENTS) {
-			return json(
-				{
-					error: 'Forbidden',
-					message: 'In production, online payment confirmation must be processed via authorized payment gateway webhook.'
-				},
-				{ status: 403 }
-			);
-		}
+	if (orderRow.status === 'CHECKOUT_LOCK' && orderRow.expiresAt && new Date(orderRow.expiresAt).getTime() <= Date.now()) {
+		return json(
+			{ error: 'Conflict', message: 'Checkout reservation has expired. Please restart checkout.' },
+			{ status: 409 }
+		);
 	}
 
-	// Verify items are still available if the order was subject to abandonment cooldown
+	// Verify items are still available BEFORE capturing any external payment
 	const items = db
 		.select()
 		.from(orderItems)
@@ -128,11 +95,102 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		}
 	}
 
+	const isProd = process.env.NODE_ENV === 'production';
+	let verifiedPaymentRef = body.paymentReference?.trim();
+
+	// If a PayPal Order ID is provided, validate binding and capture it with PayPal
+	if (body.paypalOrderId) {
+		if (orderRow.paymentMethod !== 'PAYPAL') {
+			return json(
+				{ error: 'BadRequest', message: `Order payment method is ${orderRow.paymentMethod}, not PAYPAL.` },
+				{ status: 400 }
+			);
+		}
+		if (orderRow.paymentReference !== `paypal_pending:${body.paypalOrderId}`) {
+			return json(
+				{ error: 'Conflict', message: 'PayPal order does not match this order\'s active payment session.' },
+				{ status: 409 }
+			);
+		}
+		try {
+			const capture = await capturePayPalOrder(body.paypalOrderId);
+			if (capture.status !== 'COMPLETED' || (capture.captureStatus && capture.captureStatus !== 'COMPLETED')) {
+				return json(
+					{ error: 'PaymentFailed', message: `PayPal payment was not completed (status: ${capture.captureStatus || capture.status}).` },
+					{ status: 400 }
+				);
+			}
+			if (!capture.referenceId || capture.referenceId !== orderRow.id) {
+				return json(
+					{ error: 'PaymentFailed', message: 'PayPal capture order reference mismatch.' },
+					{ status: 400 }
+				);
+			}
+			if (capture.customId && capture.customId !== orderRow.orderNumber) {
+				return json(
+					{ error: 'PaymentFailed', message: 'PayPal capture order number mismatch.' },
+					{ status: 400 }
+				);
+			}
+			const expectedCurrency = (orderRow.currency || 'GBP').toUpperCase();
+			const capturedCurrency = capture.capturedCurrency?.toUpperCase();
+			const capturedAmountNum =
+				capture.capturedAmount !== undefined ? Number.parseFloat(capture.capturedAmount) : NaN;
+			if (
+				!capturedCurrency ||
+				capturedCurrency !== expectedCurrency ||
+				!Number.isFinite(capturedAmountNum) ||
+				Math.abs(capturedAmountNum - orderRow.totalAmount) > 0.01
+			) {
+				return json(
+					{ error: 'PaymentFailed', message: 'PayPal captured amount or currency does not match order total.' },
+					{ status: 400 }
+				);
+			}
+			verifiedPaymentRef = capture.paymentReference;
+		} catch (err: any) {
+			console.error('[PayPal capture error]', err);
+			return json(
+				{ error: 'PaymentFailed', message: err.message || 'Failed to capture PayPal payment.' },
+				{ status: 502 }
+			);
+		}
+	} else if (isProd) {
+		if (body.simulatedDevPayment) {
+			return json(
+				{ error: 'Forbidden', message: 'Simulated payments are disabled in production.' },
+				{ status: 403 }
+			);
+		}
+		const auth = verifyBearerToken(request);
+		if (!auth.valid) {
+			return json(
+				{
+					error: 'Forbidden',
+					message: 'In production, online payment confirmation must be processed via authorized payment gateway webhook.'
+				},
+				{ status: 403 }
+			);
+		}
+	}
+
 	const nowIso = new Date().toISOString();
 	const paymentRef =
 		verifiedPaymentRef ||
 		body.paymentReference?.trim() ||
 		`${orderRow.paymentMethod.toLowerCase()}_${createUlid().slice(0, 12)}`;
+
+	const existingPaymentOrder = db
+		.select()
+		.from(orders)
+		.where(eq(orders.paymentReference, paymentRef))
+		.get();
+	if (existingPaymentOrder && existingPaymentOrder.id !== orderRow.id) {
+		return json(
+			{ error: 'Conflict', message: 'Duplicate payment reference.' },
+			{ status: 409 }
+		);
+	}
 
 	let parsedAddress: Record<string, any> = {};
 	try {
@@ -152,17 +210,22 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	const eventId = `evt_${createUlid()}`;
 
-	db.transaction((tx) => {
-		tx.update(orders)
-			.set({
-				status: 'PAID',
-				paymentReference: paymentRef,
-				paidAt: nowIso,
-				expiresAt: null,
-				updatedAt: nowIso
-			})
-			.where(eq(orders.id, orderRow.id))
-			.run();
+	try {
+		db.transaction((tx) => {
+			const updated = tx
+				.update(orders)
+				.set({
+					status: 'PAID',
+					paymentReference: paymentRef,
+					paidAt: nowIso,
+					expiresAt: null,
+					updatedAt: nowIso
+				})
+				.where(and(eq(orders.id, orderRow.id), eq(orders.status, orderRow.status)))
+				.run();
+			if (updated.changes === 0) {
+				throw new Error('ORDER_STATE_CHANGED');
+			}
 
 		// Reset customer abandoned lock counter on successful payment if customer exists
 		if (orderRow.customerId) {
@@ -219,7 +282,22 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				})
 			})
 			.run();
-	});
+		});
+	} catch (err: any) {
+		if (err instanceof Error && err.message === 'ORDER_STATE_CHANGED') {
+			return json(
+				{ error: 'Conflict', message: 'Order status changed concurrently; please refresh.' },
+				{ status: 409 }
+			);
+		}
+		if (String(err?.message || '').includes('UNIQUE constraint failed')) {
+			return json(
+				{ error: 'Conflict', message: 'Duplicate payment reference.' },
+				{ status: 409 }
+			);
+		}
+		throw err;
+	}
 
 	const config = getStorefrontConfigPayload(db);
 	const placeholders = {

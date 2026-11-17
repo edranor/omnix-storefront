@@ -37,6 +37,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			{ status: 409 }
 		);
 	}
+	if (orderRow.expiresAt && new Date(orderRow.expiresAt).getTime() <= Date.now()) {
+		return json(
+			{ error: 'Conflict', message: 'Checkout reservation has expired. Please restart checkout.' },
+			{ status: 409 }
+		);
+	}
 
 	if (orderRow.paymentMethod !== 'PAYPAL') {
 		return json(
@@ -59,6 +65,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			amount: orderRow.totalAmount,
 			currency: orderRow.currency || 'GBP'
 		});
+
+		const nowIso = new Date().toISOString();
+		db.update(orders)
+			.set({
+				paymentReference: `paypal_pending:${paypalOrder.id}`,
+				updatedAt: nowIso
+			})
+			.where(eq(orders.id, orderRow.id))
+			.run();
 
 		return json({
 			success: true,

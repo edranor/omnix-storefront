@@ -47,6 +47,7 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 		status?: 'AWAITING_PAYMENT' | 'PAID' | 'DISPATCHED' | 'CANCELLED';
 		invoiceSent?: boolean;
 		trackingNumber?: string | null;
+		trackingCarrier?: string | null;
 		paymentReference?: string | null;
 	};
 	try {
@@ -76,6 +77,9 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 	}
 	if (body.trackingNumber !== undefined) {
 		updateFields.trackingNumber = body.trackingNumber;
+	}
+	if (body.trackingCarrier !== undefined) {
+		updateFields.trackingCarrier = body.trackingCarrier ? body.trackingCarrier.trim() : null;
 	}
 	if (body.paymentReference !== undefined) {
 		updateFields.paymentReference = body.paymentReference;
@@ -123,16 +127,36 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 		}
 	}
 
-	db.update(orders)
-		.set(updateFields)
-		.where(eq(orders.id, existing.id))
-		.run();
+	try {
+		db.update(orders)
+			.set(updateFields)
+			.where(eq(orders.id, existing.id))
+			.run();
+	} catch (err: any) {
+		if (String(err?.message || '').includes('UNIQUE constraint failed')) {
+			return json(
+				{ error: 'Conflict', message: 'Duplicate payment reference.' },
+				{ status: 409 }
+			);
+		}
+		throw err;
+	}
 
 	const config = getStorefrontConfigPayload(db);
 	if (body.status === 'DISPATCHED' && existing.status !== 'DISPATCHED') {
-		const trackingLine = body.trackingNumber
-			? `\nTracking Reference: ${body.trackingNumber}\n`
-			: '\n';
+		const resolvedCarrier =
+			body.trackingCarrier !== undefined
+				? body.trackingCarrier?.trim() || null
+				: existing.trackingCarrier ?? null;
+		const resolvedTrackingNum =
+			body.trackingNumber !== undefined
+				? body.trackingNumber?.trim() || null
+				: existing.trackingNumber ?? null;
+		const trackingLine = resolvedTrackingNum
+			? `\nTracking Reference: ${resolvedCarrier ? `${resolvedCarrier} — ` : ''}${resolvedTrackingNum}\n`
+			: resolvedCarrier
+				? `\nShipping Carrier: ${resolvedCarrier}\n`
+				: '\n';
 		const placeholders = {
 			storeName: config.branding.storeName,
 			orderNumber: existing.orderNumber,

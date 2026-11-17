@@ -130,11 +130,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		);
 	}
 
-	if (paymentMethod === 'STRIPE' && !paymentMethodsConfig.enableStripe) {
-		return json(
-			{ error: 'Bad Request', message: 'Card (Stripe) checkout is not currently enabled.' },
-			{ status: 400 }
-		);
+	if (paymentMethod === 'STRIPE') {
+		if (process.env.NODE_ENV === 'production' || !paymentMethodsConfig.enableStripe) {
+			return json(
+				{ error: 'Bad Request', message: 'Card (Stripe) checkout is not currently enabled.' },
+				{ status: 400 }
+			);
+		}
 	}
 	if (paymentMethod === 'PAYPAL' && !paymentMethodsConfig.enablePaypal) {
 		return json(

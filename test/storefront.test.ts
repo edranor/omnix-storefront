@@ -1,5 +1,13 @@
+import { createHash } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { getDb, resetDbForTesting, getStorefrontConfigPayload } from '$lib/server/db';
+import {
+	DEFAULT_PAYMENT_METHODS,
+	getDb,
+	getPublicStorefrontConfigPayload,
+	getStorefrontConfigPayload,
+	resetDbForTesting
+} from '$lib/server/db';
 import {
 	customerAddresses,
 	customers,
@@ -9,6 +17,15 @@ import {
 	syncEvents
 } from '$lib/server/db/schema';
 import { ImageStore } from '$lib/server/storage/ImageStore';
+import { VaultStore } from '$lib/server/storage/VaultStore';
+import {
+	createCustomerSession,
+	getCustomerFromSessionToken,
+	hashPassword,
+	toSafeCustomer,
+	verifyPassword
+} from '$lib/server/auth/customerAuth';
+import { getStorefrontHealthMetrics } from '$lib/server/metrics';
 import { verifyBearerToken, verifyPulseBearerToken, getConfiguredApiKey, getConfiguredPulseApiKey } from '$lib/server/auth/apiAuth';
 import { AdapterRegistry } from '$lib/server/adapters/AdapterRegistry';
 import { ColnectAdapter } from '$lib/server/adapters/ColnectAdapter';
@@ -22,9 +39,32 @@ import { GET as authKeysGet, POST as authKeysPost } from '../src/routes/api/v1/a
 import { GET as healthGet } from '../src/routes/api/v1/health/+server';
 import { GET as pulseHealthGet } from '../src/routes/api/v1/pulse/health/+server';
 import { POST as batchPost } from '../src/routes/api/v1/listings/batch/+server';
-import { DELETE as listingsDelete } from '../src/routes/api/v1/listings/+server';
-import { DELETE as ordersDelete, GET as ordersGet, POST as ordersPost } from '../src/routes/api/v1/orders/+server';
-import { DELETE as customersDelete, GET as customersGet, POST as customersPost } from '../src/routes/api/v1/customers/+server';
+import {
+	DELETE as listingsDelete,
+	GET as listingsGet,
+	POST as listingsPost
+} from '../src/routes/api/v1/listings/+server';
+import { GET as listingByIdGet, PUT as listingByIdPut } from '../src/routes/api/v1/listings/[id]/+server';
+import {
+	DELETE as ordersDelete,
+	GET as ordersGet,
+	PATCH as ordersPatch,
+	POST as ordersPost
+} from '../src/routes/api/v1/orders/+server';
+import {
+	DELETE as customersDelete,
+	GET as customersGet,
+	PATCH as customersPatch,
+	POST as customersPost
+} from '../src/routes/api/v1/customers/+server';
+import { GET as accountGet } from '../src/routes/api/account/+server';
+import { POST as checkoutPost } from '../src/routes/api/checkout/+server';
+import { POST as checkoutConfirmPost } from '../src/routes/api/checkout/confirm/+server';
+import { POST as paypalCreatePost } from '../src/routes/api/checkout/paypal/create/+server';
+import { PUT as vaultPut } from '../src/routes/api/v1/backup/vault/+server';
+import { GET as vaultStatusGet } from '../src/routes/api/v1/backup/vault/status/+server';
+import { GET as vaultLatestGet } from '../src/routes/api/v1/backup/vault/latest/+server';
+import { POST as imagesPost } from '../src/routes/api/v1/images/+server';
 import { POST as inquiriesPost } from '../src/routes/api/inquiries/+server';
 import { POST as syncHeartbeatPost } from '../src/routes/api/v1/sync/heartbeat/+server';
 import { GET as syncUpdatesGet } from '../src/routes/api/v1/sync/updates/+server';
@@ -33,6 +73,7 @@ describe('Omnix Storefront Core Specifications', () => {
 	beforeEach(() => {
 		resetDbForTesting();
 		ImageStore.clearMemoryForTesting();
+		VaultStore.clearForTesting();
 	});
 
 	describe('Database & Storefront Configuration', () => {
@@ -1438,6 +1479,782 @@ describe('Omnix Storefront Core Specifications', () => {
 			const afterPurgeBody = await afterPurgeRes.json();
 			expect(afterPurgeBody.metrics.backofficeSync.status).toBe('never_synced');
 			expect(db).toBeTruthy();
+		});
+	});
+
+	describe('Security Remediation, Backup Vault & API Contracts', () => {
+		function seedVerifiedCustomer(id = 'cust_sec_1', email = 'collector@example.com') {
+			const db = getDb();
+			const now = new Date().toISOString();
+			db.insert(customers)
+				.values({
+					id,
+					email,
+					passwordHash: hashPassword('initialPass123'),
+					name: 'Alice Collector',
+					emailVerified: true,
+					status: 'ACTIVE',
+					invoiceApproved: true,
+					createdAt: now,
+					updatedAt: now
+				})
+				.run();
+			const row = db.select().from(customers).where(eq(customers.id, id)).get()!;
+			return toSafeCustomer(row);
+		}
+
+		function seedActiveListing(
+			id = 'lst_sec_1',
+			invId = 'inv_sec_1',
+			askingPrice = 45.0,
+			sku: string | null = 'UK-001'
+		) {
+			const db = getDb();
+			const now = new Date().toISOString();
+			db.insert(listings)
+				.values({
+					id,
+					inventoryItemId: invId,
+					slug: id,
+					sku,
+					status: 'ACTIVE',
+					targetChannel: 'showcase',
+					askingPrice,
+					currency: 'GBP',
+					pricingJson: JSON.stringify({ askingPrice, currency: 'GBP' }),
+					itemJson: JSON.stringify({ title: '1902 Sovereign', sku }),
+					createdAt: now,
+					updatedAt: now
+				})
+				.run();
+		}
+
+		it('S-C1: redacts payment secrets, bank details, and SMTP config from public payloads and GET /api/account', async () => {
+			const token = getConfiguredApiKey();
+			const putRes = await storefrontPut({
+				request: new Request('http://localhost/api/v1/storefront', {
+					method: 'PUT',
+					headers: {
+						'Content-Type': 'application/json',
+						Authorization: `Bearer ${token}`
+					},
+					body: JSON.stringify({
+						paymentMethods: {
+							enableStripe: true,
+							enablePaypal: true,
+							enableInvoice: true,
+							paypalEnvironment: 'sandbox',
+							paypalClientId: 'pp_client_pub_123',
+							paypalClientSecret: 'pp_secret_PRIVATE',
+							stripePublishableKey: 'pk_test_pub_123',
+							stripeSecretKey: 'sk_live_PRIVATE',
+							invoicePrefix: 'INV-',
+							invoiceDueDays: 7,
+							bankName: 'Secret Bank',
+							bankAccountName: 'Secret Holder',
+							bankSortCode: '11-22-33',
+							bankAccountNumber: '99887766',
+							invoiceFooterNote: 'Pay promptly'
+						},
+						smtpConfig: {
+							host: 'smtp.secret.local',
+							port: 465,
+							secure: true,
+							user: 'mailer@secret.local',
+							pass: 'super_secret_smtp_pass',
+							fromName: 'Omnix',
+							fromEmail: 'shop@example.com'
+						}
+					})
+				}),
+				platform: {}
+			} as any);
+			expect(putRes.status).toBe(200);
+
+			const full = getStorefrontConfigPayload();
+			expect(full.paymentMethods?.stripeSecretKey).toBe('sk_live_PRIVATE');
+			expect(full.paymentMethods?.paypalClientSecret).toBe('pp_secret_PRIVATE');
+			expect(full.smtpConfig?.pass).toBe('super_secret_smtp_pass');
+
+			const pub = getPublicStorefrontConfigPayload() as Record<string, any>;
+			expect(pub.smtpConfig).toBeUndefined();
+			expect(pub.paymentMethods?.stripeSecretKey).toBeUndefined();
+			expect(pub.paymentMethods?.paypalClientSecret).toBeUndefined();
+			expect(pub.paymentMethods?.bankName).toBeUndefined();
+			expect(pub.paymentMethods?.bankAccountName).toBeUndefined();
+			expect(pub.paymentMethods?.bankSortCode).toBeUndefined();
+			expect(pub.paymentMethods?.bankAccountNumber).toBeUndefined();
+			expect(pub.paymentMethods?.paypalClientId).toBe('pp_client_pub_123');
+
+			const customer = seedVerifiedCustomer();
+			const accRes = await accountGet({
+				locals: { customer }
+			} as any);
+			expect(accRes.status).toBe(200);
+			const accBody = await accRes.json();
+			expect(accBody.paymentMethods.stripeSecretKey).toBeUndefined();
+			expect(accBody.paymentMethods.paypalClientSecret).toBeUndefined();
+			expect(accBody.paymentMethods.bankSortCode).toBeUndefined();
+			expect(accBody.paymentMethods.bankAccountNumber).toBeUndefined();
+			expect(accBody.smtpConfig).toBeUndefined();
+		});
+
+		it('S-C2: defaults enableStripe to false, blocks STRIPE checkout and ALLOW_UNVERIFIED_PRODUCTION_PAYMENTS in production', async () => {
+			expect(DEFAULT_PAYMENT_METHODS.enableStripe).toBe(false);
+
+			const token = getConfiguredApiKey();
+			await storefrontPut({
+				request: new Request('http://localhost/api/v1/storefront', {
+					method: 'PUT',
+					headers: {
+						'Content-Type': 'application/json',
+						Authorization: `Bearer ${token}`
+					},
+					body: JSON.stringify({
+						paymentMethods: {
+							...DEFAULT_PAYMENT_METHODS,
+							enableStripe: true
+						}
+					})
+				}),
+				platform: {}
+			} as any);
+
+			const customer = seedVerifiedCustomer('cust_sc2', 'sc2@example.com');
+			seedActiveListing('lst_sc2', 'inv_sc2', 30);
+
+			const origNodeEnv = process.env.NODE_ENV;
+			const origBypass = process.env.ALLOW_UNVERIFIED_PRODUCTION_PAYMENTS;
+			try {
+				process.env.NODE_ENV = 'production';
+				process.env.ALLOW_UNVERIFIED_PRODUCTION_PAYMENTS = 'true';
+
+				const stripeRes = await checkoutPost({
+					request: new Request('http://localhost/api/checkout', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							inventoryItemIds: ['inv_sc2'],
+							newAddress: {
+								recipientName: 'Alice',
+								line1: '1 High St',
+								city: 'London',
+								postcode: 'SW1A 1AA',
+								countryCode: 'GB',
+								countryName: 'United Kingdom'
+							},
+							shippingOptionId: 'uk_1st',
+							paymentMethod: 'STRIPE',
+							termsAccepted: true
+						})
+					}),
+					locals: { customer }
+				} as any);
+				expect(stripeRes.status).toBe(400);
+
+				const db = getDb();
+				const now = new Date().toISOString();
+				db.insert(orders)
+					.values({
+						id: 'ord_sc2_lock',
+						orderNumber: 'ORD-SC2-1',
+						customerId: customer.id,
+						customerEmail: customer.email,
+						customerName: customer.name,
+						status: 'CHECKOUT_LOCK',
+						paymentMethod: 'PAYPAL',
+						subtotalAmount: 30,
+						shippingOptionId: 'uk_1st',
+						shippingLabel: 'Royal Mail 1st Class',
+						shippingAmount: 1.25,
+						totalAmount: 31.25,
+						currency: 'GBP',
+						shippingAddressJson: '{}',
+						expiresAt: new Date(Date.now() + 300_000).toISOString(),
+						createdAt: now,
+						updatedAt: now
+					})
+					.run();
+
+				const confirmRes = await checkoutConfirmPost({
+					request: new Request('http://localhost/api/checkout/confirm', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							orderId: 'ord_sc2_lock',
+							paymentReference: 'fake_bypass_attempt'
+						})
+					}),
+					locals: { customer }
+				} as any);
+				expect(confirmRes.status).toBe(403);
+			} finally {
+				process.env.NODE_ENV = origNodeEnv;
+				if (origBypass === undefined) {
+					delete process.env.ALLOW_UNVERIFIED_PRODUCTION_PAYMENTS;
+				} else {
+					process.env.ALLOW_UNVERIFIED_PRODUCTION_PAYMENTS = origBypass;
+				}
+			}
+		});
+
+		it('S-C3: binds PayPal orders, checks expiry and inventory before capture, and enforces unique paymentReference', async () => {
+			const customer = seedVerifiedCustomer('cust_sc3', 'sc3@example.com');
+			seedActiveListing('lst_sc3_a', 'inv_sc3_a', 50);
+			seedActiveListing('lst_sc3_b', 'inv_sc3_b', 20);
+
+			const db = getDb();
+			const now = new Date().toISOString();
+			// 1. Expired lock rejected at /paypal/create
+			db.insert(orders)
+				.values({
+					id: 'ord_expired',
+					orderNumber: 'ORD-EXP-1',
+					customerId: customer.id,
+					customerEmail: customer.email,
+					customerName: customer.name,
+					status: 'CHECKOUT_LOCK',
+					paymentMethod: 'PAYPAL',
+					subtotalAmount: 50,
+					shippingOptionId: 'uk_1st',
+					shippingLabel: 'Royal Mail',
+					shippingAmount: 1.25,
+					totalAmount: 51.25,
+					currency: 'GBP',
+					shippingAddressJson: '{}',
+					expiresAt: new Date(Date.now() - 10_000).toISOString(),
+					createdAt: now,
+					updatedAt: now
+				})
+				.run();
+
+			const origEnv = {
+				id: process.env.PAYPAL_CLIENT_ID,
+				secret: process.env.PAYPAL_CLIENT_SECRET,
+				env: process.env.PAYPAL_ENVIRONMENT
+			};
+			const origFetch = globalThis.fetch;
+			let captureCalls = 0;
+
+			try {
+				process.env.PAYPAL_CLIENT_ID = 'test_pp_client';
+				process.env.PAYPAL_CLIENT_SECRET = 'test_pp_secret';
+				process.env.PAYPAL_ENVIRONMENT = 'sandbox';
+
+				const expiredRes = await paypalCreatePost({
+					request: new Request('http://localhost/api/checkout/paypal/create', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ orderId: 'ord_expired' })
+					}),
+					locals: { customer }
+				} as any);
+				expect(expiredRes.status).toBe(409);
+
+				// 2. Active order creates PayPal order and binds paymentReference
+				db.insert(orders)
+					.values({
+						id: 'ord_live',
+						orderNumber: 'ORD-LIVE-1',
+						customerId: customer.id,
+						customerEmail: customer.email,
+						customerName: customer.name,
+						status: 'CHECKOUT_LOCK',
+						paymentMethod: 'PAYPAL',
+						subtotalAmount: 50,
+						shippingOptionId: 'uk_1st',
+						shippingLabel: 'Royal Mail',
+						shippingAmount: 1.25,
+						totalAmount: 51.25,
+						currency: 'GBP',
+						shippingAddressJson: '{}',
+						expiresAt: new Date(Date.now() + 300_000).toISOString(),
+						createdAt: now,
+						updatedAt: now
+					})
+					.run();
+				db.insert(orderItems)
+					.values({
+						id: 'ori_live_1',
+						orderId: 'ord_live',
+						inventoryItemId: 'inv_sc3_a',
+						listingId: 'lst_sc3_a',
+						title: '1902 Sovereign',
+						price: 50,
+						currency: 'GBP'
+					})
+					.run();
+
+				let nextCapturePayload: any = {
+					id: 'PP_ORD_VALID',
+					status: 'COMPLETED',
+					purchase_units: [
+						{
+							reference_id: 'ord_live',
+							custom_id: 'ORD-LIVE-1',
+							payments: {
+								captures: [
+									{
+										id: 'CAP_123',
+										status: 'COMPLETED',
+										amount: { value: '51.25', currency_code: 'GBP' }
+									}
+								]
+							}
+						}
+					]
+				};
+
+				globalThis.fetch = (async (input: RequestInfo | URL) => {
+					const u = String(input);
+					if (u.includes('/v1/oauth2/token')) {
+						return new Response(
+							JSON.stringify({ access_token: 'pp_tok_123', expires_in: 3600 }),
+							{ status: 200 }
+						);
+					}
+					if (u.endsWith('/v2/checkout/orders')) {
+						return new Response(JSON.stringify({ id: 'PP_ORD_VALID' }), { status: 201 });
+					}
+					if (u.includes('/capture')) {
+						captureCalls++;
+						return new Response(JSON.stringify(nextCapturePayload), { status: 201 });
+					}
+					return new Response('unexpected', { status: 500 });
+				}) as typeof fetch;
+
+				const createRes = await paypalCreatePost({
+					request: new Request('http://localhost/api/checkout/paypal/create', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ orderId: 'ord_live' })
+					}),
+					locals: { customer }
+				} as any);
+				expect(createRes.status).toBe(200);
+				const createdOrderRow = db.select().from(orders).where(eq(orders.id, 'ord_live')).get()!;
+				expect(createdOrderRow.paymentReference).toBe('paypal_pending:PP_ORD_VALID');
+
+				// Mismatched paypalOrderId rejected before capture
+				const wrongIdRes = await checkoutConfirmPost({
+					request: new Request('http://localhost/api/checkout/confirm', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ orderId: 'ord_live', paypalOrderId: 'PP_OTHER' })
+					}),
+					locals: { customer }
+				} as any);
+				expect(wrongIdRes.status).toBe(409);
+				expect(captureCalls).toBe(0);
+
+				// Amount mismatch rejected
+				nextCapturePayload.purchase_units[0].payments.captures[0].amount.value = '1.00';
+				const badAmountRes = await checkoutConfirmPost({
+					request: new Request('http://localhost/api/checkout/confirm', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ orderId: 'ord_live', paypalOrderId: 'PP_ORD_VALID' })
+					}),
+					locals: { customer }
+				} as any);
+				expect(badAmountRes.status).toBe(400);
+				expect(captureCalls).toBe(1);
+
+				// Reference ID mismatch rejected
+				nextCapturePayload.purchase_units[0].payments.captures[0].amount.value = '51.25';
+				nextCapturePayload.purchase_units[0].reference_id = 'ord_other';
+				const badRefIdRes = await checkoutConfirmPost({
+					request: new Request('http://localhost/api/checkout/confirm', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ orderId: 'ord_live', paypalOrderId: 'PP_ORD_VALID' })
+					}),
+					locals: { customer }
+				} as any);
+				expect(badRefIdRes.status).toBe(400);
+
+				// Already-SOLD listing rejected BEFORE calling capture
+				db.update(listings).set({ status: 'SOLD' }).where(eq(listings.id, 'lst_sc3_a')).run();
+				const preSoldCount = captureCalls;
+				const soldBeforeCaptureRes = await checkoutConfirmPost({
+					request: new Request('http://localhost/api/checkout/confirm', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ orderId: 'ord_live', paypalOrderId: 'PP_ORD_VALID' })
+					}),
+					locals: { customer }
+				} as any);
+				expect(soldBeforeCaptureRes.status).toBe(409);
+				expect(captureCalls).toBe(preSoldCount);
+
+				// Restore listing to RESERVED and confirm validly
+				db.update(listings).set({ status: 'RESERVED' }).where(eq(listings.id, 'lst_sc3_a')).run();
+				nextCapturePayload.purchase_units[0].reference_id = 'ord_live';
+				const okConfirmRes = await checkoutConfirmPost({
+					request: new Request('http://localhost/api/checkout/confirm', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ orderId: 'ord_live', paypalOrderId: 'PP_ORD_VALID' })
+					}),
+					locals: { customer }
+				} as any);
+				expect(okConfirmRes.status).toBe(200);
+				expect(
+					db.select().from(orders).where(eq(orders.id, 'ord_live')).get()?.paymentReference
+				).toBe('paypal_CAP_123');
+
+				// Reusing same paymentReference on a second order returns 409
+				db.insert(orders)
+					.values({
+						id: 'ord_dup_ref',
+						orderNumber: 'ORD-DUP-1',
+						customerId: customer.id,
+						customerEmail: customer.email,
+						customerName: customer.name,
+						status: 'CHECKOUT_LOCK',
+						paymentMethod: 'STRIPE',
+						subtotalAmount: 20,
+						shippingOptionId: 'uk_1st',
+						shippingLabel: 'Royal Mail',
+						shippingAmount: 1.25,
+						totalAmount: 21.25,
+						currency: 'GBP',
+						shippingAddressJson: '{}',
+						expiresAt: new Date(Date.now() + 300_000).toISOString(),
+						createdAt: now,
+						updatedAt: now
+					})
+					.run();
+				db.insert(orderItems)
+					.values({
+						id: 'ori_dup_1',
+						orderId: 'ord_dup_ref',
+						inventoryItemId: 'inv_sc3_b',
+						listingId: 'lst_sc3_b',
+						title: '1902 Half Sovereign',
+						price: 20,
+						currency: 'GBP'
+					})
+					.run();
+
+				const dupRefRes = await checkoutConfirmPost({
+					request: new Request('http://localhost/api/checkout/confirm', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							orderId: 'ord_dup_ref',
+							paymentReference: 'paypal_CAP_123'
+						})
+					}),
+					locals: { customer }
+				} as any);
+				expect(dupRefRes.status).toBe(409);
+			} finally {
+				globalThis.fetch = origFetch;
+				if (origEnv.id === undefined) delete process.env.PAYPAL_CLIENT_ID;
+				else process.env.PAYPAL_CLIENT_ID = origEnv.id;
+				if (origEnv.secret === undefined) delete process.env.PAYPAL_CLIENT_SECRET;
+				else process.env.PAYPAL_CLIENT_SECRET = origEnv.secret;
+				if (origEnv.env === undefined) delete process.env.PAYPAL_ENVIRONMENT;
+				else process.env.PAYPAL_ENVIRONMENT = origEnv.env;
+			}
+		});
+
+		it('Vault, 15MB image guard, and Split-Backup Heartbeat: validates OMNIXBAK, rotates 3 snapshots, sums vaultBytes, rejects 413 images, and persists heartbeat backup fields', async () => {
+			const token = getConfiguredApiKey();
+
+			// Unauthenticated vault request -> 401
+			const unauthRes = await vaultPut({
+				request: new Request('http://localhost/api/v1/backup/vault', {
+					method: 'PUT',
+					body: Buffer.from('OMNIXBAK_DATA')
+				}),
+				platform: {}
+			} as any);
+			expect(unauthRes.status).toBe(401);
+
+			// Invalid magic header -> 400
+			const badMagicRes = await vaultPut({
+				request: new Request('http://localhost/api/v1/backup/vault', {
+					method: 'PUT',
+					headers: { Authorization: `Bearer ${token}` },
+					body: Buffer.from('NOT_VALID_ARCHIVE')
+				}),
+				platform: {}
+			} as any);
+			expect(badMagicRes.status).toBe(400);
+
+			// SHA-256 mismatch -> 400
+			const payload1 = Buffer.from('OMNIXBAK\x01snapshot_1');
+			const badShaRes = await vaultPut({
+				request: new Request('http://localhost/api/v1/backup/vault', {
+					method: 'PUT',
+					headers: {
+						Authorization: `Bearer ${token}`,
+						'X-Backup-Sha256': '0'.repeat(64)
+					},
+					body: payload1
+				}),
+				platform: {}
+			} as any);
+			expect(badShaRes.status).toBe(400);
+
+			// Upload 4 valid snapshots -> retains newest 3
+			let latestBytes = Buffer.alloc(0);
+			let latestSha = '';
+			for (let i = 1; i <= 4; i++) {
+				const buf = Buffer.from(`OMNIXBAK_V1_ARCHIVE_${i}`);
+				const sha = createHash('sha256').update(buf).digest('hex');
+				latestBytes = buf;
+				latestSha = sha;
+				const putOk = await vaultPut({
+					request: new Request('http://localhost/api/v1/backup/vault', {
+						method: 'PUT',
+						headers: {
+							Authorization: `Bearer ${token}`,
+							'X-Backup-Sha256': sha,
+							'X-Backup-Key-Fingerprint': `fp_${i}`
+						},
+						body: buf
+					}),
+					platform: {}
+				} as any);
+				expect(putOk.status).toBe(200);
+			}
+
+			const statusRes = await vaultStatusGet({
+				request: new Request('http://localhost/api/v1/backup/vault/status', {
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				platform: {}
+			} as any);
+			expect(statusRes.status).toBe(200);
+			const statusBody = await statusRes.json();
+			expect(statusBody.available).toBe(true);
+			expect(statusBody.snapshotCount).toBe(3);
+			expect(statusBody.sha256).toBe(latestSha);
+			expect(statusBody.keyFingerprint).toBe('fp_4');
+
+			const latestRes = await vaultLatestGet({
+				request: new Request('http://localhost/api/v1/backup/vault/latest', {
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				platform: {}
+			} as any);
+			expect(latestRes.status).toBe(200);
+			const downloaded = new Uint8Array(await latestRes.arrayBuffer());
+			expect(Buffer.from(downloaded).equals(latestBytes)).toBe(true);
+
+			// Metrics storage includes vaultBytes
+			const metrics = getStorefrontHealthMetrics(getDb(), { forceRefreshSlowMetrics: true });
+			expect(metrics.integrity.storage.vaultBytes).toBe(VaultStore.getTotalVaultBytes());
+			expect(metrics.integrity.storage.totalStorageBytes).toBe(
+				metrics.integrity.storage.imageBytes +
+					metrics.integrity.storage.databaseBytes +
+					metrics.integrity.storage.vaultBytes
+			);
+
+			// 15 MB per-image guard returns 413
+			const oversizeImage = new Uint8Array(15 * 1024 * 1024 + 1);
+			const imgRes = await imagesPost({
+				request: new Request('http://localhost/api/v1/images', {
+					method: 'POST',
+					headers: {
+						Authorization: `Bearer ${token}`,
+						'Content-Type': 'application/octet-stream'
+					},
+					body: oversizeImage
+				}),
+				url: new URL('http://localhost/api/v1/images'),
+				platform: {}
+			} as any);
+			expect(imgRes.status).toBe(413);
+
+			// Split-backup heartbeat telemetry persisted & exposed
+			const offPcIso = new Date(Date.now() - 3600 * 1000).toISOString();
+			const hbRes = await syncHeartbeatPost({
+				request: new Request('http://localhost/api/v1/sync/heartbeat', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						Authorization: `Bearer ${token}`
+					},
+					body: JSON.stringify({
+						daemonActive: true,
+						syncStatus: 'ok',
+						lastBackupAt: new Date(Date.now() - 120_000).toISOString(),
+						localBackupStatus: 'GREEN',
+						offPcBackupStatus: 'WARNING',
+						lastOffPcBackupAt: offPcIso,
+						backupEncrypted: true
+					})
+				}),
+				platform: {}
+			} as any);
+			expect(hbRes.status).toBe(200);
+
+			const refreshedMetrics = getStorefrontHealthMetrics(getDb(), { forceRefreshSlowMetrics: true });
+			expect(refreshedMetrics.backofficeSync.localBackupStatus).toBe('GREEN');
+			expect(refreshedMetrics.backofficeSync.offPcBackupStatus).toBe('WARNING');
+			expect(refreshedMetrics.backofficeSync.lastOffPcBackupAt).toBe(offPcIso);
+			expect(refreshedMetrics.backofficeSync.lastOffPcBackupAgeSeconds).toBeGreaterThanOrEqual(3500);
+			expect(refreshedMetrics.backofficeSync.backupEncrypted).toBe(true);
+		});
+
+		it('API Contracts: supports ?mode=queue, top-level sku on listings/batch/[id], newPassword reset, and trackingCarrier', async () => {
+			const token = getConfiguredApiKey();
+			const authHeaders = {
+				'Content-Type': 'application/json',
+				Authorization: `Bearer ${token}`
+			};
+
+			// 1. ?mode=queue + top-level sku
+			const queuedRes = await listingsPost({
+				request: new Request('http://localhost/api/v1/listings?mode=queue', {
+					method: 'POST',
+					headers: authHeaders,
+					body: JSON.stringify({
+						inventoryItemId: 'inv_queue_1',
+						sku: 'Q-SKU-01',
+						targetChannel: 'showcase',
+						pricing: { askingPrice: 120, currency: 'GBP' },
+						item: { title: 'Queued Crown' }
+					})
+				}),
+				url: new URL('http://localhost/api/v1/listings?mode=queue'),
+				platform: {}
+			} as any);
+			expect(queuedRes.status).toBe(201);
+			const queuedData = await queuedRes.json();
+			expect(queuedData.status).toBe('QUEUED');
+			expect(queuedData.sku).toBe('Q-SKU-01');
+
+			const listRes = await listingsGet({
+				request: new Request('http://localhost/api/v1/listings?status=QUEUED', {
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				url: new URL('http://localhost/api/v1/listings?status=QUEUED'),
+				platform: {}
+			} as any);
+			const listBody = await listRes.json();
+			expect(listBody.listings).toHaveLength(1);
+			expect(listBody.listings[0].sku).toBe('Q-SKU-01');
+
+			// PUT /api/v1/listings/[id] updates & returns sku
+			const putItemRes = await listingByIdPut({
+				request: new Request(`http://localhost/api/v1/listings/${queuedData.storefrontListingId}`, {
+					method: 'PUT',
+					headers: authHeaders,
+					body: JSON.stringify({ sku: 'Q-SKU-02', status: 'ACTIVE' })
+				}),
+				params: { id: queuedData.storefrontListingId },
+				platform: {}
+			} as any);
+			expect(putItemRes.status).toBe(200);
+			const putItemBody = await putItemRes.json();
+			expect(putItemBody.sku).toBe('Q-SKU-02');
+
+			const getOneRes = await listingByIdGet({
+				request: new Request(`http://localhost/api/v1/listings/${queuedData.storefrontListingId}`, {
+					headers: { Authorization: `Bearer ${token}` }
+				}),
+				params: { id: queuedData.storefrontListingId },
+				platform: {}
+			} as any);
+			expect((await getOneRes.json()).sku).toBe('Q-SKU-02');
+
+			// Batch returns top-level sku
+			const batchRes = await batchPost({
+				request: new Request('http://localhost/api/v1/listings/batch', {
+					method: 'POST',
+					headers: authHeaders,
+					body: JSON.stringify({
+						listings: [
+							{
+								inventoryItemId: 'inv_batch_sku_1',
+								sku: 'BATCH-SKU-99',
+								targetChannel: 'showcase',
+								pricing: { askingPrice: 15, currency: 'GBP' },
+								item: { title: 'Batch Shilling' }
+							}
+						]
+					})
+				}),
+				platform: {}
+			} as any);
+			expect(batchRes.status).toBe(200);
+			const batchBody = await batchRes.json();
+			expect(batchBody.results[0].sku).toBe('BATCH-SKU-99');
+
+			// 2. Customer newPassword reset & session revocation
+			const cust = seedVerifiedCustomer('cust_pw_1', 'pwreset@example.com');
+			const sess = createCustomerSession(cust.id);
+			expect(getCustomerFromSessionToken(sess.token)).not.toBeNull();
+
+			const shortPwRes = await customersPatch({
+				request: new Request('http://localhost/api/v1/customers', {
+					method: 'PATCH',
+					headers: authHeaders,
+					body: JSON.stringify({ customerId: cust.id, newPassword: 'short' })
+				}),
+				platform: {}
+			} as any);
+			expect(shortPwRes.status).toBe(400);
+
+			const resetPwRes = await customersPatch({
+				request: new Request('http://localhost/api/v1/customers', {
+					method: 'PATCH',
+					headers: authHeaders,
+					body: JSON.stringify({ customerId: cust.id, newPassword: 'newStrongPassword99!' })
+				}),
+				platform: {}
+			} as any);
+			expect(resetPwRes.status).toBe(200);
+			const db = getDb();
+			const updatedCust = db.select().from(customers).where(eq(customers.id, cust.id)).get()!;
+			expect(verifyPassword('newStrongPassword99!', updatedCust.passwordHash)).toBe(true);
+			expect(getCustomerFromSessionToken(sess.token)).toBeNull();
+
+			// 3. Orders PATCH trackingCarrier
+			const now = new Date().toISOString();
+			db.insert(orders)
+				.values({
+					id: 'ord_track_1',
+					orderNumber: 'ORD-TRK-1',
+					customerId: cust.id,
+					customerEmail: cust.email,
+					customerName: cust.name,
+					status: 'PAID',
+					paymentMethod: 'INVOICE',
+					subtotalAmount: 25,
+					shippingOptionId: 'uk_signed',
+					shippingLabel: 'Royal Mail Signed For',
+					shippingAmount: 2.5,
+					totalAmount: 27.5,
+					currency: 'GBP',
+					shippingAddressJson: '{}',
+					createdAt: now,
+					updatedAt: now
+				})
+				.run();
+
+			const patchOrderRes = await ordersPatch({
+				request: new Request('http://localhost/api/v1/orders', {
+					method: 'PATCH',
+					headers: authHeaders,
+					body: JSON.stringify({
+						orderId: 'ord_track_1',
+						status: 'DISPATCHED',
+						trackingNumber: 'RM987654321GB',
+						trackingCarrier: 'Royal Mail'
+					})
+				}),
+				platform: {}
+			} as any);
+			expect(patchOrderRes.status).toBe(200);
+			const patchedOrder = await patchOrderRes.json();
+			expect(patchedOrder.order.trackingCarrier).toBe('Royal Mail');
+			expect(patchedOrder.order.trackingNumber).toBe('RM987654321GB');
 		});
 	});
 });

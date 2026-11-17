@@ -22,7 +22,13 @@ services:
       - HOST=0.0.0.0
       - DATABASE_URL=/app/data/omnix-storefront.db
       - IMAGE_STORAGE_DIR=/app/data/images
-      - BODY_SIZE_LIMIT=2M
+      - BACKUP_VAULT_DIR=/app/data/backup-vault
+      - BODY_SIZE_LIMIT=64M
+      - ADDRESS_HEADER=x-forwarded-for
+      - XFF_DEPTH=1
+      - PROTOCOL_HEADER=x-forwarded-proto
+      - HOST_HEADER=x-forwarded-host
+      - STOREFRONT_SECRET_KEY=${STOREFRONT_SECRET_KEY:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s

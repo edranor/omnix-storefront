@@ -44,7 +44,7 @@ export interface PaymentMethodConfig {
 }
 
 export const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig = {
-	enableStripe: true,
+	enableStripe: false,
 	enablePaypal: true,
 	enableInvoice: true,
 	invoicePrefix: 'INV-',
@@ -317,10 +317,13 @@ CREATE TABLE IF NOT EXISTS orders (
 	paid_at TEXT,
 	dispatched_at TEXT,
 	tracking_number TEXT,
+	tracking_carrier TEXT,
 	expires_at TEXT,
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_payment_ref_unique ON orders(payment_reference) WHERE payment_reference IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS order_items (
 	id TEXT PRIMARY KEY,
@@ -413,6 +416,12 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
 	try {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN backoffice_sync_json TEXT');
 	} catch {}
+	try {
+		sqliteInstance.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_payment_ref_unique ON orders(payment_reference) WHERE payment_reference IS NOT NULL');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE orders ADD COLUMN tracking_carrier TEXT');
+	} catch {}
 
 	dbInstance = drizzle(sqliteInstance, { schema });
 	ensureListingSlugs(dbInstance);
@@ -479,6 +488,12 @@ export function resetDbForTesting(): BetterSQLite3Database<typeof schema> {
 	} catch {}
 	try {
 		sqliteInstance.exec('ALTER TABLE storefront_config ADD COLUMN backoffice_sync_json TEXT');
+	} catch {}
+	try {
+		sqliteInstance.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_payment_ref_unique ON orders(payment_reference) WHERE payment_reference IS NOT NULL');
+	} catch {}
+	try {
+		sqliteInstance.exec('ALTER TABLE orders ADD COLUMN tracking_carrier TEXT');
 	} catch {}
 	dbInstance = drizzle(sqliteInstance, { schema });
 	ensureListingSlugs(dbInstance);
@@ -692,6 +707,50 @@ export function getStorefrontConfigPayload(
 				return DEFAULT_STOREFRONT_CONFIG.emailTemplates;
 			}
 		})()
+	};
+}
+
+export type PublicPaymentMethodConfig = Pick<
+	PaymentMethodConfig,
+	| 'enableStripe'
+	| 'enablePaypal'
+	| 'enableInvoice'
+	| 'paypalEnvironment'
+	| 'paypalClientId'
+	| 'stripePublishableKey'
+	| 'invoicePrefix'
+	| 'invoiceDueDays'
+	| 'invoiceFooterNote'
+>;
+
+export type PublicStorefrontConfigPayload = Omit<StorefrontConfigPayload, 'paymentMethods' | 'smtpConfig'> & {
+	paymentMethods?: PublicPaymentMethodConfig;
+};
+
+export function sanitizePaymentMethodsForPublic(
+	paymentMethods?: PaymentMethodConfig
+): PublicPaymentMethodConfig | undefined {
+	if (!paymentMethods) return undefined;
+	return {
+		enableStripe: paymentMethods.enableStripe,
+		enablePaypal: paymentMethods.enablePaypal,
+		enableInvoice: paymentMethods.enableInvoice,
+		paypalEnvironment: paymentMethods.paypalEnvironment,
+		paypalClientId: paymentMethods.paypalClientId,
+		stripePublishableKey: paymentMethods.stripePublishableKey,
+		invoicePrefix: paymentMethods.invoicePrefix,
+		invoiceDueDays: paymentMethods.invoiceDueDays,
+		invoiceFooterNote: paymentMethods.invoiceFooterNote
+	};
+}
+
+export function getPublicStorefrontConfigPayload(
+	db: BetterSQLite3Database<typeof schema> = getDb()
+): PublicStorefrontConfigPayload {
+	const { paymentMethods, smtpConfig: _smtpConfig, ...rest } = getStorefrontConfigPayload(db);
+	return {
+		...rest,
+		paymentMethods: sanitizePaymentMethodsForPublic(paymentMethods)
 	};
 }
 

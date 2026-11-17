@@ -2,6 +2,15 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { verifyBearerToken } from '$lib/server/auth/apiAuth';
 import { ImageStore } from '$lib/server/storage/ImageStore';
 
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+
+function payloadTooLargeResponse() {
+	return json(
+		{ error: 'Payload Too Large', message: 'Image exceeds maximum allowed size of 15 MB' },
+		{ status: 413 }
+	);
+}
+
 export const POST: RequestHandler = async ({ request, platform, url }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
 	if (!auth.valid) return auth.errorResponse!;
@@ -9,6 +18,17 @@ export const POST: RequestHandler = async ({ request, platform, url }) => {
 	const contentType = request.headers.get('content-type') || 'application/octet-stream';
 	const expectedHash =
 		request.headers.get('x-image-sha256') || url.searchParams.get('hash') || undefined;
+
+	const contentLengthRaw = request.headers.get('content-length');
+	if (contentLengthRaw) {
+		const contentLength = Number.parseInt(contentLengthRaw, 10);
+		const isStructuredBody =
+			contentType.includes('application/json') || contentType.includes('multipart/form-data');
+		const precheckCap = isStructuredBody ? 25 * 1024 * 1024 : MAX_IMAGE_BYTES;
+		if (Number.isFinite(contentLength) && contentLength > precheckCap) {
+			return payloadTooLargeResponse();
+		}
+	}
 
 	try {
 		if (contentType.includes('application/json')) {
@@ -21,6 +41,7 @@ export const POST: RequestHandler = async ({ request, platform, url }) => {
 				);
 			}
 			const bytes = new Uint8Array(Buffer.from(base64Data, 'base64'));
+			if (bytes.byteLength > MAX_IMAGE_BYTES) return payloadTooLargeResponse();
 			const mimeType = body.mimeType || 'image/jpeg';
 			const stored = ImageStore.storeImage(bytes, mimeType, body.hash || expectedHash);
 			return json(
@@ -45,6 +66,7 @@ export const POST: RequestHandler = async ({ request, platform, url }) => {
 				);
 			}
 			const bytes = new Uint8Array(await file.arrayBuffer());
+			if (bytes.byteLength > MAX_IMAGE_BYTES) return payloadTooLargeResponse();
 			const stored = ImageStore.storeImage(bytes, file.type || 'image/jpeg', formHash);
 			return json(
 				{
@@ -62,6 +84,7 @@ export const POST: RequestHandler = async ({ request, platform, url }) => {
 		if (bytes.byteLength === 0) {
 			return json({ error: 'Bad Request', message: 'Empty image body' }, { status: 400 });
 		}
+		if (bytes.byteLength > MAX_IMAGE_BYTES) return payloadTooLargeResponse();
 		const mimeType =
 			contentType === 'application/octet-stream' ? 'image/jpeg' : contentType.split(';')[0].trim();
 		const stored = ImageStore.storeImage(bytes, mimeType, expectedHash);

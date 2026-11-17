@@ -1,5 +1,5 @@
 import type { LayoutServerLoad } from './$types';
-import { getStorefrontConfigPayload } from '$lib/server/db';
+import { getPublicStorefrontConfigPayload } from '$lib/server/db';
 import { getCatalogSnapshot } from '$lib/server/catalogCache';
 
 export interface CategorySummary {
@@ -15,7 +15,7 @@ export interface CountrySummary {
 }
 
 export const load: LayoutServerLoad = async ({ locals }) => {
-	const storefront = getStorefrontConfigPayload();
+	const storefront = getPublicStorefrontConfigPayload();
 	const snapshot = getCatalogSnapshot();
 
 	return {

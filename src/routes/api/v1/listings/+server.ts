@@ -47,6 +47,7 @@ export const GET: RequestHandler = async ({ request, platform, url }) => {
 			return {
 				storefrontListingId: r.id,
 				inventoryItemId: r.inventoryItemId,
+				sku: r.sku || item?.sku || null,
 				status: r.status,
 				targetChannel: r.targetChannel,
 				showcaseUrl: `${baseUrl}/item/${r.slug || r.id}`,
@@ -64,9 +65,11 @@ export const GET: RequestHandler = async ({ request, platform, url }) => {
 	});
 };
 
-export const POST: RequestHandler = async ({ request, platform }) => {
+export const POST: RequestHandler = async ({ request, platform, url }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
 	if (!auth.valid) return auth.errorResponse!;
+
+	const isQueueMode = url.searchParams.get('mode')?.toLowerCase() === 'queue';
 
 	let payload: ListingPayload;
 	try {
@@ -120,31 +123,40 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	payload.storefrontListingId = storefrontListingId;
 
 	let channelResult;
-	try {
-		if (existing && existing.externalListingId && existing.targetChannel === targetChannel) {
-			channelResult = await adapter.updateListing(existing.externalListingId, payload);
-		} else {
-			channelResult = await adapter.publishListing(payload);
-		}
-	} catch (err) {
-		const errMsg = err instanceof Error ? err.message : 'Adapter publication error';
-		const now = new Date().toISOString();
-		db.insert(syncEvents)
-			.values({
-				eventId: createUlid('evt_'),
-				timestamp: now,
-				type: 'LISTING_ERROR',
-				inventoryItemId: payload.inventoryItemId,
-				channel: targetChannel,
-				externalListingId: null,
-				payloadJson: JSON.stringify({
-					errorDetails: { code: 'ADAPTER_PUBLISH_FAILED', message: errMsg }
-				}),
-				acknowledgedAt: null
-			})
-			.run();
+	if (isQueueMode) {
+		channelResult = {
+			channel: targetChannel,
+			externalListingId: existing?.externalListingId ?? storefrontListingId,
+			externalUrl:
+				existing?.externalUrl ?? `${getPublicStorefrontUrl(request)}/item/${storefrontListingId}`
+		};
+	} else {
+		try {
+			if (existing && existing.externalListingId && existing.targetChannel === targetChannel) {
+				channelResult = await adapter.updateListing(existing.externalListingId, payload);
+			} else {
+				channelResult = await adapter.publishListing(payload);
+			}
+		} catch (err) {
+			const errMsg = err instanceof Error ? err.message : 'Adapter publication error';
+			const now = new Date().toISOString();
+			db.insert(syncEvents)
+				.values({
+					eventId: createUlid('evt_'),
+					timestamp: now,
+					type: 'LISTING_ERROR',
+					inventoryItemId: payload.inventoryItemId,
+					channel: targetChannel,
+					externalListingId: null,
+					payloadJson: JSON.stringify({
+						errorDetails: { code: 'ADAPTER_PUBLISH_FAILED', message: errMsg }
+					}),
+					acknowledgedAt: null
+				})
+				.run();
 
-		return json({ error: 'Unprocessable Entity', message: errMsg }, { status: 422 });
+			return json({ error: 'Unprocessable Entity', message: errMsg }, { status: 422 });
+		}
 	}
 
 	const now = new Date().toISOString();
@@ -156,7 +168,9 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		uniqueSlug = `${baseSlug}-${storefrontListingId.slice(-6).toLowerCase()}`;
 	}
 
-	const listingStatus = (payload.status as 'ACTIVE' | 'SOLD' | 'ENDED') || 'ACTIVE';
+	const listingStatus = isQueueMode
+		? 'QUEUED'
+		: ((payload.status as 'ACTIVE' | 'SOLD' | 'ENDED' | 'RESERVED' | 'QUEUED') || 'ACTIVE');
 
 	if (existing) {
 		db.update(listings)
@@ -204,6 +218,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		{
 			storefrontListingId,
 			inventoryItemId: payload.inventoryItemId,
+			sku,
 			slug: uniqueSlug,
 			status: listingStatus,
 			showcaseUrl: `${baseUrl}/item/${uniqueSlug}`,

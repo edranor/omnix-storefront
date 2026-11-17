@@ -4,6 +4,7 @@ import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { ensureDefaultStorefrontConfig, getDb, getStorefrontConfigPayload } from './db';
 import * as schema from './db/schema';
 import { getEmailHealthStatus, type EmailHealthStatus } from './email';
+import { VaultStore } from './storage/VaultStore';
 
 export interface ActionQueueMetrics {
 	ordersReadyToDispatch: number;
@@ -40,6 +41,7 @@ export interface StorageMetrics {
 	imageCount: number;
 	imageBytes: number;
 	databaseBytes: number;
+	vaultBytes: number;
 	totalStorageBytes: number;
 	totalStorageMb: number;
 }
@@ -95,6 +97,10 @@ export interface StoredBackofficeHeartbeat {
 	customersCount: number;
 	ordersCount: number;
 	lastBackupAt: string | null;
+	localBackupStatus?: string | null;
+	offPcBackupStatus?: string | null;
+	lastOffPcBackupAt?: string | null;
+	backupEncrypted?: boolean | null;
 }
 
 export interface BackofficeSyncMetrics {
@@ -117,6 +123,11 @@ export interface BackofficeSyncMetrics {
 	backofficeCounts: SyncEntityCounts | null;
 	lastBackupAt: string | null;
 	lastBackupAgeSeconds: number | null;
+	localBackupStatus: string | null;
+	offPcBackupStatus: string | null;
+	lastOffPcBackupAt: string | null;
+	lastOffPcBackupAgeSeconds: number | null;
+	backupEncrypted: boolean | null;
 }
 
 export interface StorefrontHealthMetrics {
@@ -372,7 +383,8 @@ function getCatalogAndStorageMetrics(
 		nowMs - cachedSlowInspection.computedAtMs < SLOW_METRICS_TTL_MS
 	) {
 		const databaseBytes = cachedSlowInspection.databaseBytes;
-		const totalStorageBytes = imageBytes + databaseBytes;
+		const vaultBytes = VaultStore.getTotalVaultBytes();
+		const totalStorageBytes = imageBytes + databaseBytes + vaultBytes;
 		return {
 			catalog: {
 				activeCount,
@@ -388,6 +400,7 @@ function getCatalogAndStorageMetrics(
 				imageCount,
 				imageBytes,
 				databaseBytes,
+				vaultBytes,
 				totalStorageBytes,
 				totalStorageMb: Math.round((totalStorageBytes / (1024 * 1024)) * 100) / 100
 			},
@@ -431,7 +444,8 @@ function getCatalogAndStorageMetrics(
 	}
 
 	const databaseBytes = getDatabaseFileBytes();
-	const totalStorageBytes = imageBytes + databaseBytes;
+	const vaultBytes = VaultStore.getTotalVaultBytes();
+	const totalStorageBytes = imageBytes + databaseBytes + vaultBytes;
 	const cachedAtIso = new Date(nowMs).toISOString();
 
 	cachedSlowInspection = {
@@ -459,6 +473,7 @@ function getCatalogAndStorageMetrics(
 			imageCount,
 			imageBytes,
 			databaseBytes,
+			vaultBytes,
 			totalStorageBytes,
 			totalStorageMb: Math.round((totalStorageBytes / (1024 * 1024)) * 100) / 100
 		},
@@ -486,7 +501,11 @@ export function saveBackofficeHeartbeat(
 		soldListings: Math.max(0, Math.trunc(Number(input.soldListings) || 0)),
 		customersCount: Math.max(0, Math.trunc(Number(input.customersCount) || 0)),
 		ordersCount: Math.max(0, Math.trunc(Number(input.ordersCount) || 0)),
-		lastBackupAt: typeof input.lastBackupAt === 'string' && input.lastBackupAt.trim() ? input.lastBackupAt.trim() : null
+		lastBackupAt: typeof input.lastBackupAt === 'string' && input.lastBackupAt.trim() ? input.lastBackupAt.trim() : null,
+		localBackupStatus: typeof input.localBackupStatus === 'string' && input.localBackupStatus.trim() ? input.localBackupStatus.trim() : null,
+		offPcBackupStatus: typeof input.offPcBackupStatus === 'string' && input.offPcBackupStatus.trim() ? input.offPcBackupStatus.trim() : null,
+		lastOffPcBackupAt: typeof input.lastOffPcBackupAt === 'string' && input.lastOffPcBackupAt.trim() ? input.lastOffPcBackupAt.trim() : null,
+		backupEncrypted: typeof input.backupEncrypted === 'boolean' ? input.backupEncrypted : null
 	};
 	db.update(schema.storefrontConfig)
 		.set({ backofficeSyncJson: JSON.stringify(record) })
@@ -522,7 +541,11 @@ export function readBackofficeHeartbeat(
 			soldListings: Math.max(0, Math.trunc(Number(parsed.soldListings) || 0)),
 			customersCount: Math.max(0, Math.trunc(Number(parsed.customersCount) || 0)),
 			ordersCount: Math.max(0, Math.trunc(Number(parsed.ordersCount) || 0)),
-			lastBackupAt: typeof parsed.lastBackupAt === 'string' && parsed.lastBackupAt.trim() ? parsed.lastBackupAt.trim() : null
+			lastBackupAt: typeof parsed.lastBackupAt === 'string' && parsed.lastBackupAt.trim() ? parsed.lastBackupAt.trim() : null,
+			localBackupStatus: typeof parsed.localBackupStatus === 'string' && parsed.localBackupStatus.trim() ? parsed.localBackupStatus.trim() : null,
+			offPcBackupStatus: typeof parsed.offPcBackupStatus === 'string' && parsed.offPcBackupStatus.trim() ? parsed.offPcBackupStatus.trim() : null,
+			lastOffPcBackupAt: typeof parsed.lastOffPcBackupAt === 'string' && parsed.lastOffPcBackupAt.trim() ? parsed.lastOffPcBackupAt.trim() : null,
+			backupEncrypted: typeof parsed.backupEncrypted === 'boolean' ? parsed.backupEncrypted : null
 		};
 	} catch {
 		return null;
@@ -580,7 +603,12 @@ function computeBackofficeSyncMetrics(
 			storefrontCounts,
 			backofficeCounts: null,
 			lastBackupAt: null,
-			lastBackupAgeSeconds: null
+			lastBackupAgeSeconds: null,
+			localBackupStatus: null,
+			offPcBackupStatus: null,
+			lastOffPcBackupAt: null,
+			lastOffPcBackupAgeSeconds: null,
+			backupEncrypted: null
 		};
 	}
 
@@ -635,6 +663,8 @@ function computeBackofficeSyncMetrics(
 
 	const backupMs = stored.lastBackupAt ? Date.parse(stored.lastBackupAt) : NaN;
 	const lastBackupAgeSeconds = Number.isFinite(backupMs) ? Math.max(0, Math.floor((nowMs - backupMs) / 1000)) : null;
+	const offPcMs = stored.lastOffPcBackupAt ? Date.parse(stored.lastOffPcBackupAt) : NaN;
+	const lastOffPcBackupAgeSeconds = Number.isFinite(offPcMs) ? Math.max(0, Math.floor((nowMs - offPcMs) / 1000)) : null;
 
 	return {
 		status,
@@ -655,7 +685,12 @@ function computeBackofficeSyncMetrics(
 		storefrontCounts,
 		backofficeCounts,
 		lastBackupAt: stored.lastBackupAt,
-		lastBackupAgeSeconds
+		lastBackupAgeSeconds,
+		localBackupStatus: stored.localBackupStatus ?? null,
+		offPcBackupStatus: stored.offPcBackupStatus ?? null,
+		lastOffPcBackupAt: stored.lastOffPcBackupAt ?? null,
+		lastOffPcBackupAgeSeconds,
+		backupEncrypted: stored.backupEncrypted ?? null
 	};
 }
 
@@ -755,7 +790,7 @@ export function getStorefrontHealthMetrics(
 
 	const storefrontConfig = getStorefrontConfigPayload(db);
 	const pm = storefrontConfig.paymentMethods ?? {
-		enableStripe: true,
+		enableStripe: false,
 		enablePaypal: true,
 		enableInvoice: true
 	};

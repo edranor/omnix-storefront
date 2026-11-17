@@ -17,6 +17,12 @@ function toValidIsoOrNull(value: unknown): string | null {
 	return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
+function toStatusStringOrNull(value: unknown): string | null {
+	if (typeof value !== 'string') return null;
+	const trimmed = value.trim();
+	return trimmed ? trimmed.slice(0, 64) : null;
+}
+
 export const POST: RequestHandler = async ({ request, platform }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
 	if (!auth.valid) return auth.errorResponse!;
@@ -49,7 +55,11 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		soldListings: toNonNegativeInt(body.soldListings),
 		customersCount: toNonNegativeInt(body.customersCount),
 		ordersCount: toNonNegativeInt(body.ordersCount),
-		lastBackupAt: toValidIsoOrNull(body.lastBackupAt)
+		lastBackupAt: toValidIsoOrNull(body.lastBackupAt),
+		localBackupStatus: toStatusStringOrNull(body.localBackupStatus),
+		offPcBackupStatus: toStatusStringOrNull(body.offPcBackupStatus),
+		lastOffPcBackupAt: toValidIsoOrNull(body.lastOffPcBackupAt),
+		backupEncrypted: typeof body.backupEncrypted === 'boolean' ? body.backupEncrypted : null
 	});
 
 	return json({

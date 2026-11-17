@@ -2,7 +2,7 @@ import type { PageServerLoad } from './$types';
 import type { CategoryFacet, CountryFacet, PriceFacet } from '$lib/components/CatalogSidebar.svelte';
 import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
 import { getCatalogSnapshot, type CatalogEntry } from '$lib/server/catalogCache';
-import { getStorefrontConfigPayload } from '$lib/server/db';
+import { getPublicStorefrontConfigPayload } from '$lib/server/db';
 import { recordZeroResultSearch } from '$lib/server/metrics';
 import { getCountryFlagUrl } from '$lib/utils/countryFlags';
 import { compareNumismaticSections } from '$lib/utils/numismatic';
@@ -21,7 +21,7 @@ const ALLOWED_PER_PAGE = new Set([12, 24, 48, 96]);
 export const load: PageServerLoad = async ({ url }) => {
 	const snapshot = getCatalogSnapshot();
 	const allCatalog = snapshot.entries;
-	const storefront = getStorefrontConfigPayload();
+	const storefront = getPublicStorefrontConfigPayload();
 
 	const selectedCategory = (url.searchParams.get('category') || 'ALL').toUpperCase();
 	const selectedCountry = url.searchParams.get('country') || 'ALL';

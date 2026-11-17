@@ -44,6 +44,7 @@ export const GET: RequestHandler = async ({ request, platform, params }) => {
 	return json({
 		storefrontListingId: row.id,
 		inventoryItemId: row.inventoryItemId,
+		sku: row.sku || item?.sku || null,
 		slug: row.slug || row.id,
 		status: row.status,
 		showcaseUrl: `${baseUrl}/item/${row.slug || row.id}`,
@@ -68,7 +69,7 @@ export const PUT: RequestHandler = async ({ request, platform, params }) => {
 		return json({ error: 'Not Found', message: 'Listing not found' }, { status: 404 });
 	}
 
-	let body: Partial<ListingPayload> & { status?: 'ACTIVE' | 'SOLD' | 'ENDED' | 'RESERVED' };
+	let body: Partial<ListingPayload> & { status?: 'ACTIVE' | 'SOLD' | 'ENDED' | 'RESERVED' | 'QUEUED' };
 	try {
 		body = await request.json();
 	} catch {
@@ -80,6 +81,13 @@ export const PUT: RequestHandler = async ({ request, platform, params }) => {
 
 	const nextPricing = body.pricing ? { ...currentPricing, ...body.pricing } : currentPricing;
 	const nextItem = body.item ? { ...currentItem, ...body.item } : currentItem;
+	const nextSku =
+		body.sku !== undefined
+			? body.sku || null
+			: body.item?.sku || existing.sku || nextItem?.sku || null;
+	if (nextSku && nextItem && !nextItem.sku) {
+		nextItem.sku = nextSku;
+	}
 	const nextChannel = (body.targetChannel || existing.targetChannel).toLowerCase();
 	const nextStatus = body.status || existing.status;
 
@@ -96,6 +104,7 @@ export const PUT: RequestHandler = async ({ request, platform, params }) => {
 		targetChannel: nextChannel,
 		pricing: nextPricing,
 		item: nextItem,
+		sku: nextSku ?? undefined,
 		storefrontListingId: existing.id
 	};
 
@@ -120,6 +129,7 @@ export const PUT: RequestHandler = async ({ request, platform, params }) => {
 	db.update(listings)
 		.set({
 			slug: uniqueSlug,
+			sku: nextSku,
 			status: nextStatus,
 			targetChannel: nextChannel,
 			externalListingId: channelResult.externalListingId,
@@ -140,6 +150,7 @@ export const PUT: RequestHandler = async ({ request, platform, params }) => {
 	return json({
 		storefrontListingId: existing.id,
 		inventoryItemId: existing.inventoryItemId,
+		sku: nextSku,
 		slug: uniqueSlug,
 		status: nextStatus,
 		showcaseUrl: `${baseUrl}/item/${uniqueSlug}`,

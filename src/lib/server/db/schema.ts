@@ -156,6 +156,7 @@ export const orders = sqliteTable('orders', {
 	paidAt: text('paid_at'),
 	dispatchedAt: text('dispatched_at'),
 	trackingNumber: text('tracking_number'),
+	trackingCarrier: text('tracking_carrier'),
 	expiresAt: text('expires_at'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()

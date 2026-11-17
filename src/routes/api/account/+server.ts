@@ -1,7 +1,7 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { desc, eq } from 'drizzle-orm';
 import { toSafeCustomer } from '$lib/server/auth/customerAuth';
-import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
+import { getDb, getPublicStorefrontConfigPayload } from '$lib/server/db';
 import {
 	customerAddresses,
 	customers,
@@ -64,7 +64,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 		};
 	});
 
-	const config = getStorefrontConfigPayload(db);
+	const config = getPublicStorefrontConfigPayload(db);
 
 	return json({
 		customer: toSafeCustomer(customerRow),

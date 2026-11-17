@@ -1,7 +1,7 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, desc, eq } from 'drizzle-orm';
 import { verifyBearerToken } from '$lib/server/auth/apiAuth';
-import { revokeAllCustomerSessions, toSafeCustomer } from '$lib/server/auth/customerAuth';
+import { hashPassword, revokeAllCustomerSessions, toSafeCustomer } from '$lib/server/auth/customerAuth';
 import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import {
 	customerAddresses,
@@ -60,6 +60,7 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 		invoiceRequested?: boolean;
 		status?: 'ACTIVE' | 'BLOCKED';
 		notes?: string | null;
+		newPassword?: string;
 	};
 	try {
 		body = await request.json();
@@ -108,10 +109,24 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 		updateFields.notes = body.notes;
 	}
 
+	if (body.newPassword !== undefined) {
+		if (typeof body.newPassword !== 'string' || body.newPassword.trim().length < 8) {
+			return json(
+				{ error: 'Bad Request', message: 'newPassword must be at least 8 characters.' },
+				{ status: 400 }
+			);
+		}
+		updateFields.passwordHash = hashPassword(body.newPassword);
+	}
+
 	db.update(customers)
 		.set(updateFields)
 		.where(eq(customers.id, customerId))
 		.run();
+
+	if (body.newPassword !== undefined && body.status !== 'BLOCKED') {
+		revokeAllCustomerSessions(customerId);
+	}
 
 	// If customer is BLOCKED, immediately revoke sessions and release any unpaid orders
 	if (body.status === 'BLOCKED') {

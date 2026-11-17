@@ -1,5 +1,10 @@
 import { eq } from 'drizzle-orm';
-import { getDb, getStorefrontConfigPayload, type StorefrontConfigPayload } from './db';
+import {
+	getDb,
+	getStorefrontConfigPayload,
+	type PaymentMethodConfig,
+	type StorefrontConfigPayload
+} from './db';
 import { orders, orderItems, customers } from './db/schema';
 import { sendTransactionalEmail } from './email';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
@@ -56,7 +61,7 @@ export function buildCommercialInvoiceData(
 	itemRows: Array<typeof orderItems.$inferSelect>,
 	config: StorefrontConfigPayload
 ): CommercialInvoicePayload {
-	const pm = config.paymentMethods ?? {};
+	const pm: Partial<PaymentMethodConfig> = config.paymentMethods ?? {};
 	const prefix = pm.invoicePrefix?.trim() || 'INV-';
 	const invoiceNumber = orderRow.orderNumber.startsWith(prefix)
 		? orderRow.orderNumber

@@ -221,6 +221,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	const results = validOps.map((op) => ({
 		storefrontListingId: op.storefrontListingId,
 		inventoryItemId: op.inventoryItemId,
+		sku: op.sku,
 		slug: op.uniqueSlug,
 		status: op.listingStatus,
 		showcaseUrl: `${baseUrl}/item/${op.uniqueSlug}`,
