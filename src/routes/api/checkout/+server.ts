@@ -1,25 +1,23 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { and, count, eq, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
 	expireStaleCheckoutLocks,
 	releaseListingIfNoOtherActiveOrder
 } from '$lib/server/auth/customerAuth';
 import { DEFAULT_PAYMENT_METHODS, getDb, getStorefrontConfigPayload } from '$lib/server/db';
-import {
-	customerAddresses,
-	customers,
-	listings,
-	orderItems,
-	orders,
-	syncEvents
-} from '$lib/server/db/schema';
-import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
+import { customerAddresses, customers, orderItems, orders } from '$lib/server/db/schema';
 import { generateOrderNumber, sendCommercialInvoiceEmail } from '$lib/server/invoicing';
 import { clearCheckoutPresence } from '$lib/server/metrics';
-import { pluginRegistry } from '$lib/server/plugins/PluginRegistry';
+import {
+	calculateOrderPricing,
+	createOrderAtomically,
+	OrderConflictError,
+	OrderNotFoundError,
+	OrderValidationError,
+	resolveAndValidateActiveListings
+} from '$lib/server/orders/orderService';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
-import { formatNumismaticTitle } from '$lib/utils/numismatics';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	expireStaleCheckoutLocks();
@@ -145,7 +143,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		}
 	}
 
-	// Resolve delivery address
 	let shippingAddress: {
 		recipientName: string;
 		line1: string;
@@ -264,148 +261,38 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			.run();
 	}
 
-	// Server-side validation of listings and authoritative price calculation
-	const resolvedListings: Array<{
-		listingId: string;
-		inventoryItemId: string;
-		sku: string | null;
-		title: string;
-		price: number;
-		currency: string;
-		primaryImageHash: string | null;
-	}> = [];
-
-	let subtotalAmount = 0;
-
-	for (const targetId of rawItemIds) {
-		const row = db
-			.select()
-			.from(listings)
-			.where(or(eq(listings.inventoryItemId, targetId), eq(listings.id, targetId)))
-			.get();
-
-		if (!row) {
-			return json(
-				{ error: 'Not Found', message: `Listing "${targetId}" is no longer available.` },
-				{ status: 404 }
-			);
-		}
-		if (row.status !== 'ACTIVE') {
-			return json(
-				{
-					error: 'Conflict',
-					message:
-						row.status === 'SOLD'
-							? `One or more items in your basket have already been sold.`
-							: row.status === 'RESERVED'
-								? `One or more items in your basket are currently reserved by another user.`
-								: `One or more items in your basket are no longer available.`
-				},
-				{ status: 409 }
-			);
-		}
-
-		let title = row.sku || row.inventoryItemId;
-		let primaryImageHash: string | null = null;
-		try {
-			const parsedItem = JSON.parse(row.itemJson);
-			if (parsedItem.title) title = formatNumismaticTitle(parsedItem.title) || parsedItem.title;
-			if (Array.isArray(parsedItem.imageHashes) && parsedItem.imageHashes[0]?.hash) {
-				primaryImageHash = parsedItem.imageHashes[0].hash;
-			}
-		} catch {}
-
-		resolvedListings.push({
-			listingId: row.id,
-			inventoryItemId: row.inventoryItemId,
-			sku: row.sku ?? null,
-			title,
-			price: Number(row.askingPrice),
-			currency: row.currency || 'GBP',
-			primaryImageHash
+	let resolvedListings;
+	let subtotalAmount;
+	let currency;
+	let pricing;
+	try {
+		const resolved = resolveAndValidateActiveListings(db, rawItemIds);
+		resolvedListings = resolved.resolvedListings;
+		subtotalAmount = resolved.subtotalAmount;
+		currency = resolved.currency;
+		pricing = await calculateOrderPricing(db, config, {
+			resolvedListings,
+			subtotalAmount,
+			currency,
+			shippingAddress,
+			requestedShippingOptionId: body.shippingOptionId,
+			requireValidShippingOption: true
 		});
-		subtotalAmount += Number(row.askingPrice);
+	} catch (err) {
+		if (err instanceof OrderNotFoundError) {
+			return json({ error: 'Not Found', message: err.message }, { status: 404 });
+		}
+		if (err instanceof OrderConflictError) {
+			return json({ error: 'Conflict', message: err.message }, { status: 409 });
+		}
+		if (err instanceof OrderValidationError) {
+			return json({ error: 'Bad Request', message: err.message }, { status: 400 });
+		}
+		throw err;
 	}
-
-	subtotalAmount = Number(subtotalAmount.toFixed(2));
-	const currency = resolvedListings[0]?.currency || 'GBP';
-	const { plugin: shippingPlugin, config: shippingPluginConfig } =
-		pluginRegistry.getActiveShippingPlugin(db);
-	const minBundleValue = shippingPlugin.getMinimumBundleValue(shippingPluginConfig);
-	if (minBundleValue > 0 && subtotalAmount + 0.001 < minBundleValue) {
-		return json(
-			{
-				error: 'Bad Request',
-				message: `Basket subtotal (£${subtotalAmount.toFixed(2)}) is below the minimum order value of £${minBundleValue.toFixed(2)}.`
-			},
-			{ status: 400 }
-		);
-	}
-
-	// Server-side shipping option lookup via active ShippingPlugin
-	const shippingOptions = await shippingPlugin.getShippingOptions(
-		{
-			items: resolvedListings.map((l) => ({
-				inventoryItemId: l.inventoryItemId,
-				price: l.price
-			})),
-			subtotal: subtotalAmount,
-			shippingAddress,
-			currency
-		},
-		shippingPluginConfig
-	);
-	const requestedOptId = (body.shippingOptionId || '').trim();
-	let matchedShipping = requestedOptId
-		? shippingOptions.find((o) => o.id === requestedOptId || o.label === requestedOptId)
-		: shippingOptions[0] || {
-				id: 'uk_1st',
-				label: 'Royal Mail 1st Class (UK only)',
-				amount: config.shippingRates.ukRate ?? 1.25
-			};
-	if (requestedOptId && !matchedShipping) {
-		return json(
-			{
-				error: 'Bad Request',
-				message: 'Selected shipping option is not valid for the destination country.'
-			},
-			{ status: 400 }
-		);
-	}
-	if (!matchedShipping) {
-		matchedShipping = {
-			id: 'row',
-			label: 'Royal Mail (Rest of the World)',
-			amount: config.shippingRates.restOfWorldRate ?? 6.0
-		};
-	}
-
-	const shippingAmount = Number(matchedShipping.amount.toFixed(2));
-
-	// Server-side tax calculation via active TaxPlugin (defaults to NoopTaxPlugin -> 0.00)
-	const { plugin: taxPlugin, config: taxPluginConfig } = pluginRegistry.getActiveTaxPlugin(db);
-	const taxResult = await taxPlugin.calculateTax(
-		{
-			items: resolvedListings.map((l) => ({
-				inventoryItemId: l.inventoryItemId,
-				sku: l.sku,
-				title: l.title,
-				price: l.price
-			})),
-			subtotal: subtotalAmount,
-			shippingAmount,
-			shippingAddress,
-			currency
-		},
-		taxPluginConfig
-	);
-	const taxAmount = Number(taxResult.taxAmount.toFixed(2));
-	const taxLabel = taxResult.taxLabel || 'Exempt';
-	const totalAmount = Number((subtotalAmount + shippingAmount + taxAmount).toFixed(2));
 
 	const orderId = `ord_${createUlid()}`;
 	const orderNumber = generateOrderNumber(db);
-
 	const isInvoiceOrder = paymentMethod === 'INVOICE';
 	const orderStatus = isInvoiceOrder ? 'AWAITING_PAYMENT' : 'CHECKOUT_LOCK';
 	const lockExpiresAt = isInvoiceOrder
@@ -432,81 +319,34 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		.join(', ');
 
 	try {
-		db.transaction((tx) => {
-			for (const item of resolvedListings) {
-				const current = tx
-					.select()
-					.from(listings)
-					.where(eq(listings.id, item.listingId))
-					.get();
-				if (!current || current.status !== 'ACTIVE') {
-					throw new Error('CONFLICT_LISTING_UNAVAILABLE');
-				}
-			}
-
-			tx.insert(orders)
-				.values({
-					id: orderId,
-					orderNumber,
-					customerId: customerRow.id,
-					customerEmail: customerRow.email,
-					customerName: customerRow.name,
-					status: orderStatus,
-					paymentMethod,
-					paymentReference: null,
-					subtotalAmount,
-					shippingOptionId: matchedShipping.id,
-					shippingLabel: matchedShipping.label,
-					shippingAmount,
-					taxAmount,
-					taxLabel,
-					totalAmount,
-					currency,
-					shippingAddressJson: JSON.stringify(shippingAddress),
-					customerNote: body.customerNote?.trim() || null,
-					invoiceSentAt: isInvoiceOrder ? nowIso : null,
-					paidAt: null,
-					dispatchedAt: null,
-					trackingNumber: null,
-					expiresAt: lockExpiresAt,
-					createdAt: nowIso,
-					updatedAt: nowIso
-				})
-				.run();
-
-			for (const item of resolvedListings) {
-				tx.insert(orderItems)
-					.values({
-						id: `ori_${createUlid()}`,
-						orderId,
-						inventoryItemId: item.inventoryItemId,
-						listingId: item.listingId,
-						sku: item.sku,
-						title: item.title,
-						price: item.price,
-						currency: item.currency,
-						primaryImageHash: item.primaryImageHash
-					})
-					.run();
-
-				if (!inAbandonmentCooldown) {
-					tx.update(listings)
-						.set({ status: 'RESERVED', updatedAt: nowIso })
-						.where(eq(listings.id, item.listingId))
-						.run();
-				}
-			}
-
-			if (isInvoiceOrder) {
-				// Emit sync event for Backoffice immediately for Invoice orders
-				const eventId = `evt_${createUlid()}`;
-				tx.insert(syncEvents)
-					.values({
-						eventId,
-						timestamp: nowIso,
+		await createOrderAtomically(db, {
+			orderId,
+			orderNumber,
+			customerId: customerRow.id,
+			customerEmail: customerRow.email,
+			customerName: customerRow.name,
+			orderStatus,
+			paymentMethod,
+			resolvedListings,
+			subtotalAmount: pricing.subtotalAmount,
+			shippingOptionId: pricing.shippingOptionId,
+			shippingLabel: pricing.shippingLabel,
+			shippingAmount: pricing.shippingAmount,
+			taxAmount: pricing.taxAmount,
+			taxLabel: pricing.taxLabel,
+			totalAmount: pricing.totalAmount,
+			currency: pricing.currency,
+			shippingAddressJson: JSON.stringify(shippingAddress),
+			customerNote: body.customerNote?.trim() || null,
+			invoiceSentAt: isInvoiceOrder ? nowIso : null,
+			expiresAt: lockExpiresAt,
+			nowIso,
+			skipListingReservation: inAbandonmentCooldown,
+			syncEvent: isInvoiceOrder
+				? {
+						eventId: `evt_${createUlid()}`,
 						type: 'INQUIRY_RECEIVED',
 						inventoryItemId: resolvedListings[0].inventoryItemId,
-						channel: 'showcase',
 						externalListingId: resolvedListings[0].listingId,
 						payloadJson: JSON.stringify({
 							inquiryDetails: {
@@ -517,14 +357,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 								senderEmail: customerRow.email,
 								message:
 									body.customerNote?.trim() ||
-									`Invoice Order ${orderNumber} (${resolvedListings.length} item(s)). Shipping: ${matchedShipping.label} (£${shippingAmount.toFixed(2)}). Total: £${totalAmount.toFixed(2)}.`,
+									`Invoice Order ${orderNumber} (${resolvedListings.length} item(s)). Shipping: ${pricing.shippingLabel} (£${pricing.shippingAmount.toFixed(2)}). Total: £${pricing.totalAmount.toFixed(2)}.`,
 								termsAccepted: true,
 								inquiryType: 'PURCHASE',
-								shippingZone: matchedShipping.id,
-								agreedPrice: subtotalAmount,
-								postageAmount: shippingAmount,
-								taxAmount,
-								taxLabel,
+								shippingZone: pricing.shippingOptionId,
+								agreedPrice: pricing.subtotalAmount,
+								postageAmount: pricing.shippingAmount,
+								taxAmount: pricing.taxAmount,
+								taxLabel: pricing.taxLabel,
 								paymentMethod: 'Invoice',
 								postalAddress: formattedAddress,
 								holdDurationDays: 7,
@@ -536,20 +376,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 								}))
 							}
 						})
-					})
-					.run();
-			}
+					}
+				: undefined
 		});
 	} catch (err: any) {
 		console.error('[Checkout Error]', err);
-		if (err?.message === 'CONFLICT_LISTING_UNAVAILABLE') {
-			return json(
-				{
-					error: 'Conflict',
-					message: 'One or more items in your basket have just been reserved or purchased by another user.'
-				},
-				{ status: 409 }
-			);
+		if (err instanceof OrderConflictError) {
+			return json({ error: 'Conflict', message: err.message }, { status: 409 });
 		}
 		return json(
 			{
@@ -580,12 +413,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				orderNumber,
 				status: orderStatus,
 				paymentMethod,
-				subtotalAmount,
-				shippingAmount,
-				taxAmount,
-				taxLabel,
-				totalAmount,
-				currency,
+				subtotalAmount: pricing.subtotalAmount,
+				shippingAmount: pricing.shippingAmount,
+				taxAmount: pricing.taxAmount,
+				taxLabel: pricing.taxLabel,
+				totalAmount: pricing.totalAmount,
+				currency: pricing.currency,
 				expiresAt: lockExpiresAt
 			},
 			requiresOnlinePayment: !isInvoiceOrder

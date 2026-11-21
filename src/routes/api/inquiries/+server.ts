@@ -3,9 +3,16 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, count, eq, or } from 'drizzle-orm';
 import { ShowcaseAdapter } from '$lib/server/adapters/ShowcaseAdapter';
 import { DEFAULT_PAYMENT_METHODS, getDb, getStorefrontConfigPayload } from '$lib/server/db';
-import { listings, orderItems, orders } from '$lib/server/db/schema';
+import { orders } from '$lib/server/db/schema';
 import { generateOrderNumber } from '$lib/server/invoicing';
-import { pluginRegistry } from '$lib/server/plugins/PluginRegistry';
+import {
+	calculateOrderPricing,
+	createOrderAtomically,
+	OrderConflictError,
+	OrderNotFoundError,
+	OrderValidationError,
+	resolveAndValidateActiveListings
+} from '$lib/server/orders/orderService';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
 
@@ -90,7 +97,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		return json({ error: 'Bad Request', message: 'Invalid JSON payload' }, { status: 400 });
 	}
 
-	// Honeypot check: bots filling hidden websiteUrl field are rejected silently/explicitly
+	// Honeypot check: bots filling hidden websiteUrl field are rejected explicitly
 	if (body.websiteUrl && body.websiteUrl.trim().length > 0) {
 		return json({ error: 'Bad Request', message: 'Automated submission rejected.' }, { status: 400 });
 	}
@@ -201,7 +208,8 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		);
 	}
 
-	const config = getStorefrontConfigPayload();
+	const db = getDb();
+	const config = getStorefrontConfigPayload(db);
 	if (config.termsPage.requireTermsAcknowledgementOnInquiry && !body.termsAccepted) {
 		return json(
 			{
@@ -230,7 +238,9 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 			);
 		}
 
-		const rawBundle = Array.isArray(body.bundleItems) ? body.bundleItems.filter((b) => b && b.inventoryItemId) : [];
+		const rawBundle = Array.isArray(body.bundleItems)
+			? body.bundleItems.filter((b) => b && b.inventoryItemId)
+			: [];
 		const itemId = (body.inventoryItemId || rawBundle[0]?.inventoryItemId || '').trim();
 		const postalAddress = (body.postalAddress || '').trim();
 		const paymentMethod = (body.paymentMethod || '').trim();
@@ -244,8 +254,6 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 				{ status: 400 }
 			);
 		}
-
-		const db = getDb();
 
 		if (!isTestEnv && locals?.customer) {
 			const activeHolds = db
@@ -271,204 +279,137 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 			}
 		}
 
-		const targetItemIds = rawBundle.length > 0 ? rawBundle.map((b) => b.inventoryItemId.trim()) : [itemId];
-		let calculatedTotal = 0;
-		const resolvedItemsForTax: Array<{
-			inventoryItemId: string;
-			sku?: string | null;
-			title: string;
-			price: number;
-		}> = [];
-		let resolvedCurrency = 'GBP';
+		const targetItemIds =
+			rawBundle.length > 0
+				? Array.from(new Set(rawBundle.map((b) => b.inventoryItemId.trim()).filter(Boolean)))
+				: [itemId];
 
-		for (const targetId of targetItemIds) {
-			const existingListing = db
-				.select()
-				.from(listings)
-				.where(or(eq(listings.inventoryItemId, targetId), eq(listings.id, targetId)))
-				.get();
-
-			if (!existingListing) {
-				return json(
-					{ error: 'Not Found', message: `Listing "${targetId}" is no longer available.` },
-					{ status: 404 }
-				);
-			}
-
-			if (existingListing.status !== 'ACTIVE') {
-				return json(
-					{
-						error: 'Conflict',
-						message:
-							existingListing.status === 'SOLD'
-								? 'One or more selected items have already been sold.'
-								: existingListing.status === 'RESERVED'
-									? 'One or more selected items are already on hold for another user.'
-									: 'One or more selected items are no longer available.'
-					},
-					{ status: 409 }
-				);
-			}
-			calculatedTotal += existingListing.askingPrice ?? 0;
-			resolvedCurrency = existingListing.currency || resolvedCurrency;
-			let title = existingListing.sku || existingListing.inventoryItemId;
-			try {
-				const parsed = JSON.parse(existingListing.itemJson);
-				if (parsed?.title) title = parsed.title;
-			} catch {}
-			resolvedItemsForTax.push({
-				inventoryItemId: existingListing.inventoryItemId,
-				sku: existingListing.sku,
-				title,
-				price: existingListing.askingPrice ?? 0
-			});
-		}
-
-		const shippingOptions = config.shippingRates.options;
-		const shippingZone = (body.shippingZone || shippingOptions[0]?.id || 'uk_1st').trim();
-		const matchedOption = shippingOptions.find(
-			(opt) => opt.id === shippingZone || opt.label === shippingZone
-		);
-		const postageAmount = Number((matchedOption?.amount ?? 1.25).toFixed(2));
-		const agreedPrice = Number(calculatedTotal.toFixed(2));
-
-		const minBundleValue = config.shippingRates.minimumBundleValue ?? 0;
-		if (minBundleValue > 0 && agreedPrice > 0 && agreedPrice + 0.001 < minBundleValue) {
-			return json(
-				{
-					error: 'Bad Request',
-					message: `Basket subtotal (£${agreedPrice.toFixed(2)}) is below the minimum order value of £${minBundleValue.toFixed(2)}.`
-				},
-				{ status: 400 }
-			);
-		}
-
-		const { plugin: taxPlugin, config: taxPluginConfig } = pluginRegistry.getActiveTaxPlugin(db);
-		const taxResult = await taxPlugin.calculateTax(
-			{
-				items: resolvedItemsForTax,
-				subtotal: agreedPrice,
-				shippingAmount: postageAmount,
+		let resolvedListings;
+		let pricing;
+		const requestedShippingZone = (body.shippingZone || 'uk_1st').trim();
+		try {
+			const resolved = resolveAndValidateActiveListings(db, targetItemIds);
+			resolvedListings = resolved.resolvedListings;
+			pricing = await calculateOrderPricing(db, config, {
+				resolvedListings,
+				subtotalAmount: resolved.subtotalAmount,
+				currency: resolved.currency,
 				shippingAddress: {
 					countryCode: 'GB',
 					countryName: postalAddress,
 					postcode: ''
 				},
-				currency: resolvedCurrency
-			},
-			taxPluginConfig
-		);
-		const taxAmount = Number(taxResult.taxAmount.toFixed(2));
-		const taxLabel = taxResult.taxLabel || 'Exempt';
-		const totalAmount = Number((agreedPrice + postageAmount + taxAmount).toFixed(2));
-
-		const message =
-			rawMessage ||
-			`Purchase / Hold Request (${targetItemIds.length} ${targetItemIds.length === 1 ? 'item' : 'items'}) via ${paymentMethod}. Shipping: ${matchedOption?.label || shippingZone} (£${postageAmount.toFixed(2)}). Total Payable: £${totalAmount.toFixed(2)}.`;
+				requestedShippingOptionId: requestedShippingZone,
+				requireValidShippingOption: false
+			});
+		} catch (err) {
+			if (err instanceof OrderNotFoundError) {
+				return json({ error: 'Not Found', message: err.message }, { status: 404 });
+			}
+			if (err instanceof OrderConflictError) {
+				return json({ error: 'Conflict', message: err.message }, { status: 409 });
+			}
+			if (err instanceof OrderValidationError) {
+				return json({ error: 'Bad Request', message: err.message }, { status: 400 });
+			}
+			throw err;
+		}
 
 		const holdDurationDays = 7;
-
-		const event = ShowcaseAdapter.createInquiryEvent({
-			inventoryItemId: itemId,
-			senderName,
-			senderEmail,
-			message,
-			termsAccepted: Boolean(body.termsAccepted),
-			inquiryType: 'PURCHASE',
-			shippingZone,
-			agreedPrice,
-			postageAmount,
-			taxAmount,
-			taxLabel,
-			paymentMethod,
-			postalAddress,
-			holdDurationDays,
-			bundleItems: rawBundle.length > 0 ? rawBundle : undefined
-		});
-
+		const nowIso = new Date().toISOString();
+		const lockExpiresAt = new Date(Date.now() + holdDurationDays * 24 * 60 * 60 * 1000).toISOString();
 		const orderId = `ord_${createUlid()}`;
 		const orderNumber = generateOrderNumber(db);
+		const eventId = `evt_${createUlid()}`;
 		const customerId =
 			locals?.customer?.id ||
 			`guest_${createHash('sha256').update(senderEmail).digest('hex').slice(0, 16)}`;
-		const lockExpiresAt = new Date(Date.now() + holdDurationDays * 24 * 60 * 60 * 1000).toISOString();
 
-		db.transaction((tx) => {
-			tx.insert(orders)
-				.values({
-					id: orderId,
-					orderNumber,
-					customerId,
-					customerEmail: senderEmail,
-					customerName: senderName,
-					status: 'AWAITING_PAYMENT',
-					paymentMethod: paymentMethod || 'INQUIRY_HOLD',
-					subtotalAmount: agreedPrice,
-					shippingOptionId: matchedOption?.id || shippingZone,
-					shippingLabel: matchedOption?.label || shippingZone,
-					shippingAmount: postageAmount,
-					taxAmount,
-					taxLabel,
-					totalAmount,
-					currency: resolvedCurrency,
-					shippingAddressJson: JSON.stringify({ postalAddress }),
-					customerNote: message,
-					expiresAt: lockExpiresAt,
-					createdAt: event.timestamp,
-					updatedAt: event.timestamp
-				})
-				.run();
+		const message =
+			rawMessage ||
+			`Purchase / Hold Request (${resolvedListings.length} ${resolvedListings.length === 1 ? 'item' : 'items'}) via ${paymentMethod}. Shipping: ${pricing.shippingLabel} (£${pricing.shippingAmount.toFixed(2)}). Total Payable: £${pricing.totalAmount.toFixed(2)}.`;
 
-			for (const targetId of targetItemIds) {
-				const existingListing = tx
-					.select()
-					.from(listings)
-					.where(or(eq(listings.inventoryItemId, targetId), eq(listings.id, targetId)))
-					.get();
+		const bundleSummary =
+			rawBundle.length > 0
+				? resolvedListings.map((l) => ({
+						inventoryItemId: l.inventoryItemId,
+						storefrontListingId: l.listingId,
+						...(l.sku ? { sku: l.sku } : {}),
+						title: l.title,
+						askingPrice: l.price
+					}))
+				: undefined;
 
-				let itemTitle = existingListing?.sku || targetId;
-				let primaryImageHash: string | null = null;
-				if (existingListing?.itemJson) {
-					try {
-						const parsed = JSON.parse(existingListing.itemJson);
-						if (parsed.title) itemTitle = parsed.title;
-						if (Array.isArray(parsed.imageHashes) && parsed.imageHashes[0]?.hash) {
-							primaryImageHash = parsed.imageHashes[0].hash;
-						}
-					} catch {}
+		const inquiryDetails = {
+			senderName,
+			senderEmail,
+			message,
+			inquiryType: 'PURCHASE',
+			shippingZone: pricing.shippingOptionId,
+			agreedPrice: pricing.subtotalAmount,
+			postageAmount: pricing.shippingAmount,
+			taxAmount: pricing.taxAmount,
+			taxLabel: pricing.taxLabel,
+			paymentMethod,
+			postalAddress,
+			holdDurationDays,
+			...(bundleSummary ? { bundleItems: bundleSummary } : {})
+		};
+
+		try {
+			await createOrderAtomically(db, {
+				orderId,
+				orderNumber,
+				customerId,
+				customerEmail: senderEmail,
+				customerName: senderName,
+				orderStatus: 'AWAITING_PAYMENT',
+				paymentMethod: paymentMethod || 'INQUIRY_HOLD',
+				resolvedListings,
+				subtotalAmount: pricing.subtotalAmount,
+				shippingOptionId: pricing.shippingOptionId,
+				shippingLabel: pricing.shippingLabel,
+				shippingAmount: pricing.shippingAmount,
+				taxAmount: pricing.taxAmount,
+				taxLabel: pricing.taxLabel,
+				totalAmount: pricing.totalAmount,
+				currency: pricing.currency,
+				shippingAddressJson: JSON.stringify({ postalAddress }),
+				customerNote: message,
+				invoiceSentAt: null,
+				expiresAt: lockExpiresAt,
+				nowIso,
+				skipListingReservation: false,
+				syncEvent: {
+					eventId,
+					type: 'ITEM_RESERVED',
+					inventoryItemId: resolvedListings[0].inventoryItemId,
+					externalListingId: null,
+					payloadJson: JSON.stringify({ inquiryDetails })
 				}
-
-				tx.insert(orderItems)
-					.values({
-						id: `ori_${createUlid()}`,
-						orderId,
-						inventoryItemId: existingListing?.inventoryItemId || targetId,
-						listingId: existingListing?.id || null,
-						sku: existingListing?.sku || null,
-						title: itemTitle,
-						price: existingListing?.askingPrice ?? 0,
-						currency: existingListing?.currency || 'GBP',
-						primaryImageHash
-					})
-					.run();
+			});
+		} catch (err: any) {
+			if (err instanceof OrderConflictError) {
+				return json({ error: 'Conflict', message: err.message }, { status: 409 });
 			}
-		});
+			throw err;
+		}
 
-		notifyBackofficeSync('INQUIRY_RECEIVED', event.eventId);
+		notifyBackofficeSync('INQUIRY_RECEIVED', eventId);
 
 		return json(
 			{
 				success: true,
 				orderId,
 				orderNumber,
-				eventId: event.eventId,
-				timestamp: event.timestamp,
-				reservedAt: event.timestamp,
+				eventId,
+				timestamp: nowIso,
+				reservedAt: nowIso,
 				holdDurationDays,
-				type: event.type,
+				type: 'ITEM_RESERVED',
 				inquiryType: 'PURCHASE',
 				listingStatus: 'RESERVED',
-				reservedCount: targetItemIds.length
+				reservedCount: resolvedListings.length
 			},
 			{ status: 201 }
 		);
