@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { formatNumismaticTitle, getDisplayFaceValue } from './numismatics';
+import {
+	compareNumismaticSections,
+	formatNumismaticTitle,
+	getDisplayFaceValue,
+	getSectionGroupKey,
+	groupSectionsByType
+} from './numismatics';
 
 describe('formatNumismaticTitle', () => {
 	it('reorders year before face value for standard coin titles', () => {
@@ -83,5 +89,28 @@ describe('getDisplayFaceValue', () => {
 		expect(
 			getDisplayFaceValue({ countryName: 'Great Britain', faceValue: '½d', faceValueInscription: 'Half Penny' })
 		).toBe('Halfpenny');
+	});
+});
+
+describe('numismatic sections sorting and grouping', () => {
+	it('sorts monarch eras chronologically before sets and bulk lots', () => {
+		const sections = ['Bulk Lots', 'Elizabeth II', 'Victoria', 'Proof & Mint Sets', 'George III'];
+		const sorted = [...sections].sort(compareNumismaticSections);
+		expect(sorted).toEqual(['George III', 'Victoria', 'Elizabeth II', 'Proof & Mint Sets', 'Bulk Lots']);
+	});
+
+	it('classifies and groups sections by type', () => {
+		expect(getSectionGroupKey('Victoria')).toBe('monarchs');
+		expect(getSectionGroupKey('Proof & Mint Sets')).toBe('sets');
+		expect(getSectionGroupKey('Bulk Lots & Accumulations')).toBe('bulk');
+		expect(getSectionGroupKey('Miscellaneous')).toBe('other');
+
+		const grouped = groupSectionsByType([
+			{ name: 'Bulk Lots' },
+			{ name: 'Victoria' },
+			{ name: 'Proof Sets' },
+			{ name: 'Custom' }
+		]);
+		expect(grouped.map((g) => g.key)).toEqual(['monarchs', 'sets', 'bulk', 'other']);
 	});
 });

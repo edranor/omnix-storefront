@@ -14,11 +14,12 @@ import {
 	resolveAndValidateActiveListings
 } from '$lib/server/orders/orderService';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
+import { SlidingWindowRateLimiter } from '$lib/server/utils/rateLimiter';
 import { createUlid } from '$lib/server/utils/ulid';
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_REQUESTS_PER_WINDOW = 6;
-const ipRequestTimestamps = new Map<string, number[]>();
+const inquiryRateLimiter = new SlidingWindowRateLimiter({ pruneThreshold: 1000 });
 
 const BLOCKED_EMAIL_DOMAINS = new Set([
 	'mailinator.com',
@@ -43,30 +44,7 @@ function isValidCustomerEmail(email: string): boolean {
 }
 
 function checkRateLimit(clientKey: string): boolean {
-	if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') {
-		return true;
-	}
-	const now = Date.now();
-	if (ipRequestTimestamps.size > 1000) {
-		for (const [key, timestamps] of ipRequestTimestamps.entries()) {
-			const valid = timestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
-			if (valid.length === 0) {
-				ipRequestTimestamps.delete(key);
-			} else {
-				ipRequestTimestamps.set(key, valid);
-			}
-		}
-	}
-	const recent = (ipRequestTimestamps.get(clientKey) || []).filter(
-		(ts) => now - ts < RATE_LIMIT_WINDOW_MS
-	);
-	if (recent.length >= MAX_REQUESTS_PER_WINDOW) {
-		ipRequestTimestamps.set(clientKey, recent);
-		return false;
-	}
-	recent.push(now);
-	ipRequestTimestamps.set(clientKey, recent);
-	return true;
+	return inquiryRateLimiter.check(clientKey, MAX_REQUESTS_PER_WINDOW, RATE_LIMIT_WINDOW_MS);
 }
 
 export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {

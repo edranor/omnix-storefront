@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { groupSectionsByType } from '$lib/utils/numismatic';
+	import { groupSectionsByType } from '$lib/utils/numismatics';
 
 	interface Props {
 		open: boolean;

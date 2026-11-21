@@ -5,7 +5,7 @@ import { getCatalogSnapshot, type CatalogEntry } from '$lib/server/catalogCache'
 import { getPublicStorefrontConfigPayload } from '$lib/server/db';
 import { recordZeroResultSearch } from '$lib/server/metrics';
 import { getCountryFlagUrl } from '$lib/utils/countryFlags';
-import { compareNumismaticSections } from '$lib/utils/numismatic';
+import { compareNumismaticSections } from '$lib/utils/numismatics';
 import { computePriceFacets } from '$lib/utils/priceBands';
 
 function hasImages(item: ListingItemDetails): boolean {

@@ -11,6 +11,7 @@ import {
 	type CustomerRow
 } from '$lib/server/db/schema';
 import { createUlid } from '$lib/server/utils/ulid';
+import { SlidingWindowRateLimiter } from '$lib/server/utils/rateLimiter';
 
 export const SESSION_COOKIE_NAME = 'omnix_session';
 export const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -130,46 +131,22 @@ export async function performDummyPasswordCheckAsync(password: string): Promise<
 }
 
 // Rate limiter for auth endpoints
-const authRateMap = new Map<string, number[]>();
+const authRateLimiter = new SlidingWindowRateLimiter({ pruneThreshold: 2000 });
 
 export function checkAuthRateLimit(
 	key: string,
 	maxAttempts = 8,
 	windowMs = 15 * 60 * 1000
 ): boolean {
-	if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') {
-		return true;
-	}
-	const now = Date.now();
-
-	// Periodically prune stale keys to prevent unbounded memory growth
-	if (authRateMap.size > 2000) {
-		for (const [k, timestamps] of authRateMap.entries()) {
-			const valid = timestamps.filter((ts) => now - ts < windowMs);
-			if (valid.length === 0) {
-				authRateMap.delete(k);
-			} else {
-				authRateMap.set(k, valid);
-			}
-		}
-	}
-
-	const recent = (authRateMap.get(key) || []).filter((ts) => now - ts < windowMs);
-	if (recent.length >= maxAttempts) {
-		authRateMap.set(key, recent);
-		return false;
-	}
-	recent.push(now);
-	authRateMap.set(key, recent);
-	return true;
+	return authRateLimiter.check(key, maxAttempts, windowMs);
 }
 
 export function resetAuthRateLimit(key: string): void {
-	authRateMap.delete(key);
+	authRateLimiter.reset(key);
 }
 
 export function clearAuthRateLimits(): void {
-	authRateMap.clear();
+	authRateLimiter.clear();
 }
 
 export function createCustomerSession(customerId: string): {

@@ -3,7 +3,8 @@
 	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
 	import { bundleStore } from '$lib/stores/bundleStore';
 	import { formatNumismaticTitle, formatCurrency } from '$lib/utils/numismatics';
-	import { COUNTRIES, EUROPE_CODES } from '$lib/constants/countries';
+	import { COUNTRIES } from '$lib/constants/countries';
+	import { filterShippingOptionsForCountry } from '$lib/utils/shippingZones';
 	import AddressForm from '$lib/components/AddressForm.svelte';
 
 	let { data } = $props();
@@ -82,23 +83,9 @@
 		return newCountryCode.toUpperCase();
 	});
 
-	const matchingShippingOptions = $derived.by(() => {
-		const allOpts = shippingRates?.options || [];
-		if (allOpts.length === 0) return [];
-		const cc = activeCountryCode;
-		const filtered = allOpts.filter((opt) => {
-			const idLow = opt.id.toLowerCase();
-			const lblLow = opt.label.toLowerCase();
-			if (cc === 'GB' || cc === 'UK') {
-				return idLow.includes('uk') || lblLow.includes('uk') || (!idLow.includes('europe') && !idLow.includes('row'));
-			}
-			if (EUROPE_CODES.has(cc)) {
-				return idLow.includes('europe') || lblLow.includes('europe');
-			}
-			return idLow.includes('row') || lblLow.includes('world') || lblLow.includes('international');
-		});
-		return filtered.length > 0 ? filtered : allOpts;
-	});
+	const matchingShippingOptions = $derived.by(() =>
+		filterShippingOptionsForCountry(shippingRates?.options || [], activeCountryCode)
+	);
 
 	$effect(() => {
 		const opts = matchingShippingOptions;

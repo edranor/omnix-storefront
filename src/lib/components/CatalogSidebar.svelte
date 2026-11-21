@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { groupSectionsByType } from '$lib/utils/numismatic';
+	import { groupSectionsByType } from '$lib/utils/numismatics';
 
 	export interface SectionFacet {
 		name: string;

@@ -48,7 +48,7 @@ import { ColnectAdapter } from '$lib/server/adapters/ColnectAdapter';
 import { ShowcaseAdapter } from '$lib/server/adapters/ShowcaseAdapter';
 import type { ListingPayload } from '$lib/server/adapters/StoreAdapter';
 import { slugify } from '$lib/utils/slug';
-import { compareNumismaticSections, getSectionGroupKey, groupSectionsByType } from '$lib/utils/numismatic';
+import { compareNumismaticSections, getSectionGroupKey, groupSectionsByType } from '$lib/utils/numismatics';
 import { computePriceFacets, PRESET_PRICE_TIERS, type PriceBandConfig } from '$lib/utils/priceBands';
 import { PUT as storefrontPut } from '../src/routes/api/v1/storefront/+server';
 import { GET as authKeysGet, POST as authKeysPost } from '../src/routes/api/v1/auth/keys/+server';
