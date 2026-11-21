@@ -132,7 +132,7 @@ export function buildCommercialInvoiceData(
 
 	const bankDetails = {
 		bankName: pm.bankName?.trim() || 'Barclays Bank UK',
-		accountName: pm.bankAccountName?.trim() || config.branding.storeName || 'Coins on a Budget',
+		accountName: pm.bankAccountName?.trim() || config.branding.storeName || 'Omnix Storefront',
 		sortCode: pm.bankSortCode?.trim() || '20-00-00',
 		accountNumber: pm.bankAccountNumber?.trim() || '12345678',
 		iban: pm.bankIban?.trim() || undefined
