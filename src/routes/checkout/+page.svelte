@@ -2,10 +2,18 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
 	import { bundleStore } from '$lib/stores/bundleStore';
-	import { formatNumismaticTitle, formatCurrency } from '$lib/utils/numismatics';
+	import { formatCurrency } from '$lib/utils/numismatics';
 	import { COUNTRIES } from '$lib/constants/countries';
 	import { filterShippingOptionsForCountry } from '$lib/utils/shippingZones';
+	import {
+		computeCheckoutTotals,
+		resolveDefaultPaymentMethod,
+		type CheckoutPaymentMethod
+	} from '$lib/utils/checkoutState';
 	import AddressForm from '$lib/components/AddressForm.svelte';
+	import CheckoutConfirmation from '$lib/components/checkout/CheckoutConfirmation.svelte';
+	import CheckoutOrderSummary from '$lib/components/checkout/CheckoutOrderSummary.svelte';
+	import PayPalButtons from '$lib/components/checkout/PayPalButtons.svelte';
 
 	let { data } = $props();
 	const branding = $derived(data.storefront.branding);
@@ -49,7 +57,7 @@
 	let newCountryCode = $state('GB');
 
 	let selectedShippingId = $state('');
-	let selectedPaymentMethod = $state<'PAYPAL' | 'STRIPE' | 'INVOICE'>('PAYPAL');
+	let selectedPaymentMethod = $state<CheckoutPaymentMethod>('PAYPAL');
 	let customerNote = $state('');
 	let termsAccepted = $state(false);
 
@@ -95,30 +103,28 @@
 	});
 
 	$effect(() => {
-		if (selectedPaymentMethod === 'PAYPAL' && !paymentMethodsConfig.enablePaypal) {
-			if (paymentMethodsConfig.enableStripe) selectedPaymentMethod = 'STRIPE';
-			else if (paymentMethodsConfig.enableInvoice && customer?.invoiceApproved) selectedPaymentMethod = 'INVOICE';
-		} else if (selectedPaymentMethod === 'STRIPE' && !paymentMethodsConfig.enableStripe) {
-			if (paymentMethodsConfig.enablePaypal) selectedPaymentMethod = 'PAYPAL';
-			else if (paymentMethodsConfig.enableInvoice && customer?.invoiceApproved) selectedPaymentMethod = 'INVOICE';
+		const nextMethod = resolveDefaultPaymentMethod(
+			selectedPaymentMethod,
+			paymentMethodsConfig,
+			Boolean(customer?.invoiceApproved)
+		);
+		if (nextMethod !== selectedPaymentMethod) {
+			selectedPaymentMethod = nextMethod;
 		}
 	});
 
 	const checkoutCurrency = $derived($bundleStore[0]?.currency || 'GBP');
 
-	const basketSubtotal = $derived(
-		$bundleStore.reduce((sum, item) => sum + Number(item.askingPrice || 0), 0)
-	);
 	const selectedShippingOption = $derived(
 		matchingShippingOptions.find((o) => o.id === selectedShippingId) || matchingShippingOptions[0]
 	);
 	const shippingAmount = $derived(Number(selectedShippingOption?.amount ?? 1.25));
-	const orderTotal = $derived(Number((basketSubtotal + shippingAmount).toFixed(2)));
 	const minimumBundleValue = $derived(Number(shippingRates?.minimumBundleValue ?? 0));
-	const meetsMinimum = $derived(
-		minimumBundleValue <= 0 || basketSubtotal + 0.001 >= minimumBundleValue
-	);
-	const amountNeededToMeetMinimum = $derived(Math.max(0, minimumBundleValue - basketSubtotal));
+	const totals = $derived(computeCheckoutTotals($bundleStore, shippingAmount, minimumBundleValue));
+	const basketSubtotal = $derived(totals.subtotal);
+	const orderTotal = $derived(totals.orderTotal);
+	const meetsMinimum = $derived(totals.meetsMinimum);
+	const amountNeededToMeetMinimum = $derived(totals.amountNeededToMeetMinimum);
 
 	let presenceTimer: ReturnType<typeof setInterval> | null = null;
 	let isCheckoutMounted = false;
@@ -279,114 +285,12 @@
 		}
 	}
 
-	let paypalButtonContainer = $state<HTMLDivElement | null>(null);
-	let paypalSdkLoaded = $state(false);
-	let paypalRendering = $state(false);
-
-	async function loadPayPalSdk(clientId: string, currency: string) {
-		if (typeof window === 'undefined') return;
-		if ((window as any).paypal) {
-			paypalSdkLoaded = true;
-			return;
-		}
-		const existingScript = document.getElementById('paypal-sdk-script');
-		if (existingScript) {
-			paypalSdkLoaded = true;
-			return;
-		}
-
-		return new Promise<void>((resolve, reject) => {
-			const script = document.createElement('script');
-			script.id = 'paypal-sdk-script';
-			script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(clientId)}&currency=${encodeURIComponent(currency)}&intent=capture`;
-			script.async = true;
-			script.onload = () => {
-				paypalSdkLoaded = true;
-				resolve();
-			};
-			script.onerror = () => {
-				reject(new Error('Failed to load PayPal SDK'));
-			};
-			document.head.appendChild(script);
-		});
+	async function handlePayPalSuccess(order: NonNullable<typeof completedOrder>) {
+		bundleStore.clear();
+		await invalidateAll();
+		completedOrder = order;
+		pendingOnlineOrder = null;
 	}
-
-	$effect(() => {
-		if (
-			pendingOnlineOrder &&
-			pendingOnlineOrder.paymentMethod === 'PAYPAL' &&
-			paypalConfig.available &&
-			paypalConfig.clientId &&
-			paypalButtonContainer &&
-			!paypalRendering
-		) {
-			paypalRendering = true;
-			const orderToPay = pendingOnlineOrder;
-			loadPayPalSdk(paypalConfig.clientId, orderToPay.currency || 'GBP')
-				.then(() => {
-					const paypal = (window as any).paypal;
-					if (!paypal || !paypal.Buttons || !paypalButtonContainer) return;
-					paypalButtonContainer.innerHTML = '';
-					paypal
-						.Buttons({
-							createOrder: async () => {
-								errorMsg = '';
-								const res = await fetch('/api/checkout/paypal/create', {
-									method: 'POST',
-									headers: { 'Content-Type': 'application/json' },
-									body: JSON.stringify({ orderId: orderToPay.id })
-								});
-								const data = await res.json();
-								if (!res.ok) {
-									throw new Error(data.message || 'Failed to create PayPal order');
-								}
-								return data.paypalOrderId;
-							},
-							onApprove: async (data: any) => {
-								submitting = true;
-								errorMsg = '';
-								try {
-									const res = await fetch('/api/checkout/confirm', {
-										method: 'POST',
-										headers: { 'Content-Type': 'application/json' },
-										body: JSON.stringify({
-											orderId: orderToPay.id,
-											paypalOrderId: data.orderID
-										})
-									});
-									const result = await res.json();
-									if (!res.ok) {
-										errorMsg = result.message || 'Payment capture failed.';
-									} else {
-										bundleStore.clear();
-										await invalidateAll();
-										completedOrder = result.order;
-										pendingOnlineOrder = null;
-									}
-								} catch (err: any) {
-									errorMsg = err.message || 'Failed to complete payment.';
-								} finally {
-									submitting = false;
-								}
-							},
-							onError: (err: any) => {
-								console.error('[PayPal SDK Error]', err);
-								errorMsg = 'PayPal experienced an error. Please try again.';
-							}
-						})
-						.render(paypalButtonContainer)
-						.catch((err: any) => {
-							console.error('[PayPal Render Error]', err);
-							paypalRendering = false;
-						});
-				})
-				.catch((err) => {
-					console.error('[PayPal Load Error]', err);
-					errorMsg = 'Could not load PayPal buttons. Please reload or check your connection.';
-					paypalRendering = false;
-				});
-		}
-	});
 
 	async function handleConfirmOnlinePayment() {
 		if (!pendingOnlineOrder) return;
@@ -438,49 +342,7 @@
 			</div>
 		</div>
 	{:else if completedOrder}
-		<div class="rounded-2xl border border-emerald-200 bg-white p-8 text-center shadow-sm">
-			<div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-				✓
-			</div>
-			<h1 class="mt-4 text-2xl font-bold text-store-header-text">
-				{#if completedOrder.status === 'PAID'}
-					Payment Confirmed — Order {completedOrder.orderNumber}
-				{:else}
-					Invoice Order Received — {completedOrder.orderNumber}
-				{/if}
-			</h1>
-			<p class="mx-auto mt-2 max-w-lg text-sm text-stone-600">
-				{#if completedOrder.status === 'PAID'}
-					Thank you! Your {completedOrder.paymentMethod} payment of <strong>{formatCurrency(completedOrder.totalAmount, completedOrder.currency)}</strong> has been received and your coins are now queued for dispatch.
-				{:else}
-					Thank you! Your items have been reserved under Order <strong>{completedOrder.orderNumber}</strong> (Total: <strong>{formatCurrency(completedOrder.totalAmount, completedOrder.currency)}</strong>). Your commercial invoice has been issued and sent to your email with bank transfer details.
-				{/if}
-			</p>
-			<div class="mt-6 flex flex-wrap justify-center gap-3">
-				<a
-					href="/account/orders/{completedOrder.orderNumber}/invoice"
-					target="_blank"
-					class="inline-flex items-center gap-1.5 rounded-lg border border-store-accent bg-store-accent px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-store-accent-dark"
-				>
-					<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-					</svg>
-					View & Print Invoice
-				</a>
-				<a
-					href="/account"
-					class="rounded-lg border border-stone-300 bg-white px-5 py-2.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50"
-				>
-					View in My Account
-				</a>
-				<a
-					href="/"
-					class="rounded-lg border border-stone-300 bg-white px-5 py-2.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50"
-				>
-					Return to Catalog
-				</a>
-			</div>
-		</div>
+		<CheckoutConfirmation order={completedOrder} />
 	{:else if pendingOnlineOrder}
 		<div class="mx-auto max-w-lg rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
 			<h1 class="text-lg font-bold text-store-header-text">
@@ -503,15 +365,15 @@
 				</div>
 			{/if}
 
-			{#if pendingOnlineOrder.paymentMethod === 'PAYPAL' && paypalConfig.available}
-				<div class="mt-6">
-					<div bind:this={paypalButtonContainer} class="min-h-[150px]"></div>
-					{#if !paypalSdkLoaded && !errorMsg}
-						<div class="py-4 text-center text-xs text-stone-500 animate-pulse">
-							Loading secure PayPal buttons...
-						</div>
-					{/if}
-				</div>
+			{#if pendingOnlineOrder.paymentMethod === 'PAYPAL' && paypalConfig.available && paypalConfig.clientId}
+				<PayPalButtons
+					orderId={pendingOnlineOrder.id}
+					clientId={paypalConfig.clientId}
+					currency={pendingOnlineOrder.currency || 'GBP'}
+					onSuccess={handlePayPalSuccess}
+					onError={(msg) => (errorMsg = msg)}
+					onSubmittingChange={(val) => (submitting = val)}
+				/>
 			{:else}
 				<div class="mt-6 space-y-3">
 					<button
@@ -779,75 +641,21 @@
 
 			<!-- Right Column: Order Summary & Submit -->
 			<div class="lg:col-span-5">
-				<div class="sticky top-20 rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
-					<h2 class="text-sm font-bold tracking-wide text-store-header-text uppercase">
-						Order Summary ({$bundleStore.length} {$bundleStore.length === 1 ? 'item' : 'items'})
-					</h2>
-
-					<div class="mt-4 max-h-72 divide-y divide-stone-100 overflow-y-auto pr-1 text-xs">
-						{#each $bundleStore as item (item.inventoryItemId)}
-							<div class="flex items-center justify-between gap-2 py-2.5">
-								<div class="min-w-0 flex-1">
-									<div class="truncate font-semibold text-stone-800">{formatNumismaticTitle(item.title) || item.title}</div>
-									{#if item.sku}
-										<div class="font-mono text-[10px] text-stone-400">#{item.sku}</div>
-									{/if}
-								</div>
-								<div class="flex items-center gap-2">
-									<span class="font-mono font-bold text-stone-900">{formatCurrency(item.askingPrice, item.currency || checkoutCurrency)}</span>
-									<button
-										type="button"
-										onclick={() => bundleStore.remove(item.inventoryItemId)}
-										class="text-stone-400 hover:text-red-600 cursor-pointer"
-										title="Remove item"
-									>
-										✕
-									</button>
-								</div>
-							</div>
-						{/each}
-					</div>
-
-					<div class="mt-4 space-y-2 border-t border-stone-200 pt-4 text-xs">
-						<div class="flex justify-between text-stone-600">
-							<span>Items Subtotal</span>
-							<span class="font-mono font-semibold">{formatCurrency(basketSubtotal, checkoutCurrency)}</span>
-						</div>
-						<div class="flex justify-between text-stone-600">
-							<span>{selectedShippingOption?.label || 'Postage'}</span>
-							<span class="font-mono font-semibold">{formatCurrency(shippingAmount, checkoutCurrency)}</span>
-						</div>
-						<div class="flex justify-between border-t border-stone-200 pt-2.5 text-sm font-bold text-store-header-text">
-							<span>Total Payable</span>
-							<span class="font-mono text-base">{formatCurrency(orderTotal, checkoutCurrency)}</span>
-						</div>
-					</div>
-
-					{#if termsConfig?.requireTermsAcknowledgementOnInquiry}
-						<label class="mt-4 flex cursor-pointer items-start gap-2.5 rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs text-stone-700">
-							<input type="checkbox" required bind:checked={termsAccepted} class="mt-0.5" />
-							<span>
-								I have read and agree to the <a href="/terms" target="_blank" class="font-semibold text-store-accent underline">Terms &amp; Conditions</a>.
-							</span>
-						</label>
-					{/if}
-
-					<button
-						type="submit"
-						disabled={submitting || !meetsMinimum}
-						class="mt-5 w-full rounded-lg bg-store-accent px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-store-accent-dark disabled:opacity-50 cursor-pointer"
-					>
-						{#if submitting}
-							Processing Order...
-						{:else if !meetsMinimum}
-							Add {formatCurrency(amountNeededToMeetMinimum, checkoutCurrency)} to reach minimum order
-						{:else if selectedPaymentMethod === 'INVOICE'}
-							Place Invoice Order ({formatCurrency(orderTotal, checkoutCurrency)})
-						{:else}
-							Proceed to {selectedPaymentMethod === 'PAYPAL' ? 'PayPal' : 'Stripe'} Payment ({formatCurrency(orderTotal, checkoutCurrency)})
-						{/if}
-					</button>
-				</div>
+				<CheckoutOrderSummary
+					items={$bundleStore}
+					{checkoutCurrency}
+					{basketSubtotal}
+					shippingLabel={selectedShippingOption?.label || 'Postage'}
+					{shippingAmount}
+					{orderTotal}
+					{meetsMinimum}
+					{amountNeededToMeetMinimum}
+					requireTermsAck={Boolean(termsConfig?.requireTermsAcknowledgementOnInquiry)}
+					bind:termsAccepted
+					{submitting}
+					{selectedPaymentMethod}
+					onRemoveItem={(id) => bundleStore.remove(id)}
+				/>
 			</div>
 		</form>
 	{/if}
