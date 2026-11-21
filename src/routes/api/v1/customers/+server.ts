@@ -30,19 +30,33 @@ export const GET: RequestHandler = async ({ request, platform }) => {
 	const allAddresses = db.select().from(customerAddresses).all();
 	const allOrders = db.select().from(orders).all();
 
+	const addressesByCustomerId = new Map<string, typeof allAddresses>();
+	for (const addr of allAddresses) {
+		const list = addressesByCustomerId.get(addr.customerId);
+		if (list) list.push(addr);
+		else addressesByCustomerId.set(addr.customerId, [addr]);
+	}
+
+	const ordersByCustomerId = new Map<string, typeof allOrders>();
+	for (const ord of allOrders) {
+		const list = ordersByCustomerId.get(ord.customerId);
+		if (list) list.push(ord);
+		else ordersByCustomerId.set(ord.customerId, [ord]);
+	}
+
 	const customersPayload = customerRows.map((row) => {
-		const addrs = allAddresses.filter((a) => a.customerId === row.id);
-		const custOrders = allOrders.filter((o) => o.customerId === row.id);
+		const addrs = addressesByCustomerId.get(row.id) ?? [];
+		const custOrders = ordersByCustomerId.get(row.id) ?? [];
+		const paidOrders = custOrders.filter((o) => o.status === 'PAID' || o.status === 'DISPATCHED');
 		return {
 			...toSafeCustomer(row),
 			passwordHash: row.passwordHash,
 			abandonedLockCount: row.abandonedLocksCount ?? 0,
 			notes: row.notes ?? null,
 			orderCount: custOrders.length,
-			paidOrderCount: custOrders.filter((o) => o.status === 'PAID' || o.status === 'DISPATCHED').length,
+			paidOrderCount: paidOrders.length,
 			totalSpent: Number(
-				custOrders
-					.filter((o) => o.status === 'PAID' || o.status === 'DISPATCHED')
+				paidOrders
 					.reduce((acc, o) => acc + (o.totalAmount || 0), 0)
 					.toFixed(2)
 			),
@@ -124,39 +138,40 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 		updateFields.passwordHash = await hashPasswordAsync(body.newPassword);
 	}
 
-	db.update(customers)
-		.set(updateFields)
-		.where(eq(customers.id, customerId))
-		.run();
+	db.transaction((tx) => {
+		tx.update(customers)
+			.set(updateFields)
+			.where(eq(customers.id, customerId))
+			.run();
 
-	if (body.newPassword !== undefined && body.status !== 'BLOCKED') {
-		revokeAllCustomerSessions(customerId);
-	}
-
-	// If customer is BLOCKED, immediately revoke sessions and release any unpaid orders
-	if (body.status === 'BLOCKED') {
-		revokeAllCustomerSessions(customerId);
-		const unpaidOrders = db
-			.select()
-			.from(orders)
-			.where(eq(orders.customerId, customerId))
-			.all()
-			.filter((o) => o.status === 'CHECKOUT_LOCK' || o.status === 'AWAITING_PAYMENT');
-
-		for (const ord of unpaidOrders) {
-			const items = db
+		// If customer is BLOCKED, immediately release any unpaid orders and their reserved listings
+		if (body.status === 'BLOCKED') {
+			const unpaidOrders = tx
 				.select()
-				.from(orderItems)
-				.where(eq(orderItems.orderId, ord.id))
-				.all();
-			for (const item of items) {
-				releaseListingIfNoOtherActiveOrder(db, item.inventoryItemId, ord.id, nowIso);
+				.from(orders)
+				.where(eq(orders.customerId, customerId))
+				.all()
+				.filter((o) => o.status === 'CHECKOUT_LOCK' || o.status === 'AWAITING_PAYMENT');
+
+			for (const ord of unpaidOrders) {
+				const items = tx
+					.select()
+					.from(orderItems)
+					.where(eq(orderItems.orderId, ord.id))
+					.all();
+				for (const item of items) {
+					releaseListingIfNoOtherActiveOrder(tx, item.inventoryItemId, ord.id, nowIso);
+				}
+				tx.update(orders)
+					.set({ status: 'CANCELLED', updatedAt: nowIso })
+					.where(eq(orders.id, ord.id))
+					.run();
 			}
-			db.update(orders)
-				.set({ status: 'CANCELLED', updatedAt: nowIso })
-				.where(eq(orders.id, ord.id))
-				.run();
 		}
+	});
+
+	if (body.newPassword !== undefined || body.status === 'BLOCKED') {
+		revokeAllCustomerSessions(customerId);
 	}
 
 	if (newlyApprovedInvoice) {
@@ -191,10 +206,13 @@ export const DELETE: RequestHandler = async ({ request, platform, url }) => {
 	}
 
 	const db = getDb();
-	const deletedAddresses = db.delete(customerAddresses).run();
-	const deletedSessions = db.delete(customerSessions).run();
-	const deletedCodes = db.delete(emailVerificationCodes).run();
-	const deletedCustomers = db.delete(customers).run();
+	const { deletedAddresses, deletedCustomers } = db.transaction((tx) => {
+		const addrs = tx.delete(customerAddresses).run();
+		tx.delete(customerSessions).run();
+		tx.delete(emailVerificationCodes).run();
+		const custs = tx.delete(customers).run();
+		return { deletedAddresses: addrs, deletedCustomers: custs };
+	});
 
 	return json({
 		clearedCustomersCount: Number(deletedCustomers.changes ?? 0),
@@ -261,113 +279,115 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	let upsertedCount = 0;
 	let addressCount = 0;
 
-	for (const raw of body.customers) {
-		const email = typeof raw.email === 'string' ? raw.email.trim().toLowerCase() : '';
-		if (!email) continue;
+	db.transaction((tx) => {
+		for (const raw of body.customers!) {
+			const email = typeof raw.email === 'string' ? raw.email.trim().toLowerCase() : '';
+			if (!email) continue;
 
-		const candidateId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : createUlid();
-		const byId = db.select().from(customers).where(eq(customers.id, candidateId)).get();
-		const byEmail = byId ?? db.select().from(customers).where(eq(customers.email, email)).get();
-		const targetId = byEmail?.id ?? candidateId;
+			const candidateId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : createUlid();
+			const byId = tx.select().from(customers).where(eq(customers.id, candidateId)).get();
+			const byEmail = byId ?? tx.select().from(customers).where(eq(customers.email, email)).get();
+			const targetId = byEmail?.id ?? candidateId;
 
-		const resolvedPasswordHash =
-			typeof raw.passwordHash === 'string' && raw.passwordHash.trim().length > 0
-				? raw.passwordHash.trim()
-				: byEmail?.passwordHash ?? `!disabled:${createUlid()}`;
+			const resolvedPasswordHash =
+				typeof raw.passwordHash === 'string' && raw.passwordHash.trim().length > 0
+					? raw.passwordHash.trim()
+					: byEmail?.passwordHash ?? `!disabled:${createUlid()}`;
 
-		const resolvedCreatedAt =
-			typeof raw.createdAt === 'string' && raw.createdAt.trim()
-				? raw.createdAt.trim()
-				: byEmail?.createdAt ?? now;
-		const resolvedUpdatedAt =
-			typeof raw.updatedAt === 'string' && raw.updatedAt.trim()
-				? raw.updatedAt.trim()
-				: byEmail?.updatedAt ?? now;
-		const resolvedAbandonedCount =
-			typeof raw.abandonedLockCount === 'number'
-				? raw.abandonedLockCount
-				: typeof raw.abandonedLocksCount === 'number'
-					? raw.abandonedLocksCount
-					: byEmail?.abandonedLocksCount ?? 0;
+			const resolvedCreatedAt =
+				typeof raw.createdAt === 'string' && raw.createdAt.trim()
+					? raw.createdAt.trim()
+					: byEmail?.createdAt ?? now;
+			const resolvedUpdatedAt =
+				typeof raw.updatedAt === 'string' && raw.updatedAt.trim()
+					? raw.updatedAt.trim()
+					: byEmail?.updatedAt ?? now;
+			const resolvedAbandonedCount =
+				typeof raw.abandonedLockCount === 'number'
+					? raw.abandonedLockCount
+					: typeof raw.abandonedLocksCount === 'number'
+						? raw.abandonedLocksCount
+						: byEmail?.abandonedLocksCount ?? 0;
 
-		const values = {
-			id: targetId,
-			email,
-			passwordHash: resolvedPasswordHash,
-			name: typeof raw.name === 'string' ? raw.name : byEmail?.name ?? '',
-			phone: raw.phone !== undefined ? (raw.phone ?? null) : (byEmail?.phone ?? null),
-			emailVerified:
-				typeof raw.emailVerified === 'boolean' ? raw.emailVerified : (byEmail?.emailVerified ?? false),
-			status:
-				typeof raw.status === 'string' && raw.status.trim()
-					? raw.status.trim()
-					: (byEmail?.status ?? 'ACTIVE'),
-			invoiceRequested:
-				typeof raw.invoiceRequested === 'boolean'
-					? raw.invoiceRequested
-					: (byEmail?.invoiceRequested ?? false),
-			invoiceRequestedAt:
-				raw.invoiceRequestedAt !== undefined
-					? (raw.invoiceRequestedAt ?? null)
-					: (byEmail?.invoiceRequestedAt ?? null),
-			invoiceApproved:
-				typeof raw.invoiceApproved === 'boolean'
-					? raw.invoiceApproved
-					: (byEmail?.invoiceApproved ?? false),
-			abandonedLocksCount: resolvedAbandonedCount,
-			notes: raw.notes !== undefined ? (raw.notes ?? null) : (byEmail?.notes ?? null),
-			createdAt: resolvedCreatedAt,
-			updatedAt: resolvedUpdatedAt
-		};
+			const values = {
+				id: targetId,
+				email,
+				passwordHash: resolvedPasswordHash,
+				name: typeof raw.name === 'string' ? raw.name : byEmail?.name ?? '',
+				phone: raw.phone !== undefined ? (raw.phone ?? null) : (byEmail?.phone ?? null),
+				emailVerified:
+					typeof raw.emailVerified === 'boolean' ? raw.emailVerified : (byEmail?.emailVerified ?? false),
+				status:
+					typeof raw.status === 'string' && raw.status.trim()
+						? raw.status.trim()
+						: (byEmail?.status ?? 'ACTIVE'),
+				invoiceRequested:
+					typeof raw.invoiceRequested === 'boolean'
+						? raw.invoiceRequested
+						: (byEmail?.invoiceRequested ?? false),
+				invoiceRequestedAt:
+					raw.invoiceRequestedAt !== undefined
+						? (raw.invoiceRequestedAt ?? null)
+						: (byEmail?.invoiceRequestedAt ?? null),
+				invoiceApproved:
+					typeof raw.invoiceApproved === 'boolean'
+						? raw.invoiceApproved
+						: (byEmail?.invoiceApproved ?? false),
+				abandonedLocksCount: resolvedAbandonedCount,
+				notes: raw.notes !== undefined ? (raw.notes ?? null) : (byEmail?.notes ?? null),
+				createdAt: resolvedCreatedAt,
+				updatedAt: resolvedUpdatedAt
+			};
 
-		if (byEmail) {
-			db.update(customers).set(values).where(eq(customers.id, targetId)).run();
-		} else {
-			db.insert(customers).values(values).run();
-		}
-		upsertedCount++;
+			if (byEmail) {
+				tx.update(customers).set(values).where(eq(customers.id, targetId)).run();
+			} else {
+				tx.insert(customers).values(values).run();
+			}
+			upsertedCount++;
 
-		if (Array.isArray(raw.addresses)) {
-			db.delete(customerAddresses).where(eq(customerAddresses.customerId, targetId)).run();
-			for (const addr of raw.addresses) {
-				const addrId = typeof addr.id === 'string' && addr.id.trim() ? addr.id.trim() : createUlid();
-				const addrCreatedAt =
-					typeof addr.createdAt === 'string' && addr.createdAt.trim() ? addr.createdAt.trim() : now;
-				const addrUpdatedAt =
-					typeof addr.updatedAt === 'string' && addr.updatedAt.trim() ? addr.updatedAt.trim() : now;
-				const addrValues = {
-					id: addrId,
-					customerId: targetId,
-					label: typeof addr.label === 'string' && addr.label.trim() ? addr.label.trim() : 'Home',
-					recipientName: typeof addr.recipientName === 'string' ? addr.recipientName : values.name,
-					line1: typeof addr.line1 === 'string' ? addr.line1 : '',
-					line2: addr.line2 ?? null,
-					city: typeof addr.city === 'string' ? addr.city : '',
-					county: addr.county ?? null,
-					postcode: typeof addr.postcode === 'string' ? addr.postcode : '',
-					countryCode:
-						typeof addr.countryCode === 'string' && addr.countryCode.trim()
-							? addr.countryCode.trim()
-							: 'GB',
-					countryName:
-						typeof addr.countryName === 'string' && addr.countryName.trim()
-							? addr.countryName.trim()
-							: 'United Kingdom',
-					isDefault: Boolean(addr.isDefault),
-					createdAt: addrCreatedAt,
-					updatedAt: addrUpdatedAt
-				};
-				db.insert(customerAddresses)
-					.values(addrValues)
-					.onConflictDoUpdate({
-						target: customerAddresses.id,
-						set: addrValues
-					})
-					.run();
-				addressCount++;
+			if (Array.isArray(raw.addresses)) {
+				tx.delete(customerAddresses).where(eq(customerAddresses.customerId, targetId)).run();
+				for (const addr of raw.addresses) {
+					const addrId = typeof addr.id === 'string' && addr.id.trim() ? addr.id.trim() : createUlid();
+					const addrCreatedAt =
+						typeof addr.createdAt === 'string' && addr.createdAt.trim() ? addr.createdAt.trim() : now;
+					const addrUpdatedAt =
+						typeof addr.updatedAt === 'string' && addr.updatedAt.trim() ? addr.updatedAt.trim() : now;
+					const addrValues = {
+						id: addrId,
+						customerId: targetId,
+						label: typeof addr.label === 'string' && addr.label.trim() ? addr.label.trim() : 'Home',
+						recipientName: typeof addr.recipientName === 'string' ? addr.recipientName : values.name,
+						line1: typeof addr.line1 === 'string' ? addr.line1 : '',
+						line2: addr.line2 ?? null,
+						city: typeof addr.city === 'string' ? addr.city : '',
+						county: addr.county ?? null,
+						postcode: typeof addr.postcode === 'string' ? addr.postcode : '',
+						countryCode:
+							typeof addr.countryCode === 'string' && addr.countryCode.trim()
+								? addr.countryCode.trim()
+								: 'GB',
+						countryName:
+							typeof addr.countryName === 'string' && addr.countryName.trim()
+								? addr.countryName.trim()
+								: 'United Kingdom',
+						isDefault: Boolean(addr.isDefault),
+						createdAt: addrCreatedAt,
+						updatedAt: addrUpdatedAt
+					};
+					tx.insert(customerAddresses)
+						.values(addrValues)
+						.onConflictDoUpdate({
+							target: customerAddresses.id,
+							set: addrValues
+						})
+						.run();
+					addressCount++;
+				}
 			}
 		}
-	}
+	});
 
 	return json({
 		upsertedCount,

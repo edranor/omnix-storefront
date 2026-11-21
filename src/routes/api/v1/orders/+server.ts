@@ -21,9 +21,15 @@ export const GET: RequestHandler = async ({ request, platform }) => {
 	const db = getDb();
 	const orderRows = db.select().from(orders).orderBy(desc(orders.createdAt)).all();
 	const allOrderItems = db.select().from(orderItems).all();
+	const itemsByOrderId = new Map<string, typeof allOrderItems>();
+	for (const item of allOrderItems) {
+		const list = itemsByOrderId.get(item.orderId);
+		if (list) list.push(item);
+		else itemsByOrderId.set(item.orderId, [item]);
+	}
 
 	const ordersPayload = orderRows.map((ord) => {
-		const items = allOrderItems.filter((i) => i.orderId === ord.id);
+		const items = itemsByOrderId.get(ord.id) ?? [];
 		let shippingAddress = null;
 		try {
 			shippingAddress = JSON.parse(ord.shippingAddressJson);
@@ -94,39 +100,41 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 		.where(eq(orderItems.orderId, existing.id))
 		.all();
 
-	if (body.status) {
-		updateFields.status = body.status;
-		if (body.status === 'PAID' && !existing.paidAt) {
-			updateFields.paidAt = nowIso;
-			updateFields.expiresAt = null;
-			for (const item of items) {
-				db.update(listings)
-					.set({ status: 'SOLD', updatedAt: nowIso })
-					.where(eq(listings.inventoryItemId, item.inventoryItemId))
-					.run();
-			}
-		} else if (body.status === 'DISPATCHED') {
-			if (!existing.paidAt) updateFields.paidAt = nowIso;
-			if (!existing.dispatchedAt) updateFields.dispatchedAt = nowIso;
-			updateFields.expiresAt = null;
-			for (const item of items) {
-				db.update(listings)
-					.set({ status: 'SOLD', updatedAt: nowIso })
-					.where(eq(listings.inventoryItemId, item.inventoryItemId))
-					.run();
-			}
-		} else if (body.status === 'CANCELLED') {
-			for (const item of items) {
-				releaseListingIfNoOtherActiveOrder(db, item.inventoryItemId, existing.id, nowIso);
-			}
-		}
-	}
-
 	try {
-		db.update(orders)
-			.set(updateFields)
-			.where(eq(orders.id, existing.id))
-			.run();
+		db.transaction((tx) => {
+			if (body.status) {
+				updateFields.status = body.status;
+				if (body.status === 'PAID' && !existing.paidAt) {
+					updateFields.paidAt = nowIso;
+					updateFields.expiresAt = null;
+					for (const item of items) {
+						tx.update(listings)
+							.set({ status: 'SOLD', updatedAt: nowIso })
+							.where(eq(listings.inventoryItemId, item.inventoryItemId))
+							.run();
+					}
+				} else if (body.status === 'DISPATCHED') {
+					if (!existing.paidAt) updateFields.paidAt = nowIso;
+					if (!existing.dispatchedAt) updateFields.dispatchedAt = nowIso;
+					updateFields.expiresAt = null;
+					for (const item of items) {
+						tx.update(listings)
+							.set({ status: 'SOLD', updatedAt: nowIso })
+							.where(eq(listings.inventoryItemId, item.inventoryItemId))
+							.run();
+					}
+				} else if (body.status === 'CANCELLED') {
+					for (const item of items) {
+						releaseListingIfNoOtherActiveOrder(tx, item.inventoryItemId, existing.id, nowIso);
+					}
+				}
+			}
+
+			tx.update(orders)
+				.set(updateFields)
+				.where(eq(orders.id, existing.id))
+				.run();
+		});
 	} catch (err: any) {
 		if (String(err?.message || '').includes('UNIQUE constraint failed')) {
 			return json(
@@ -201,8 +209,10 @@ export const DELETE: RequestHandler = async ({ request, platform, url }) => {
 	}
 
 	const db = getDb();
-	const deletedItems = db.delete(orderItems).run();
-	const deletedOrders = db.delete(orders).run();
+	const { deletedItems, deletedOrders } = db.transaction((tx) => ({
+		deletedItems: tx.delete(orderItems).run(),
+		deletedOrders: tx.delete(orders).run()
+	}));
 	invalidateSlowMetricsCache();
 
 	return json({
@@ -276,104 +286,106 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	let upsertedCount = 0;
 	let itemCount = 0;
 
-	for (const raw of body.orders) {
-		const orderNumber = typeof raw.orderNumber === 'string' ? raw.orderNumber.trim() : '';
-		const candidateId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : '';
-		if (!orderNumber && !candidateId) continue;
+	db.transaction((tx) => {
+		for (const raw of body.orders!) {
+			const orderNumber = typeof raw.orderNumber === 'string' ? raw.orderNumber.trim() : '';
+			const candidateId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : '';
+			if (!orderNumber && !candidateId) continue;
 
-		const byId = candidateId ? db.select().from(orders).where(eq(orders.id, candidateId)).get() : undefined;
-		const byNumber =
-			byId ?? (orderNumber ? db.select().from(orders).where(eq(orders.orderNumber, orderNumber)).get() : undefined);
-		const targetId = byNumber?.id ?? (candidateId || createUlid());
-		const resolvedOrderNumber = orderNumber || byNumber?.orderNumber || targetId;
+			const byId = candidateId ? tx.select().from(orders).where(eq(orders.id, candidateId)).get() : undefined;
+			const byNumber =
+				byId ?? (orderNumber ? tx.select().from(orders).where(eq(orders.orderNumber, orderNumber)).get() : undefined);
+			const targetId = byNumber?.id ?? (candidateId || createUlid());
+			const resolvedOrderNumber = orderNumber || byNumber?.orderNumber || targetId;
 
-		const shippingAddressJson =
-			typeof raw.shippingAddressJson === 'string' && raw.shippingAddressJson.trim()
-				? raw.shippingAddressJson
-				: raw.shippingAddress !== undefined && raw.shippingAddress !== null
-					? JSON.stringify(raw.shippingAddress)
-					: byNumber?.shippingAddressJson ?? '{}';
+			const shippingAddressJson =
+				typeof raw.shippingAddressJson === 'string' && raw.shippingAddressJson.trim()
+					? raw.shippingAddressJson
+					: raw.shippingAddress !== undefined && raw.shippingAddress !== null
+						? JSON.stringify(raw.shippingAddress)
+						: byNumber?.shippingAddressJson ?? '{}';
 
-		const values = {
-			id: targetId,
-			orderNumber: resolvedOrderNumber,
-			customerId:
-				typeof raw.customerId === 'string' && raw.customerId.trim()
-					? raw.customerId.trim()
-					: byNumber?.customerId ?? '',
-			customerEmail:
-				typeof raw.customerEmail === 'string' ? raw.customerEmail.trim().toLowerCase() : byNumber?.customerEmail ?? '',
-			customerName: typeof raw.customerName === 'string' ? raw.customerName : byNumber?.customerName ?? '',
-			status:
-				typeof raw.status === 'string' && raw.status.trim()
-					? raw.status.trim()
-					: byNumber?.status ?? 'AWAITING_PAYMENT',
-			paymentMethod:
-				typeof raw.paymentMethod === 'string' && raw.paymentMethod.trim()
-					? raw.paymentMethod.trim()
-					: byNumber?.paymentMethod ?? 'INVOICE',
-			paymentReference:
-				raw.paymentReference !== undefined
-					? (raw.paymentReference ?? null)
-					: (byNumber?.paymentReference ?? null),
-			subtotalAmount: typeof raw.subtotalAmount === 'number' ? raw.subtotalAmount : (byNumber?.subtotalAmount ?? 0),
-			shippingOptionId:
-				typeof raw.shippingOptionId === 'string' ? raw.shippingOptionId : (byNumber?.shippingOptionId ?? 'standard'),
-			shippingLabel:
-				typeof raw.shippingLabel === 'string' ? raw.shippingLabel : (byNumber?.shippingLabel ?? 'Standard'),
-			shippingAmount: typeof raw.shippingAmount === 'number' ? raw.shippingAmount : (byNumber?.shippingAmount ?? 0),
-			taxAmount: typeof raw.taxAmount === 'number' ? raw.taxAmount : (byNumber?.taxAmount ?? 0),
-			taxLabel: raw.taxLabel !== undefined ? (raw.taxLabel ?? null) : (byNumber?.taxLabel ?? null),
-			totalAmount: typeof raw.totalAmount === 'number' ? raw.totalAmount : (byNumber?.totalAmount ?? 0),
-			currency:
-				typeof raw.currency === 'string' && raw.currency.trim() ? raw.currency.trim() : (byNumber?.currency ?? 'GBP'),
-			shippingAddressJson,
-			customerNote: raw.customerNote !== undefined ? (raw.customerNote ?? null) : (byNumber?.customerNote ?? null),
-			invoiceSentAt: raw.invoiceSentAt !== undefined ? (raw.invoiceSentAt ?? null) : (byNumber?.invoiceSentAt ?? null),
-			paidAt: raw.paidAt !== undefined ? (raw.paidAt ?? null) : (byNumber?.paidAt ?? null),
-			dispatchedAt: raw.dispatchedAt !== undefined ? (raw.dispatchedAt ?? null) : (byNumber?.dispatchedAt ?? null),
-			trackingNumber: raw.trackingNumber !== undefined ? (raw.trackingNumber ?? null) : (byNumber?.trackingNumber ?? null),
-			expiresAt: raw.expiresAt !== undefined ? (raw.expiresAt ?? null) : (byNumber?.expiresAt ?? null),
-			createdAt:
-				typeof raw.createdAt === 'string' && raw.createdAt.trim() ? raw.createdAt.trim() : (byNumber?.createdAt ?? now),
-			updatedAt:
-				typeof raw.updatedAt === 'string' && raw.updatedAt.trim() ? raw.updatedAt.trim() : (byNumber?.updatedAt ?? now)
-		};
+			const values = {
+				id: targetId,
+				orderNumber: resolvedOrderNumber,
+				customerId:
+					typeof raw.customerId === 'string' && raw.customerId.trim()
+						? raw.customerId.trim()
+						: byNumber?.customerId ?? '',
+				customerEmail:
+					typeof raw.customerEmail === 'string' ? raw.customerEmail.trim().toLowerCase() : byNumber?.customerEmail ?? '',
+				customerName: typeof raw.customerName === 'string' ? raw.customerName : byNumber?.customerName ?? '',
+				status:
+					typeof raw.status === 'string' && raw.status.trim()
+						? raw.status.trim()
+						: byNumber?.status ?? 'AWAITING_PAYMENT',
+				paymentMethod:
+					typeof raw.paymentMethod === 'string' && raw.paymentMethod.trim()
+						? raw.paymentMethod.trim()
+						: byNumber?.paymentMethod ?? 'INVOICE',
+				paymentReference:
+					raw.paymentReference !== undefined
+						? (raw.paymentReference ?? null)
+						: (byNumber?.paymentReference ?? null),
+				subtotalAmount: typeof raw.subtotalAmount === 'number' ? raw.subtotalAmount : (byNumber?.subtotalAmount ?? 0),
+				shippingOptionId:
+					typeof raw.shippingOptionId === 'string' ? raw.shippingOptionId : (byNumber?.shippingOptionId ?? 'standard'),
+				shippingLabel:
+					typeof raw.shippingLabel === 'string' ? raw.shippingLabel : (byNumber?.shippingLabel ?? 'Standard'),
+				shippingAmount: typeof raw.shippingAmount === 'number' ? raw.shippingAmount : (byNumber?.shippingAmount ?? 0),
+				taxAmount: typeof raw.taxAmount === 'number' ? raw.taxAmount : (byNumber?.taxAmount ?? 0),
+				taxLabel: raw.taxLabel !== undefined ? (raw.taxLabel ?? null) : (byNumber?.taxLabel ?? null),
+				totalAmount: typeof raw.totalAmount === 'number' ? raw.totalAmount : (byNumber?.totalAmount ?? 0),
+				currency:
+					typeof raw.currency === 'string' && raw.currency.trim() ? raw.currency.trim() : (byNumber?.currency ?? 'GBP'),
+				shippingAddressJson,
+				customerNote: raw.customerNote !== undefined ? (raw.customerNote ?? null) : (byNumber?.customerNote ?? null),
+				invoiceSentAt: raw.invoiceSentAt !== undefined ? (raw.invoiceSentAt ?? null) : (byNumber?.invoiceSentAt ?? null),
+				paidAt: raw.paidAt !== undefined ? (raw.paidAt ?? null) : (byNumber?.paidAt ?? null),
+				dispatchedAt: raw.dispatchedAt !== undefined ? (raw.dispatchedAt ?? null) : (byNumber?.dispatchedAt ?? null),
+				trackingNumber: raw.trackingNumber !== undefined ? (raw.trackingNumber ?? null) : (byNumber?.trackingNumber ?? null),
+				expiresAt: raw.expiresAt !== undefined ? (raw.expiresAt ?? null) : (byNumber?.expiresAt ?? null),
+				createdAt:
+					typeof raw.createdAt === 'string' && raw.createdAt.trim() ? raw.createdAt.trim() : (byNumber?.createdAt ?? now),
+				updatedAt:
+					typeof raw.updatedAt === 'string' && raw.updatedAt.trim() ? raw.updatedAt.trim() : (byNumber?.updatedAt ?? now)
+			};
 
-		if (byNumber) {
-			db.update(orders).set(values).where(eq(orders.id, targetId)).run();
-		} else {
-			db.insert(orders).values(values).run();
-		}
-		upsertedCount++;
+			if (byNumber) {
+				tx.update(orders).set(values).where(eq(orders.id, targetId)).run();
+			} else {
+				tx.insert(orders).values(values).run();
+			}
+			upsertedCount++;
 
-		if (Array.isArray(raw.items)) {
-			db.delete(orderItems).where(eq(orderItems.orderId, targetId)).run();
-			for (const item of raw.items) {
-				const itemId = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : createUlid();
-				const itemValues = {
-					id: itemId,
-					orderId: targetId,
-					inventoryItemId: typeof item.inventoryItemId === 'string' ? item.inventoryItemId : '',
-					listingId: item.listingId ?? null,
-					sku: item.sku ?? null,
-					title: typeof item.title === 'string' ? item.title : 'Item',
-					price: typeof item.price === 'number' ? item.price : 0,
-					currency:
-						typeof item.currency === 'string' && item.currency.trim() ? item.currency.trim() : values.currency,
-					primaryImageHash: item.primaryImageHash ?? null
-				};
-				db.insert(orderItems)
-					.values(itemValues)
-					.onConflictDoUpdate({
-						target: orderItems.id,
-						set: itemValues
-					})
-					.run();
-				itemCount++;
+			if (Array.isArray(raw.items)) {
+				tx.delete(orderItems).where(eq(orderItems.orderId, targetId)).run();
+				for (const item of raw.items) {
+					const itemId = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : createUlid();
+					const itemValues = {
+						id: itemId,
+						orderId: targetId,
+						inventoryItemId: typeof item.inventoryItemId === 'string' ? item.inventoryItemId : '',
+						listingId: item.listingId ?? null,
+						sku: item.sku ?? null,
+						title: typeof item.title === 'string' ? item.title : 'Item',
+						price: typeof item.price === 'number' ? item.price : 0,
+						currency:
+							typeof item.currency === 'string' && item.currency.trim() ? item.currency.trim() : values.currency,
+						primaryImageHash: item.primaryImageHash ?? null
+					};
+					tx.insert(orderItems)
+						.values(itemValues)
+						.onConflictDoUpdate({
+							target: orderItems.id,
+							set: itemValues
+						})
+						.run();
+					itemCount++;
+				}
 			}
 		}
-	}
+	});
 
 	invalidateSlowMetricsCache();
 

@@ -1,0 +1,252 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { getConfiguredApiKey } from '$lib/server/auth/apiAuth';
+import { getDb, resetDbForTesting } from '$lib/server/db';
+import { customerAddresses, customers, listings, orderItems, orders } from '$lib/server/db/schema';
+import { GET as ordersGet, PATCH as ordersPatch, POST as ordersPost } from './orders/+server';
+import { GET as customersGet } from './customers/+server';
+
+describe('Admin API v1 Orders & Customers Atomicity and Joins', () => {
+	beforeEach(() => {
+		resetDbForTesting();
+	});
+
+	it('PATCH /api/v1/orders rolls back listing SOLD status when order update hits duplicate paymentReference (409)', async () => {
+		const db = getDb();
+		const now = new Date().toISOString();
+		const token = getConfiguredApiKey();
+
+		db.insert(listings)
+			.values({
+				id: 'lst_adm_2',
+				inventoryItemId: 'inv_adm_2',
+				slug: 'adm-coin-2',
+				status: 'RESERVED',
+				targetChannel: 'showcase',
+				askingPrice: 75,
+				currency: 'GBP',
+				pricingJson: JSON.stringify({ askingPrice: 75, currency: 'GBP' }),
+				itemJson: JSON.stringify({ title: 'Admin Test Coin 2' }),
+				createdAt: now,
+				updatedAt: now
+			})
+			.run();
+
+		db.insert(orders)
+			.values([
+				{
+					id: 'ord_adm_1',
+					orderNumber: 'ORD-ADM-1',
+					customerId: 'cust_1',
+					customerEmail: 'a@example.com',
+					customerName: 'Alice',
+					status: 'PAID',
+					paymentMethod: 'PAYPAL',
+					paymentReference: 'PAY-DUP-REF',
+					subtotalAmount: 50,
+					shippingOptionId: 'uk_1st',
+					shippingLabel: 'Royal Mail 1st Class',
+					shippingAmount: 1.25,
+					totalAmount: 51.25,
+					currency: 'GBP',
+					shippingAddressJson: '{}',
+					createdAt: now,
+					updatedAt: now
+				},
+				{
+					id: 'ord_adm_2',
+					orderNumber: 'ORD-ADM-2',
+					customerId: 'cust_2',
+					customerEmail: 'b@example.com',
+					customerName: 'Bob',
+					status: 'AWAITING_PAYMENT',
+					paymentMethod: 'INVOICE',
+					paymentReference: null,
+					subtotalAmount: 75,
+					shippingOptionId: 'uk_1st',
+					shippingLabel: 'Royal Mail 1st Class',
+					shippingAmount: 1.25,
+					totalAmount: 76.25,
+					currency: 'GBP',
+					shippingAddressJson: '{}',
+					createdAt: now,
+					updatedAt: now
+				}
+			])
+			.run();
+
+		db.insert(orderItems)
+			.values({
+				id: 'ori_adm_2',
+				orderId: 'ord_adm_2',
+				inventoryItemId: 'inv_adm_2',
+				listingId: 'lst_adm_2',
+				title: 'Admin Test Coin 2',
+				price: 75,
+				currency: 'GBP'
+			})
+			.run();
+
+		const res = await ordersPatch({
+			request: new Request('http://localhost/api/v1/orders', {
+				method: 'PATCH',
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					orderId: 'ord_adm_2',
+					status: 'PAID',
+					paymentReference: 'PAY-DUP-REF'
+				})
+			})
+		} as any);
+
+		expect(res.status).toBe(409);
+
+		// Listing MUST remain RESERVED, not mutated to SOLD
+		const listingAfter = db.select().from(listings).where(eq(listings.id, 'lst_adm_2')).get();
+		expect(listingAfter?.status).toBe('RESERVED');
+
+		const orderAfter = db.select().from(orders).where(eq(orders.id, 'ord_adm_2')).get();
+		expect(orderAfter?.status).toBe('AWAITING_PAYMENT');
+	});
+
+	it('POST /api/v1/orders rolls back entire batch if a later order fails a DB constraint', async () => {
+		const db = getDb();
+		const token = getConfiguredApiKey();
+
+		await expect(
+			ordersPost({
+				request: new Request('http://localhost/api/v1/orders', {
+					method: 'POST',
+					headers: {
+						Authorization: `Bearer ${token}`,
+						'Content-Type': 'application/json'
+					},
+					body: JSON.stringify({
+						orders: [
+							{
+								id: 'ord_batch_ok',
+								orderNumber: 'ORD-BATCH-1',
+								customerId: 'cust_1',
+								customerEmail: 'a@example.com',
+								customerName: 'Alice',
+								paymentReference: 'REF-COLLIDE',
+								items: [{ id: 'ori_b1', inventoryItemId: 'inv_b1', title: 'Coin 1', price: 10 }]
+							},
+							{
+								id: 'ord_batch_fail',
+								orderNumber: 'ORD-BATCH-2',
+								customerId: 'cust_2',
+								customerEmail: 'b@example.com',
+								customerName: 'Bob',
+								paymentReference: 'REF-COLLIDE'
+							}
+						]
+					})
+				})
+			} as any)
+		).rejects.toThrow();
+
+		expect(db.select().from(orders).all()).toHaveLength(0);
+		expect(db.select().from(orderItems).all()).toHaveLength(0);
+	});
+
+	it('GET /api/v1/orders and GET /api/v1/customers group related records accurately via Map', async () => {
+		const db = getDb();
+		const now = new Date().toISOString();
+		const token = getConfiguredApiKey();
+
+		db.insert(customers)
+			.values([
+				{
+					id: 'c_map_1',
+					email: 'alpha@example.com',
+					passwordHash: 'h1',
+					name: 'Alpha',
+					createdAt: now,
+					updatedAt: now
+				},
+				{
+					id: 'c_map_2',
+					email: 'beta@example.com',
+					passwordHash: 'h2',
+					name: 'Beta',
+					createdAt: now,
+					updatedAt: now
+				}
+			])
+			.run();
+
+		db.insert(customerAddresses)
+			.values({
+				id: 'adr_map_1',
+				customerId: 'c_map_1',
+				recipientName: 'Alpha',
+				line1: '1 Main St',
+				city: 'London',
+				postcode: 'SW1A 1AA',
+				createdAt: now,
+				updatedAt: now
+			})
+			.run();
+
+		db.insert(orders)
+			.values({
+				id: 'ord_map_1',
+				orderNumber: 'ORD-MAP-1',
+				customerId: 'c_map_1',
+				customerEmail: 'alpha@example.com',
+				customerName: 'Alpha',
+				status: 'PAID',
+				paymentMethod: 'PAYPAL',
+				subtotalAmount: 20,
+				shippingOptionId: 'uk_1st',
+				shippingLabel: 'Royal Mail',
+				shippingAmount: 1.25,
+				totalAmount: 21.25,
+				currency: 'GBP',
+				shippingAddressJson: JSON.stringify({ city: 'London' }),
+				createdAt: now,
+				updatedAt: now
+			})
+			.run();
+
+		db.insert(orderItems)
+			.values({
+				id: 'ori_map_1',
+				orderId: 'ord_map_1',
+				inventoryItemId: 'inv_map_1',
+				title: 'Map Coin',
+				price: 20,
+				currency: 'GBP'
+			})
+			.run();
+
+		const ordRes = await ordersGet({
+			request: new Request('http://localhost/api/v1/orders', {
+				headers: { Authorization: `Bearer ${token}` }
+			})
+		} as any);
+		expect(ordRes.status).toBe(200);
+		const ordJson = await ordRes.json();
+		expect(ordJson.orders).toHaveLength(1);
+		expect(ordJson.orders[0].items).toHaveLength(1);
+		expect(ordJson.orders[0].shippingAddress).toEqual({ city: 'London' });
+
+		const custRes = await customersGet({
+			request: new Request('http://localhost/api/v1/customers', {
+				headers: { Authorization: `Bearer ${token}` }
+			})
+		} as any);
+		expect(custRes.status).toBe(200);
+		const custJson = await custRes.json();
+		expect(custJson.customers).toHaveLength(2);
+		expect(custJson.customers[0].addresses).toHaveLength(1);
+		expect(custJson.customers[0].paidOrderCount).toBe(1);
+		expect(custJson.customers[0].totalSpent).toBe(21.25);
+		expect(custJson.customers[1].addresses).toHaveLength(0);
+		expect(custJson.customers[1].orderCount).toBe(0);
+	});
+});
