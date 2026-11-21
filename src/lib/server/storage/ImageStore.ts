@@ -5,6 +5,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { getDb } from '../db';
 import { images } from '../db/schema';
 import { invalidateSlowMetricsCache } from '../metrics';
+import { isTestEnvironment } from '../utils/runtimeEnv';
 
 const memoryBlobs = new Map<string, { data: Uint8Array; mimeType: string }>();
 
@@ -13,7 +14,7 @@ function getStorageDir(): string {
 }
 
 function isTestMode(): boolean {
-	return process.env.NODE_ENV === 'test' || process.env.VITEST === 'true';
+	return isTestEnvironment();
 }
 
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([

@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { getStorefrontConfigPayload } from './db';
+import { isTestEnvironment } from './utils/runtimeEnv';
 
 export interface DevOutboxEmail {
 	id: string;
@@ -169,7 +170,7 @@ export async function sendTransactionalEmail(params: {
 		if (devOutbox.length > 100) {
 			devOutbox.length = 100;
 		}
-		if (process.env.NODE_ENV !== 'test' && process.env.VITEST !== 'true') {
+		if (!isTestEnvironment()) {
 			console.info(
 				`[Omnix Storefront Email] To: ${entry.to} | Subject: ${entry.subject}${
 					entry.verificationCode ? ` | Code: ${entry.verificationCode}` : ''

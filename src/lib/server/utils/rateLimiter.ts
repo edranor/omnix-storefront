@@ -1,3 +1,5 @@
+import { isTestEnvironment } from './runtimeEnv';
+
 export interface SlidingWindowRateLimiterOptions {
 	pruneThreshold?: number;
 	bypassInTestEnv?: boolean;
@@ -24,10 +26,7 @@ export class SlidingWindowRateLimiter {
 	}
 
 	check(key: string, maxAttempts: number, windowMs: number): boolean {
-		if (
-			this.bypassInTestEnv &&
-			(process.env.NODE_ENV === 'test' || process.env.VITEST === 'true')
-		) {
+		if (this.bypassInTestEnv && isTestEnvironment()) {
 			return true;
 		}
 

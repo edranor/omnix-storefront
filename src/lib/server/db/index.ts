@@ -38,6 +38,7 @@ export {
 	type StorefrontConfigPayload
 };
 import { initializeDatabaseSchema, LATEST_SCHEMA_VERSION } from './migrations';
+import { isTestEnvironment } from '../utils/runtimeEnv';
 export { initializeDatabaseSchema, LATEST_SCHEMA_VERSION };
 
 let sqliteInstance: Database.Database | null = null;
@@ -60,7 +61,7 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
 		return dbInstance;
 	}
 
-	const isTest = process.env.NODE_ENV === 'test' || process.env.VITEST === 'true';
+	const isTest = isTestEnvironment();
 	const dbPath = isTest ? ':memory:' : process.env.DATABASE_URL || './data/omnix-storefront.db';
 
 	if (dbPath !== ':memory:') {

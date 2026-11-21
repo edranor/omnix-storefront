@@ -15,6 +15,7 @@ import {
 } from '$lib/server/orders/orderService';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { SlidingWindowRateLimiter } from '$lib/server/utils/rateLimiter';
+import { isTestEnvironment } from '$lib/server/utils/runtimeEnv';
 import { createUlid } from '$lib/server/utils/ulid';
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
@@ -119,17 +120,16 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		);
 	}
 
-	const isTestEnv = process.env.NODE_ENV === 'test' || process.env.VITEST === 'true';
-	if (!isTestEnv) {
-		if (!locals?.customer) {
-			return json(
-				{
-					error: 'Unauthorized',
-					message: 'Please sign in to your verified customer account before sending an inquiry.'
-				},
-				{ status: 401 }
-			);
-		}
+	if (!locals?.customer && !isTestEnvironment()) {
+		return json(
+			{
+				error: 'Unauthorized',
+				message: 'Please sign in to your verified customer account before sending an inquiry.'
+			},
+			{ status: 401 }
+		);
+	}
+	if (locals?.customer) {
 		if (locals.customer.status === 'BLOCKED') {
 			return json(
 				{
@@ -233,7 +233,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 			);
 		}
 
-		if (!isTestEnv && locals?.customer) {
+		if (locals?.customer) {
 			const activeHolds = db
 				.select({ total: count() })
 				.from(orders)

@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { basename, join } from 'node:path';
 import { invalidateSlowMetricsCache } from '../metrics';
+import { isTestEnvironment } from '../utils/runtimeEnv';
 
 export const MAX_VAULT_BYTES = 64 * 1024 * 1024;
 export const MAX_VAULT_SNAPSHOTS = 3;
@@ -63,7 +64,7 @@ function getManifestPath(): string {
 }
 
 function isTestMode(): boolean {
-	return process.env.NODE_ENV === 'test' || process.env.VITEST === 'true';
+	return isTestEnvironment();
 }
 
 function writeFileAtomic(targetPath: string, data: Uint8Array | string): void {

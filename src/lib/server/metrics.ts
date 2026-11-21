@@ -28,6 +28,7 @@ import {
 	type SyncEntityCounts
 } from './metricsSync';
 import { VaultStore } from './storage/VaultStore';
+import { isTestEnvironment } from './utils/runtimeEnv';
 
 export {
 	clearBackofficeHeartbeat,
@@ -136,7 +137,7 @@ export function clearMetricsForTesting(): void {
 }
 
 function getDatabaseFileBytes(): number {
-	const isTest = process.env.NODE_ENV === 'test' || process.env.VITEST === 'true';
+	const isTest = isTestEnvironment();
 	const dbPath = isTest ? ':memory:' : process.env.DATABASE_URL || './data/omnix-storefront.db';
 	if (dbPath === ':memory:') return 0;
 
