@@ -245,42 +245,44 @@ class PluginRegistryImpl {
 		const nextDefault = updates.isDefault !== undefined ? updates.isDefault : existing.isDefault;
 		const now = new Date().toISOString();
 
-		// If setting as default for its type, unset default on other plugins of the same type
-		if (nextDefault) {
-			const peers = db
-				.select()
-				.from(schema.pluginConfig)
-				.where(eq(schema.pluginConfig.pluginType, existing.pluginType))
-				.all();
-			for (const peer of peers) {
-				if (peer.pluginId !== pluginId && peer.isDefault) {
-					db.update(schema.pluginConfig)
-						.set({ isDefault: false, updatedAt: now })
-						.where(eq(schema.pluginConfig.pluginId, peer.pluginId))
-						.run();
+		db.transaction((tx) => {
+			// If setting as default for its type, unset default on other plugins of the same type
+			if (nextDefault) {
+				const peers = tx
+					.select()
+					.from(schema.pluginConfig)
+					.where(eq(schema.pluginConfig.pluginType, existing.pluginType))
+					.all();
+				for (const peer of peers) {
+					if (peer.pluginId !== pluginId && peer.isDefault) {
+						tx.update(schema.pluginConfig)
+							.set({ isDefault: false, updatedAt: now })
+							.where(eq(schema.pluginConfig.pluginId, peer.pluginId))
+							.run();
+					}
 				}
 			}
-		}
 
-		db.update(schema.pluginConfig)
-			.set({
-				isEnabled: Boolean(nextEnabled),
-				isDefault: Boolean(nextDefault),
-				configJson: nextConfigJson,
-				updatedAt: now
-			})
-			.where(eq(schema.pluginConfig.pluginId, pluginId))
-			.run();
+			tx.update(schema.pluginConfig)
+				.set({
+					isEnabled: Boolean(nextEnabled),
+					isDefault: Boolean(nextDefault),
+					configJson: nextConfigJson,
+					updatedAt: now
+				})
+				.where(eq(schema.pluginConfig.pluginId, pluginId))
+				.run();
 
-		// Keep storefront_config.shipping_rates_json mirrored when shipping:flat-rate is updated
-		if (pluginId === this.flatRateShipping.id) {
-			try {
-				db.update(schema.storefrontConfig)
-					.set({ shippingRatesJson: nextConfigJson, updatedAt: now })
-					.where(eq(schema.storefrontConfig.id, 1))
-					.run();
-			} catch {}
-		}
+			// Keep storefront_config.shipping_rates_json mirrored when shipping:flat-rate is updated
+			if (pluginId === this.flatRateShipping.id) {
+				try {
+					tx.update(schema.storefrontConfig)
+						.set({ shippingRatesJson: nextConfigJson, updatedAt: now })
+						.where(eq(schema.storefrontConfig.id, 1))
+						.run();
+				} catch {}
+			}
+		});
 
 		const updated = this.getAllPlugins(db).find((p) => p.pluginId === pluginId)!;
 		return { success: true, plugin: updated };

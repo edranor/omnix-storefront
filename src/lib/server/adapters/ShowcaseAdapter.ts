@@ -24,7 +24,7 @@ export class ShowcaseAdapter implements StoreAdapter {
 			listingFormats: ['FIXED_PRICE', 'BEST_OFFER'],
 			imagePolicy: {
 				maxPhotos: 99,
-				maxFileSizeBytes: 25 * 1024 * 1024,
+				maxFileSizeBytes: 15 * 1024 * 1024,
 				allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp']
 			},
 			descriptionFormat: 'MARKDOWN',

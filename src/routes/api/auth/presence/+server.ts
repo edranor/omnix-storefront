@@ -18,7 +18,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		body = await request.json();
 	} catch {}
 
-	const tabId = typeof body.tabId === 'string' && body.tabId.trim() ? body.tabId.trim() : 'default';
+	const tabId =
+		typeof body.tabId === 'string' && body.tabId.trim()
+			? body.tabId.trim().slice(0, 64)
+			: 'default';
 
 	if (body.active === false) {
 		const becameInactive = clearCollectorPresence(customer.id, tabId);

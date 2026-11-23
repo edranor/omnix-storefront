@@ -7,6 +7,8 @@ export interface ZeroResultSearchEntry {
 const CHECKOUT_PRESENCE_TTL_MS = 2 * 60 * 1000; // 2 minutes heartbeat TTL
 const COLLECTOR_PRESENCE_TTL_MS = 2 * 60 * 1000; // 2 minutes heartbeat TTL
 const MAX_ZERO_SEARCH_TERMS = 100;
+const MAX_TABS_PER_COLLECTOR = 16;
+const MAX_PRESENCE_ENTRIES = 2000;
 
 const zeroResultSearches = new Map<string, { count: number; lastSearchedAt: string }>();
 const activeCheckoutPresences = new Map<string, { itemCount: number; expiresAtMs: number }>();
@@ -41,15 +43,34 @@ export function recordCollectorPresence(
 ): boolean {
 	const key = customerId.trim();
 	if (!key) return false;
+	const cleanTabId = (tabId.trim() || 'default').slice(0, 64);
 	const now = Date.now();
+	if (activeCollectorPresences.size >= MAX_PRESENCE_ENTRIES) {
+		for (const [k, t] of activeCollectorPresences.entries()) {
+			if (!hasUnexpiredTab(t, now)) {
+				activeCollectorPresences.delete(k);
+			}
+		}
+	}
 	let tabs = activeCollectorPresences.get(key);
 	const wasActive = hasUnexpiredTab(tabs, now);
 	if (!tabs) {
 		tabs = new Map<string, number>();
 		activeCollectorPresences.set(key, tabs);
 	}
-	tabs.set(tabId, now + ttlMs);
-	if (tabId !== 'ssr') {
+	if (!tabs.has(cleanTabId) && tabs.size >= MAX_TABS_PER_COLLECTOR) {
+		let oldestTab: string | null = null;
+		let oldestExp = Infinity;
+		for (const [id, exp] of tabs.entries()) {
+			if (exp < oldestExp) {
+				oldestExp = exp;
+				oldestTab = id;
+			}
+		}
+		if (oldestTab) tabs.delete(oldestTab);
+	}
+	tabs.set(cleanTabId, now + ttlMs);
+	if (cleanTabId !== 'ssr') {
 		tabs.delete('ssr');
 	}
 	return !wasActive;
@@ -86,23 +107,33 @@ export function getActiveCollectorPresenceCount(): number {
 	return activeCollectorPresences.size;
 }
 
-export function recordCheckoutPresence(visitorId: string, itemCount: number): void {
+export function recordCheckoutPresence(visitorId: string, itemCount: number): boolean {
 	const key = visitorId.trim();
-	if (!key) return;
+	if (!key) return false;
 	if (itemCount <= 0) {
-		activeCheckoutPresences.delete(key);
-		return;
+		return activeCheckoutPresences.delete(key);
 	}
+	const now = Date.now();
+	if (activeCheckoutPresences.size >= MAX_PRESENCE_ENTRIES) {
+		for (const [k, val] of activeCheckoutPresences.entries()) {
+			if (val.expiresAtMs <= now) {
+				activeCheckoutPresences.delete(k);
+			}
+		}
+	}
+	const prev = activeCheckoutPresences.get(key);
+	const wasActive = Boolean(prev && prev.expiresAtMs > now);
 	activeCheckoutPresences.set(key, {
 		itemCount,
-		expiresAtMs: Date.now() + CHECKOUT_PRESENCE_TTL_MS
+		expiresAtMs: now + CHECKOUT_PRESENCE_TTL_MS
 	});
+	return !wasActive || prev?.itemCount !== itemCount;
 }
 
-export function clearCheckoutPresence(visitorId: string): void {
+export function clearCheckoutPresence(visitorId: string): boolean {
 	const key = visitorId.trim();
-	if (!key) return;
-	activeCheckoutPresences.delete(key);
+	if (!key) return false;
+	return activeCheckoutPresences.delete(key);
 }
 
 export function getActiveCheckoutPresenceCount(): number {

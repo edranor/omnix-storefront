@@ -20,7 +20,7 @@ export const load: PageServerLoad = async ({ params }) => {
 		)
 		.get();
 
-	if (!row || row.status === 'ENDED') {
+	if (!row || row.status === 'ENDED' || row.status === 'QUEUED') {
 		throw error(404, 'Collectible listing not found or withdrawn');
 	}
 

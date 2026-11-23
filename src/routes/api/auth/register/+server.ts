@@ -99,8 +99,6 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 		db.update(customers)
 			.set({
 				passwordHash: `CLAIM_PENDING:${passwordHash}`,
-				name,
-				phone: phone ?? existing.phone,
 				updatedAt: now
 			})
 			.where(eq(customers.id, existing.id))
@@ -127,7 +125,7 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 			.run();
 	}
 
-	if (body.address && body.address.line1?.trim() && body.address.city?.trim() && body.address.postcode?.trim()) {
+	if (!isLegacyClaim && body.address && body.address.line1?.trim() && body.address.city?.trim() && body.address.postcode?.trim()) {
 		db.insert(customerAddresses)
 			.values({
 				id: `adr_${createUlid()}`,
@@ -150,10 +148,11 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 
 	const code = issueEmailVerificationCode(customerId, email, 'VERIFY_EMAIL');
 	const config = getStorefrontConfigPayload(db);
+	const recipientGreetingName = existing ? existing.name : name;
 	await sendTransactionalEmail({
 		to: email,
 		subject: `${config.branding.storeName} — Verify your email address`,
-		text: `Hello ${name},\n\nWelcome to ${config.branding.storeName}.\n\nYour 6-digit email verification code is: ${code}\n\nThis code is valid for 15 minutes.\n\nBest regards,\n${config.branding.storeName}`,
+		text: `Hello ${recipientGreetingName},\n\nWelcome to ${config.branding.storeName}.\n\nYour 6-digit email verification code is: ${code}\n\nThis code is valid for 15 minutes.\n\nBest regards,\n${config.branding.storeName}`,
 		verificationCode: code
 	});
 

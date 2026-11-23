@@ -33,18 +33,24 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		});
 	}
 
-	if (Array.isArray(body.eventIds) && body.eventIds.length > 0) {
-		const res = db
-			.update(syncEvents)
-			.set({ acknowledgedAt: now })
-			.where(and(isNull(syncEvents.acknowledgedAt), inArray(syncEvents.eventId, body.eventIds)))
-			.run();
+	if (Array.isArray(body.eventIds)) {
+		const validIds = body.eventIds
+			.filter((id): id is string => typeof id === 'string')
+			.map((id) => id.trim())
+			.filter(Boolean);
+		if (validIds.length > 0) {
+			const res = db
+				.update(syncEvents)
+				.set({ acknowledgedAt: now })
+				.where(and(isNull(syncEvents.acknowledgedAt), inArray(syncEvents.eventId, validIds)))
+				.run();
 
-		return json({
-			acknowledgedCursor: body.eventIds[body.eventIds.length - 1],
-			acknowledgedCount: res.changes,
-			acknowledgedAt: now
-		});
+			return json({
+				acknowledgedCursor: validIds[validIds.length - 1],
+				acknowledgedCount: res.changes,
+				acknowledgedAt: now
+			});
+		}
 	}
 
 	return json(

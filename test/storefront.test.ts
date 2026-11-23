@@ -84,6 +84,7 @@ import { POST as imagesPost } from '../src/routes/api/v1/images/+server';
 import { POST as inquiriesPost } from '../src/routes/api/inquiries/+server';
 import { POST as syncHeartbeatPost } from '../src/routes/api/v1/sync/heartbeat/+server';
 import { GET as syncUpdatesGet } from '../src/routes/api/v1/sync/updates/+server';
+import { load as itemPageLoad } from '../src/routes/item/[id]/+page.server';
 
 describe('Omnix Storefront Core Specifications', () => {
 	beforeEach(() => {
@@ -548,6 +549,49 @@ describe('Omnix Storefront Core Specifications', () => {
 			const inDb = db.select().from(listings).all();
 			expect(inDb.some((r) => r.inventoryItemId === 'inv_batch_1')).toBe(true);
 			expect(inDb.some((r) => r.inventoryItemId === 'inv_batch_2')).toBe(true);
+		});
+
+		it('handles duplicate inventoryItemId and invalid askingPrice in batch without aborting valid items', async () => {
+			const token = getConfiguredApiKey();
+			const res = await batchPost({
+				request: new Request('http://localhost/api/v1/listings/batch', {
+					method: 'POST',
+					headers: {
+						Authorization: `Bearer ${token}`,
+						'Content-Type': 'application/json'
+					},
+					body: JSON.stringify({
+						listings: [
+							{
+								inventoryItemId: 'inv_dup_batch',
+								targetChannel: 'showcase',
+								status: 'QUEUED',
+								pricing: { askingPrice: 12, currency: 'GBP', listingFormat: 'FIXED_PRICE' },
+								item: { title: 'Valid Queued Coin', categoryCode: 'COINS', countryCode: 'GB' }
+							},
+							{
+								inventoryItemId: 'inv_dup_batch',
+								targetChannel: 'showcase',
+								pricing: { askingPrice: 15, currency: 'GBP', listingFormat: 'FIXED_PRICE' },
+								item: { title: 'Duplicate Coin', categoryCode: 'COINS', countryCode: 'GB' }
+							},
+							{
+								inventoryItemId: 'inv_bad_price',
+								targetChannel: 'showcase',
+								pricing: { askingPrice: 'not-a-number', currency: 'GBP', listingFormat: 'FIXED_PRICE' },
+								item: { title: 'Bad Price Coin', categoryCode: 'COINS', countryCode: 'GB' }
+							}
+						]
+					})
+				}),
+				platform: undefined
+			} as any);
+
+			expect(res.status).toBe(200);
+			const body = await res.json();
+			expect(body.successful).toBe(1);
+			expect(body.failed).toBe(2);
+			expect(body.results[0].status).toBe('QUEUED');
 		});
 	});
 
@@ -1906,6 +1950,30 @@ describe('Omnix Storefront Core Specifications', () => {
 				// Restore listing to RESERVED and confirm validly
 				db.update(listings).set({ status: 'RESERVED' }).where(eq(listings.id, 'lst_sc3_a')).run();
 				nextCapturePayload.purchase_units[0].reference_id = 'ord_live';
+
+				// Concurrent sale during PayPal capture must be caught inside the DB transaction (409)
+				const origMockFetch = globalThis.fetch;
+				globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+					const resp = await origMockFetch(input, init);
+					if (String(input).includes('/capture')) {
+						db.update(listings).set({ status: 'SOLD' }).where(eq(listings.id, 'lst_sc3_a')).run();
+					}
+					return resp;
+				}) as typeof fetch;
+				const raceConfirmRes = await checkoutConfirmPost({
+					request: new Request('http://localhost/api/checkout/confirm', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ orderId: 'ord_live', paypalOrderId: 'PP_ORD_VALID' })
+					}),
+					locals: { customer }
+				} as any);
+				globalThis.fetch = origMockFetch;
+				expect(raceConfirmRes.status).toBe(409);
+				expect(db.select().from(orders).where(eq(orders.id, 'ord_live')).get()?.status).toBe('CHECKOUT_LOCK');
+
+				// Restore listing to RESERVED and confirm validly
+				db.update(listings).set({ status: 'RESERVED' }).where(eq(listings.id, 'lst_sc3_a')).run();
 				const okConfirmRes = await checkoutConfirmPost({
 					request: new Request('http://localhost/api/checkout/confirm', {
 						method: 'POST',
@@ -2144,6 +2212,11 @@ describe('Omnix Storefront Core Specifications', () => {
 			const queuedData = await queuedRes.json();
 			expect(queuedData.status).toBe('QUEUED');
 			expect(queuedData.sku).toBe('Q-SKU-01');
+
+			// Public item page must return 404 for QUEUED listings
+			await expect(
+				itemPageLoad({ params: { id: queuedData.storefrontListingId } } as any)
+			).rejects.toMatchObject({ status: 404 });
 
 			const listRes = await listingsGet({
 				request: new Request('http://localhost/api/v1/listings?status=QUEUED', {
@@ -2500,6 +2573,43 @@ describe('Omnix Storefront Core Specifications', () => {
 				locals: { customer: cust }
 			} as any);
 			expect(badShipRes.status).toBe(400);
+
+			// 5b. Unapproved customer cannot bypass invoiceApproved via POST /api/inquiries PURCHASE hold
+			const unapprovedCust = { ...cust, invoiceApproved: false };
+			const unapprovedHoldRes = await inquiriesPost({
+				request: new Request('http://localhost/api/inquiries', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						inventoryItemId: 'inv_p2_us',
+						inquiryType: 'PURCHASE',
+						postalAddress: '1 High St, London',
+						paymentMethod: 'BACS',
+						termsAccepted: true
+					})
+				}),
+				locals: { customer: unapprovedCust }
+			} as any);
+			expect(unapprovedHoldRes.status).toBe(403);
+
+			// 5c. Inquiry PURCHASE with explicit non-UK countryCode rejects UK shipping zone
+			const badInqShipRes = await inquiriesPost({
+				request: new Request('http://localhost/api/inquiries', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						inventoryItemId: 'inv_p2_us',
+						inquiryType: 'PURCHASE',
+						postalAddress: '350 5th Ave, New York, US',
+						countryCode: 'US',
+						shippingZone: 'uk_1st',
+						paymentMethod: 'BACS',
+						termsAccepted: true
+					})
+				}),
+				locals: { customer: cust }
+			} as any);
+			expect(badInqShipRes.status).toBe(400);
 
 			// 6. ShowcaseAdapter ignores client-spoofed bundle item prices
 			seedActiveListing('lst_p2_auth', 'inv_p2_auth', 80, 'AUTH-80');

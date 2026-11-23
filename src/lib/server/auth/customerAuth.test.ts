@@ -12,6 +12,7 @@ import {
 import { POST as registerPost } from '../../../routes/api/auth/register/+server';
 import { POST as loginPost } from '../../../routes/api/auth/login/+server';
 import { POST as verifyPost } from '../../../routes/api/auth/verify-email/+server';
+import { POST as resendCodePost } from '../../../routes/api/auth/resend-code/+server';
 import { POST as forgotPasswordPost } from '../../../routes/api/auth/forgot-password/+server';
 import { POST as resetPasswordPost } from '../../../routes/api/auth/reset-password/+server';
 import { POST as checkoutPost } from '../../../routes/api/checkout/+server';
@@ -125,6 +126,46 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		const freshCode = issueEmailVerificationCode(customerId, 'alice@example.com', 'VERIFY_EMAIL');
 		const okVerify = verifyEmailCode('alice@example.com', freshCode, 'VERIFY_EMAIL');
 		expect(okVerify.valid).toBe(true);
+
+		// Resend-code returns identical generic message for unknown and already-verified accounts without issuing a code
+		const resendUnknown = await resendCodePost({
+			request: new Request('http://localhost/api/auth/resend-code', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: 'nobody@example.com' })
+			}),
+			locals: {},
+			getClientAddress: () => '127.0.0.1'
+		} as any);
+		const resendVerified = await resendCodePost({
+			request: new Request('http://localhost/api/auth/resend-code', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: 'alice@example.com' })
+			}),
+			locals: {},
+			getClientAddress: () => '127.0.0.1'
+		} as any);
+		const unknownBody = await resendUnknown.json();
+		const verifiedBody = await resendVerified.json();
+		expect(unknownBody.message).toBe(verifiedBody.message);
+		expect(verifiedBody.devVerificationCode).toBeUndefined();
+
+		// Blocked customer cannot receive a session from verify-email
+		const db = getDb();
+		db.update(customers).set({ status: 'BLOCKED' }).where(eq(customers.id, customerId)).run();
+		const blockedCode = issueEmailVerificationCode(customerId, 'alice@example.com', 'VERIFY_EMAIL');
+		const blockedVerifyRes = await verifyPost({
+			request: new Request('http://localhost/api/auth/verify-email', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: 'alice@example.com', code: blockedCode })
+			}),
+			locals: {},
+			cookies: mockCookies,
+			getClientAddress: () => '127.0.0.1'
+		} as any);
+		expect(blockedVerifyRes.status).toBe(403);
 	});
 
 	it('enforces Invoice payment approval, ignores client price tampering, and syncs orders/customers with Backoffice API', async () => {
@@ -430,14 +471,23 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		expect(loginAttemptData.error).toBe('LegacyAccountUnclaimed');
 
 		// Registering with the migrated email initiates claiming with CLAIM_PENDING and sends verification code
+		// without allowing unverified callers to overwrite the legacy customer's profile or inject addresses
 		const claimRes = await registerPost({
 			request: new Request('http://localhost/api/auth/register', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
-					name: 'Roger Bounds',
+					name: 'Tampered Name',
+					phone: '+44 0000 000000',
 					email: 'boundsfamily@btinternet.com',
-					password: 'NewSecurePassword123!'
+					password: 'NewSecurePassword123!',
+					address: {
+						line1: '99 Attacker Lane',
+						city: 'Nowhere',
+						postcode: 'ZZ1 1ZZ',
+						countryCode: 'GB',
+						countryName: 'United Kingdom'
+					}
 				})
 			}),
 			cookies: { set: () => {} },
@@ -446,8 +496,13 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		expect(claimRes.status).toBe(201);
 		const claimData = await claimRes.json();
 		expect(claimData.customer.id).toBe('cust_7e45076d');
+		expect(claimData.customer.name).toBe('Roger Bounds');
+		expect(claimData.customer.phone).toBeNull();
 		expect(claimData.customer.invoiceApproved).toBe(true);
 		expect(claimData.customer.emailVerified).toBe(false);
+		expect(
+			getDb().select().from(customerAddresses).where(eq(customerAddresses.customerId, 'cust_7e45076d')).all()
+		).toHaveLength(0);
 
 		// Before verification code is confirmed, login is still blocked
 		const loginBeforeVerify = await loginPost({
@@ -561,8 +616,10 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		expect(() => ImageStore.storeImage(svgBytes, 'text/html')).toThrow(/Unsupported or unsafe image MIME type/);
 
 		const validBytes = new TextEncoder().encode('valid image bytes');
-		const stored = ImageStore.storeImage(validBytes, 'image/jpeg');
+		const stored = ImageStore.storeImage(validBytes, 'IMAGE/JPEG; charset=utf-8');
 		expect(stored.sha256Hash).toMatch(/^[0-9a-f]{64}$/i);
+		expect(stored.mimeType).toBe('image/jpeg');
+		expect(ImageStore.getImage(stored.sha256Hash)?.mimeType).toBe('image/jpeg');
 
 		expect(ImageStore.getImage('../etc/passwd')).toBeNull();
 		expect(ImageStore.getImage('not-a-hash')).toBeNull();

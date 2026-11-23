@@ -139,7 +139,7 @@ describe('OCF Migration Normalizer, Importer & Inquiry Auth Guards', () => {
 		} as any);
 		expect(unverifiedRes.status).toBe(403);
 
-		// Verified customer can place 3 holds, 4th is blocked with 429
+		// Verified & invoice-approved customer can place 3 holds, 4th is blocked with 429
 		const verifiedCustomer = {
 			id: 'cust_verified_limit',
 			email: 'limit@example.com',
@@ -149,7 +149,7 @@ describe('OCF Migration Normalizer, Importer & Inquiry Auth Guards', () => {
 			status: 'ACTIVE' as const,
 			invoiceRequested: false,
 			invoiceRequestedAt: null,
-			invoiceApproved: false,
+			invoiceApproved: true,
 			createdAt: now,
 			updatedAt: now
 		};

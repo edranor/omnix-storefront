@@ -47,7 +47,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		storefrontListingId: string;
 		inventoryItemId: string;
 		uniqueSlug: string;
-		listingStatus: 'ACTIVE' | 'SOLD' | 'ENDED';
+		listingStatus: 'ACTIVE' | 'SOLD' | 'ENDED' | 'RESERVED' | 'QUEUED';
 		targetChannel: string;
 		channelResult: {
 			channel: string;
@@ -65,6 +65,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	const validOps: ValidOp[] = [];
 	const errors: Array<{ inventoryItemId?: string; error: string }> = [];
 	const assignedSlugs = new Set<string>();
+	const seenInventoryIds = new Set<string>();
 
 	for (const payload of batchItems) {
 		if (!payload.inventoryItemId || !payload.pricing || !payload.item?.title) {
@@ -74,6 +75,24 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			});
 			continue;
 		}
+
+		const askingPrice = Number(payload.pricing.askingPrice);
+		if (!Number.isFinite(askingPrice) || askingPrice < 0) {
+			errors.push({
+				inventoryItemId: payload.inventoryItemId,
+				error: 'Invalid pricing.askingPrice: expected a non-negative finite number'
+			});
+			continue;
+		}
+
+		if (seenInventoryIds.has(payload.inventoryItemId)) {
+			errors.push({
+				inventoryItemId: payload.inventoryItemId,
+				error: 'Duplicate inventoryItemId in batch payload'
+			});
+			continue;
+		}
+		seenInventoryIds.add(payload.inventoryItemId);
 
 		if (!payload.item.faceValueInscription) {
 			const inferred = getDisplayFaceValue(payload.item);
@@ -155,7 +174,8 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		}
 		assignedSlugs.add(uniqueSlug);
 
-		const listingStatus = (payload.status as 'ACTIVE' | 'SOLD' | 'ENDED') || 'ACTIVE';
+		const listingStatus =
+			(payload.status as 'ACTIVE' | 'SOLD' | 'ENDED' | 'RESERVED' | 'QUEUED') || 'ACTIVE';
 
 		validOps.push({
 			storefrontListingId,
@@ -165,7 +185,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			targetChannel,
 			channelResult,
 			sku,
-			askingPrice: Number(payload.pricing.askingPrice),
+			askingPrice,
 			currency: payload.pricing.currency || 'GBP',
 			pricingJson: JSON.stringify(payload.pricing),
 			itemJson: JSON.stringify(payload.item),

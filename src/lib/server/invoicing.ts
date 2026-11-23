@@ -20,7 +20,9 @@ function escapeHtml(raw: string | null | undefined): string {
 		.replace(/'/g, '&#39;');
 }
 
-export function generateOrderNumber(db = getDb()): string {
+export function generateOrderNumber(
+	db: Pick<ReturnType<typeof getDb>, 'select'> = getDb()
+): string {
 	const year = new Date().getUTCFullYear();
 	const prefix = `ORD-${year}-`;
 	const matchingOrders = db

@@ -252,33 +252,43 @@ export const DELETE: RequestHandler = async ({ request, platform, url }) => {
 		}
 	}
 
+	const { clearedOrdersCount, clearedCustomersCount } = db.transaction((tx) => {
+		if (purge) {
+			tx.delete(listings).run();
+			tx.delete(syncEvents).run();
+		} else {
+			tx.update(listings)
+				.set({
+					status: 'ENDED',
+					updatedAt: now
+				})
+				.run();
+		}
+
+		let ordersDeleted = 0;
+		if (purgeOrders) {
+			tx.delete(orderItems).run();
+			const delOrders = tx.delete(orders).run();
+			ordersDeleted = Number(delOrders.changes ?? 0);
+		}
+
+		let customersDeleted = 0;
+		if (purgeCustomers) {
+			tx.delete(customerAddresses).run();
+			tx.delete(customerSessions).run();
+			tx.delete(emailVerificationCodes).run();
+			const delCust = tx.delete(customers).run();
+			customersDeleted = Number(delCust.changes ?? 0);
+		}
+
+		return {
+			clearedOrdersCount: ordersDeleted,
+			clearedCustomersCount: customersDeleted
+		};
+	});
+
 	if (purge) {
-		db.delete(listings).run();
-		db.delete(syncEvents).run();
 		clearBackofficeHeartbeat(db);
-	} else {
-		db.update(listings)
-			.set({
-				status: 'ENDED',
-				updatedAt: now
-			})
-			.run();
-	}
-
-	let clearedOrdersCount = 0;
-	if (purgeOrders) {
-		db.delete(orderItems).run();
-		const delOrders = db.delete(orders).run();
-		clearedOrdersCount = Number(delOrders.changes ?? 0);
-	}
-
-	let clearedCustomersCount = 0;
-	if (purgeCustomers) {
-		db.delete(customerAddresses).run();
-		db.delete(customerSessions).run();
-		db.delete(emailVerificationCodes).run();
-		const delCust = db.delete(customers).run();
-		clearedCustomersCount = Number(delCust.changes ?? 0);
 	}
 
 	invalidateCatalogCache();

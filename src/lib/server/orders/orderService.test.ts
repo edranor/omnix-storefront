@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { getDb, resetDbForTesting } from '$lib/server/db';
-import { listings, orderItems, orders, syncEvents } from '$lib/server/db/schema';
+import { customers, listings, orderItems, orders, syncEvents } from '$lib/server/db/schema';
+import { hashPassword, toSafeCustomer } from '$lib/server/auth/customerAuth';
+import { POST as checkoutPost } from '../../../routes/api/checkout/+server';
 import { POST as inquiriesPost } from '../../../routes/api/inquiries/+server';
 import { createOrderAtomically, OrderConflictError } from './orderService';
 
@@ -190,5 +192,107 @@ describe('OrderService & Atomic Purchase Hold Regression Tests', () => {
 				skipListingReservation: false
 			})
 		).rejects.toThrow(OrderConflictError);
+	});
+
+	it('preserves existing CHECKOUT_LOCK when a subsequent checkout fails validation, and replaces it atomically on valid retry', async () => {
+		const db = getDb();
+		const now = new Date().toISOString();
+		seedListing('lst_retry_1', 'inv_retry_1', 35, 'ACTIVE');
+		db.insert(customers)
+			.values({
+				id: 'cust_retry_1',
+				email: 'retry@example.com',
+				passwordHash: hashPassword('StrongPass123!'),
+				name: 'Retry Buyer',
+				emailVerified: true,
+				status: 'ACTIVE',
+				invoiceApproved: false,
+				createdAt: now,
+				updatedAt: now
+			})
+			.run();
+		const customer = toSafeCustomer(
+			db.select().from(customers).where(eq(customers.id, 'cust_retry_1')).get()!
+		);
+
+		// 1. Create initial CHECKOUT_LOCK
+		const firstRes = await checkoutPost({
+			request: new Request('http://localhost/api/checkout', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					inventoryItemIds: ['inv_retry_1'],
+					newAddress: {
+						recipientName: 'Retry Buyer',
+						line1: '1 High St',
+						city: 'London',
+						postcode: 'SW1A 1AA',
+						countryCode: 'GB',
+						countryName: 'United Kingdom'
+					},
+					shippingOptionId: 'uk_1st',
+					paymentMethod: 'PAYPAL',
+					termsAccepted: true
+				})
+			}),
+			locals: { customer }
+		} as any);
+		expect(firstRes.status).toBe(201);
+		const firstOrder = (await firstRes.json()).order;
+
+		// 2. Subsequent invalid checkout (invalid shipping option for US) must NOT cancel firstOrder
+		const badRes = await checkoutPost({
+			request: new Request('http://localhost/api/checkout', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					inventoryItemIds: ['inv_retry_1'],
+					newAddress: {
+						recipientName: 'Retry Buyer',
+						line1: '350 5th Ave',
+						city: 'New York',
+						postcode: '10118',
+						countryCode: 'US',
+						countryName: 'United States'
+					},
+					shippingOptionId: 'uk_1st',
+					paymentMethod: 'PAYPAL',
+					termsAccepted: true
+				})
+			}),
+			locals: { customer }
+		} as any);
+		expect(badRes.status).toBe(400);
+		expect(db.select().from(orders).where(eq(orders.id, firstOrder.id)).get()?.status).toBe('CHECKOUT_LOCK');
+		expect(db.select().from(listings).where(eq(listings.id, 'lst_retry_1')).get()?.status).toBe('RESERVED');
+
+		// 3. Valid retry with same item atomically cancels firstOrder and creates a new CHECKOUT_LOCK
+		const retryRes = await checkoutPost({
+			request: new Request('http://localhost/api/checkout', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					inventoryItemIds: ['inv_retry_1'],
+					newAddress: {
+						recipientName: 'Retry Buyer',
+						line1: '1 High St',
+						city: 'London',
+						postcode: 'SW1A 1AA',
+						countryCode: 'GB',
+						countryName: 'United Kingdom'
+					},
+					shippingOptionId: 'uk_signed',
+					paymentMethod: 'PAYPAL',
+					termsAccepted: true
+				})
+			}),
+			locals: { customer }
+		} as any);
+		expect(retryRes.status).toBe(201);
+		const secondOrder = (await retryRes.json()).order;
+		expect(secondOrder.orderNumber).not.toBe(firstOrder.orderNumber);
+		expect(db.select().from(orders).where(eq(orders.id, firstOrder.id)).get()?.status).toBe('CANCELLED');
+		expect(db.select().from(orders).where(eq(orders.id, secondOrder.id)).get()?.status).toBe('CHECKOUT_LOCK');
+		expect(db.select().from(listings).where(eq(listings.id, 'lst_retry_1')).get()?.status).toBe('RESERVED');
 	});
 });

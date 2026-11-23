@@ -10,7 +10,7 @@ export interface SlidingWindowRateLimiterOptions {
  * In-memory sliding-window rate limiter with automatic stale-entry pruning.
  */
 export class SlidingWindowRateLimiter {
-	private readonly buckets = new Map<string, number[]>();
+	private readonly buckets = new Map<string, { timestamps: number[]; windowMs: number }>();
 	private readonly pruneThreshold: number;
 	private readonly bypassInTestEnv: boolean;
 	private readonly nowFn: () => number;
@@ -32,24 +32,26 @@ export class SlidingWindowRateLimiter {
 
 		const now = this.nowFn();
 		if (this.buckets.size > this.pruneThreshold) {
-			for (const [k, timestamps] of this.buckets.entries()) {
-				const valid = timestamps.filter((ts) => now - ts < windowMs);
+			for (const [k, entry] of this.buckets.entries()) {
+				const valid = entry.timestamps.filter((ts) => now - ts < entry.windowMs);
 				if (valid.length === 0) {
 					this.buckets.delete(k);
 				} else {
-					this.buckets.set(k, valid);
+					this.buckets.set(k, { timestamps: valid, windowMs: entry.windowMs });
 				}
 			}
 		}
 
-		const recent = (this.buckets.get(key) || []).filter((ts) => now - ts < windowMs);
+		const existing = this.buckets.get(key);
+		const recent = (existing?.timestamps || []).filter((ts) => now - ts < windowMs);
+		const effectiveWindowMs = Math.max(existing?.windowMs ?? 0, windowMs);
 		if (recent.length >= maxAttempts) {
-			this.buckets.set(key, recent);
+			this.buckets.set(key, { timestamps: recent, windowMs: effectiveWindowMs });
 			return false;
 		}
 
 		recent.push(now);
-		this.buckets.set(key, recent);
+		this.buckets.set(key, { timestamps: recent, windowMs: effectiveWindowMs });
 		return true;
 	}
 

@@ -424,40 +424,53 @@ export function expireStaleCheckoutLocks(): number {
 		)
 		.all();
 
+	let expiredCount = 0;
 	for (const ord of expiredOrders) {
-		const items = db
-			.select()
-			.from(orderItems)
-			.where(eq(orderItems.orderId, ord.id))
-			.all();
-
-		for (const item of items) {
-			releaseListingIfNoOtherActiveOrder(db, item.inventoryItemId, ord.id, nowIso);
-		}
-
-		db.update(orders)
-			.set({ status: 'CANCELLED', updatedAt: nowIso })
-			.where(eq(orders.id, ord.id))
-			.run();
-
-		if (ord.status === 'CHECKOUT_LOCK') {
-			const cust = db
-				.select()
-				.from(customers)
-				.where(eq(customers.id, ord.customerId))
-				.get();
-			if (cust) {
-				db.update(customers)
-					.set({
-						abandonedLocksCount: (cust.abandonedLocksCount || 0) + 1,
-						lastAbandonedLockAt: nowIso,
-						updatedAt: nowIso
-					})
-					.where(eq(customers.id, cust.id))
-					.run();
+		const cancelled = db.transaction((tx) => {
+			const updated = tx
+				.update(orders)
+				.set({ status: 'CANCELLED', updatedAt: nowIso })
+				.where(and(eq(orders.id, ord.id), eq(orders.status, ord.status)))
+				.run();
+			if (updated.changes === 0) {
+				return false;
 			}
+
+			const items = tx
+				.select()
+				.from(orderItems)
+				.where(eq(orderItems.orderId, ord.id))
+				.all();
+
+			for (const item of items) {
+				releaseListingIfNoOtherActiveOrder(tx, item.inventoryItemId, ord.id, nowIso);
+			}
+
+			if (ord.status === 'CHECKOUT_LOCK') {
+				const cust = tx
+					.select()
+					.from(customers)
+					.where(eq(customers.id, ord.customerId))
+					.get();
+				if (cust) {
+					tx.update(customers)
+						.set({
+							abandonedLocksCount: (cust.abandonedLocksCount || 0) + 1,
+							lastAbandonedLockAt: nowIso,
+							updatedAt: nowIso
+						})
+						.where(eq(customers.id, cust.id))
+						.run();
+				}
+			}
+
+			return true;
+		});
+
+		if (cancelled) {
+			expiredCount++;
 		}
 	}
 
-	return expiredOrders.length;
+	return expiredCount;
 }

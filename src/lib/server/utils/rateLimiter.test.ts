@@ -52,4 +52,26 @@ describe('SlidingWindowRateLimiter', () => {
 		expect(limiter.check('k4', 5, 1_000)).toBe(true);
 		expect(limiter.size).toBe(1);
 	});
+
+	it('respects each bucket own windowMs when pruning is triggered by a shorter-window check', () => {
+		let now = 10_000;
+		const limiter = new SlidingWindowRateLimiter({
+			bypassInTestEnv: false,
+			pruneThreshold: 1,
+			nowFn: () => now
+		});
+
+		// Long 60s bucket with max 1 attempt
+		expect(limiter.check('long:key', 1, 60_000)).toBe(true);
+		// Short 1s bucket so size > pruneThreshold (2 > 1)
+		expect(limiter.check('short:key', 5, 1_000)).toBe(true);
+
+		// Advance 5s (past short window, still well inside long 60s window)
+		now += 5_000;
+		// Trigger pruning using a 1s window check
+		expect(limiter.check('other:short', 5, 1_000)).toBe(true);
+
+		// Long bucket must NOT have been prematurely evicted
+		expect(limiter.check('long:key', 1, 60_000)).toBe(false);
+	});
 });

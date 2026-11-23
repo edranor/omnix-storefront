@@ -77,7 +77,8 @@ async function getAccessToken(): Promise<string> {
 			Authorization: `Basic ${credentials}`,
 			'Content-Type': 'application/x-www-form-urlencoded'
 		},
-		body: 'grant_type=client_credentials'
+		body: 'grant_type=client_credentials',
+		signal: AbortSignal.timeout(15_000)
 	});
 
 	if (!res.ok) {
@@ -135,7 +136,8 @@ export async function createPayPalOrder(params: CreateOrderParams): Promise<{ id
 			Authorization: `Bearer ${token}`,
 			'Content-Type': 'application/json'
 		},
-		body: JSON.stringify(payload)
+		body: JSON.stringify(payload),
+		signal: AbortSignal.timeout(15_000)
 	});
 
 	if (!res.ok) {
@@ -171,7 +173,8 @@ export async function capturePayPalOrder(paypalOrderId: string): Promise<Capture
 		headers: {
 			Authorization: `Bearer ${token}`,
 			'Content-Type': 'application/json'
-		}
+		},
+		signal: AbortSignal.timeout(15_000)
 	});
 
 	if (!res.ok) {

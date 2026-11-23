@@ -4,7 +4,6 @@ import { and, count, eq, or } from 'drizzle-orm';
 import { ShowcaseAdapter } from '$lib/server/adapters/ShowcaseAdapter';
 import { DEFAULT_PAYMENT_METHODS, getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import { orders } from '$lib/server/db/schema';
-import { generateOrderNumber } from '$lib/server/invoicing';
 import {
 	calculateOrderPricing,
 	createOrderAtomically,
@@ -63,6 +62,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		termsAccepted?: boolean;
 		inquiryType?: 'PURCHASE' | 'QUESTION' | string;
 		shippingZone?: string;
+		countryCode?: string;
 		agreedPrice?: number;
 		postageAmount?: number;
 		paymentMethod?: string;
@@ -199,9 +199,12 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	}
 
 	if (isPurchase) {
-		if (locals?.customer?.status === 'BLOCKED') {
+		if (locals?.customer && !locals.customer.invoiceApproved) {
 			return json(
-				{ error: 'Forbidden', message: 'Your account is not permitted to place purchase holds.' },
+				{
+					error: 'Forbidden',
+					message: 'Pay by Invoice / reserve holds require approval on your customer account.'
+				},
 				{ status: 403 }
 			);
 		}
@@ -265,6 +268,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		let resolvedListings;
 		let pricing;
 		const requestedShippingZone = (body.shippingZone || 'uk_1st').trim();
+		const explicitCountryCode = body.countryCode?.trim().toUpperCase();
 		try {
 			const resolved = resolveAndValidateActiveListings(db, targetItemIds);
 			resolvedListings = resolved.resolvedListings;
@@ -273,12 +277,12 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 				subtotalAmount: resolved.subtotalAmount,
 				currency: resolved.currency,
 				shippingAddress: {
-					countryCode: 'GB',
+					countryCode: explicitCountryCode || 'GB',
 					countryName: postalAddress,
 					postcode: ''
 				},
 				requestedShippingOptionId: requestedShippingZone,
-				requireValidShippingOption: false
+				requireValidShippingOption: Boolean(explicitCountryCode)
 			});
 		} catch (err) {
 			if (err instanceof OrderNotFoundError) {
@@ -297,7 +301,6 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		const nowIso = new Date().toISOString();
 		const lockExpiresAt = new Date(Date.now() + holdDurationDays * 24 * 60 * 60 * 1000).toISOString();
 		const orderId = `ord_${createUlid()}`;
-		const orderNumber = generateOrderNumber(db);
 		const eventId = `evt_${createUlid()}`;
 		const customerId =
 			locals?.customer?.id ||
@@ -334,10 +337,10 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 			...(bundleSummary ? { bundleItems: bundleSummary } : {})
 		};
 
+		let orderNumber: string;
 		try {
-			await createOrderAtomically(db, {
+			const created = await createOrderAtomically(db, {
 				orderId,
-				orderNumber,
 				customerId,
 				customerEmail: senderEmail,
 				customerName: senderName,
@@ -366,6 +369,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 					payloadJson: JSON.stringify({ inquiryDetails })
 				}
 			});
+			orderNumber = created.orderNumber;
 		} catch (err: any) {
 			if (err instanceof OrderConflictError) {
 				return json({ error: 'Conflict', message: err.message }, { status: 409 });

@@ -1,12 +1,9 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
-import {
-	expireStaleCheckoutLocks,
-	releaseListingIfNoOtherActiveOrder
-} from '$lib/server/auth/customerAuth';
+import { expireStaleCheckoutLocks } from '$lib/server/auth/customerAuth';
 import { DEFAULT_PAYMENT_METHODS, getDb, getStorefrontConfigPayload } from '$lib/server/db';
-import { customerAddresses, customers, orderItems, orders } from '$lib/server/db/schema';
-import { generateOrderNumber, sendCommercialInvoiceEmail } from '$lib/server/invoicing';
+import { customerAddresses, customers } from '$lib/server/db/schema';
+import { sendCommercialInvoiceEmail } from '$lib/server/invoicing';
 import { clearCheckoutPresence } from '$lib/server/metrics';
 import {
 	calculateOrderPricing,
@@ -232,41 +229,17 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		);
 	}
 
-	// Enforce 1 active CHECKOUT_LOCK per customer: release any existing CHECKOUT_LOCK by this customer first
 	const now = new Date();
 	const nowIso = now.toISOString();
-	const existingLocks = db
-		.select()
-		.from(orders)
-		.where(
-			and(
-				eq(orders.customerId, customerRow.id),
-				eq(orders.status, 'CHECKOUT_LOCK')
-			)
-		)
-		.all();
-
-	for (const prevLock of existingLocks) {
-		const prevItems = db
-			.select()
-			.from(orderItems)
-			.where(eq(orderItems.orderId, prevLock.id))
-			.all();
-		for (const pi of prevItems) {
-			releaseListingIfNoOtherActiveOrder(db, pi.inventoryItemId, prevLock.id, nowIso);
-		}
-		db.update(orders)
-			.set({ status: 'CANCELLED', updatedAt: nowIso })
-			.where(eq(orders.id, prevLock.id))
-			.run();
-	}
 
 	let resolvedListings;
 	let subtotalAmount;
 	let currency;
 	let pricing;
 	try {
-		const resolved = resolveAndValidateActiveListings(db, rawItemIds);
+		const resolved = resolveAndValidateActiveListings(db, rawItemIds, {
+			allowReservedByCustomerId: customerRow.id
+		});
 		resolvedListings = resolved.resolvedListings;
 		subtotalAmount = resolved.subtotalAmount;
 		currency = resolved.currency;
@@ -292,7 +265,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const orderId = `ord_${createUlid()}`;
-	const orderNumber = generateOrderNumber(db);
 	const isInvoiceOrder = paymentMethod === 'INVOICE';
 	const orderStatus = isInvoiceOrder ? 'AWAITING_PAYMENT' : 'CHECKOUT_LOCK';
 	const lockExpiresAt = isInvoiceOrder
@@ -318,10 +290,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		.filter(Boolean)
 		.join(', ');
 
+	let orderNumber: string;
 	try {
-		await createOrderAtomically(db, {
+		const created = await createOrderAtomically(db, {
 			orderId,
-			orderNumber,
 			customerId: customerRow.id,
 			customerEmail: customerRow.email,
 			customerName: customerRow.name,
@@ -342,8 +314,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			expiresAt: lockExpiresAt,
 			nowIso,
 			skipListingReservation: inAbandonmentCooldown,
+			releaseCustomerCheckoutLocks: true,
 			syncEvent: isInvoiceOrder
-				? {
+				? (generatedOrderNumber) => ({
 						eventId: `evt_${createUlid()}`,
 						type: 'INQUIRY_RECEIVED',
 						inventoryItemId: resolvedListings[0].inventoryItemId,
@@ -351,13 +324,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 						payloadJson: JSON.stringify({
 							inquiryDetails: {
 								orderId,
-								orderNumber,
+								orderNumber: generatedOrderNumber,
 								customerId: customerRow.id,
 								senderName: customerRow.name,
 								senderEmail: customerRow.email,
 								message:
 									body.customerNote?.trim() ||
-									`Invoice Order ${orderNumber} (${resolvedListings.length} item(s)). Shipping: ${pricing.shippingLabel} (£${pricing.shippingAmount.toFixed(2)}). Total: £${pricing.totalAmount.toFixed(2)}.`,
+									`Invoice Order ${generatedOrderNumber} (${resolvedListings.length} item(s)). Shipping: ${pricing.shippingLabel} (£${pricing.shippingAmount.toFixed(2)}). Total: £${pricing.totalAmount.toFixed(2)}.`,
 								termsAccepted: true,
 								inquiryType: 'PURCHASE',
 								shippingZone: pricing.shippingOptionId,
@@ -376,9 +349,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 								}))
 							}
 						})
-					}
+					})
 				: undefined
 		});
+		orderNumber = created.orderNumber;
 	} catch (err: any) {
 		console.error('[Checkout Error]', err);
 		if (err instanceof OrderConflictError) {

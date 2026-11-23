@@ -85,7 +85,7 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 		updateFields.invoiceSentAt = nowIso;
 	}
 	if (body.trackingNumber !== undefined) {
-		updateFields.trackingNumber = body.trackingNumber;
+		updateFields.trackingNumber = body.trackingNumber ? body.trackingNumber.trim() : null;
 	}
 	if (body.trackingCarrier !== undefined) {
 		updateFields.trackingCarrier = body.trackingCarrier ? body.trackingCarrier.trim() : null;

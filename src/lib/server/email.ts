@@ -181,7 +181,7 @@ export async function sendTransactionalEmail(params: {
 
 	// Dispatch via SMTP if configured
 	const smtpConfig = resolveSmtpConfig();
-	if (smtpConfig && process.env.NODE_ENV !== 'test') {
+	if (smtpConfig && !isTestEnvironment()) {
 		try {
 			const transporter = nodemailer.createTransport({
 				host: smtpConfig.host,
@@ -223,7 +223,8 @@ export async function sendTransactionalEmail(params: {
 						? { Authorization: `Bearer ${process.env.SMTP_WEBHOOK_SECRET}` }
 						: {})
 				},
-				body: JSON.stringify(entry)
+				body: JSON.stringify(entry),
+				signal: AbortSignal.timeout(10_000)
 			});
 			if (!res.ok) {
 				throw new Error(`Webhook HTTP ${res.status}`);

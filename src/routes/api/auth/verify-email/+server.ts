@@ -60,6 +60,10 @@ export const POST: RequestHandler = async ({ request, locals, cookies, getClient
 		return json({ error: 'Not Found', message: 'Account not found.' }, { status: 404 });
 	}
 
+	if (customerRow.status === 'BLOCKED') {
+		return json({ error: 'Forbidden', message: 'This account is blocked.' }, { status: 403 });
+	}
+
 	if (!locals.customer || locals.customer.id !== customerRow.id) {
 		const session = createCustomerSession(customerRow.id);
 		cookies.set(SESSION_COOKIE_NAME, session.token, {

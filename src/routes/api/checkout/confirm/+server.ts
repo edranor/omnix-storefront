@@ -212,6 +212,17 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	try {
 		db.transaction((tx) => {
+			for (const item of items) {
+				const currentListing = tx
+					.select({ status: listings.status })
+					.from(listings)
+					.where(eq(listings.inventoryItemId, item.inventoryItemId))
+					.get();
+				if (currentListing && currentListing.status === 'SOLD') {
+					throw new Error(`ITEM_ALREADY_SOLD:${item.title}`);
+				}
+			}
+
 			const updated = tx
 				.update(orders)
 				.set({
@@ -284,6 +295,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			.run();
 		});
 	} catch (err: any) {
+		if (err instanceof Error && err.message.startsWith('ITEM_ALREADY_SOLD:')) {
+			const soldTitle = err.message.slice('ITEM_ALREADY_SOLD:'.length);
+			if (body.paypalOrderId) {
+				console.error(
+					`[Payment Conflict] PayPal capture ${paymentRef} succeeded for order ${orderRow.id} but item "${soldTitle}" was already SOLD; manual refund required.`
+				);
+			}
+			return json(
+				{ error: 'Conflict', message: `Item "${soldTitle}" has already been sold.` },
+				{ status: 409 }
+			);
+		}
 		if (err instanceof Error && err.message === 'ORDER_STATE_CHANGED') {
 			return json(
 				{ error: 'Conflict', message: 'Order status changed concurrently; please refresh.' },

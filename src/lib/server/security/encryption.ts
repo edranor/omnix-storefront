@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import { isTestEnvironment } from '../utils/runtimeEnv';
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12; // Standard 96-bit IV for AES-GCM
@@ -26,7 +27,7 @@ function getPrimarySecret(): string {
 		!dedicated &&
 		!warnedMissingSecretKey &&
 		process.env.NODE_ENV === 'production' &&
-		process.env.VITEST !== 'true'
+		!isTestEnvironment()
 	) {
 		warnedMissingSecretKey = true;
 		console.warn(

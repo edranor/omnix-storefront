@@ -28,7 +28,7 @@
 		sku?: string;
 		itemPrice?: number;
 		currency?: string;
-		customer?: { id: string; email: string; name: string; emailVerified: boolean } | null;
+		customer?: { id: string; email: string; name: string; emailVerified: boolean; invoiceApproved?: boolean } | null;
 		shippingRates?: ShippingRateConfig;
 		requireTermsAck: boolean;
 		bundleItems?: BundleSelectionItem[];
@@ -403,11 +403,13 @@
 						</button>
 					</div>
 				{/if}
-			{:else if mode === 'QUESTION' && (!effectiveCustomer || !effectiveCustomer.emailVerified)}
+			{:else if !effectiveCustomer || !effectiveCustomer.emailVerified}
 				<div class="mt-5 rounded-xl border border-store-chip-border bg-store-chip-bg/70 p-5 text-xs text-store-header-text">
 					<div class="font-bold text-sm">Verified User Account Required</div>
 					<p class="mt-1.5 leading-relaxed text-stone-600">
-						To protect the store against automated spam, please sign in with your verified User Account before sending an enquiry about this item.
+						{mode === 'PURCHASE'
+							? 'Please sign in with your verified User Account before placing a purchase hold.'
+							: 'To protect the store against automated spam, please sign in with your verified User Account before sending an enquiry about this item.'}
 					</p>
 					<div class="mt-4 flex gap-3">
 						<a
@@ -423,6 +425,27 @@
 						>
 							Cancel
 						</button>
+					</div>
+				</div>
+			{:else if mode === 'PURCHASE' && !effectiveCustomer.invoiceApproved}
+				<div class="mt-5 rounded-xl border border-amber-200 bg-amber-50/90 p-5 text-xs text-amber-950">
+					<div class="font-bold text-sm">Invoice Approval Required for Direct Holds</div>
+					<p class="mt-1.5 leading-relaxed text-stone-700">
+						Offline reserve holds require Pay by Invoice approval on your account. You can check out immediately online or request Invoice approval from your account page.
+					</p>
+					<div class="mt-4 flex flex-wrap gap-3">
+						<a
+							href="/checkout"
+							class="rounded-lg bg-store-accent px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-store-accent-dark"
+						>
+							Proceed to Checkout →
+						</a>
+						<a
+							href="/account"
+							class="rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+						>
+							Manage Account
+						</a>
 					</div>
 				</div>
 			{:else if mode === 'PURCHASE'}

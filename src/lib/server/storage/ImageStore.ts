@@ -67,7 +67,7 @@ export class ImageStore {
 		const now = new Date().toISOString();
 
 		if (isTestMode()) {
-			memoryBlobs.set(computedHash, { data: bytes, mimeType });
+			memoryBlobs.set(computedHash, { data: bytes, mimeType: cleanMimeType });
 		} else {
 			const dir = join(getStorageDir(), computedHash.slice(0, 2));
 			mkdirSync(dir, { recursive: true });
@@ -85,7 +85,7 @@ export class ImageStore {
 			db.insert(images)
 				.values({
 					sha256Hash: computedHash,
-					mimeType,
+					mimeType: cleanMimeType,
 					sizeBytes: bytes.byteLength,
 					storageKey,
 					createdAt: now
@@ -97,7 +97,7 @@ export class ImageStore {
 		return {
 			sha256Hash: computedHash,
 			sizeBytes: bytes.byteLength,
-			mimeType,
+			mimeType: cleanMimeType,
 			storageKey
 		};
 	}

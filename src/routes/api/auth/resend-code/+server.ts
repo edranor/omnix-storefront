@@ -39,22 +39,21 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 
 	const db = getDb();
 	const customerRow = db.select().from(customers).where(eq(customers.email, email)).get();
-	if (!customerRow) {
-		return json({ success: true, message: 'If an account exists, a verification code has been sent.' });
+	let code: string | null = null;
+	if (customerRow && customerRow.status !== 'BLOCKED' && !customerRow.emailVerified) {
+		code = issueEmailVerificationCode(customerRow.id, email, 'VERIFY_EMAIL');
+		const config = getStorefrontConfigPayload(db);
+		await sendTransactionalEmail({
+			to: email,
+			subject: `${config.branding.storeName} — Your verification code`,
+			text: `Hello ${customerRow.name},\n\nYour 6-digit verification code is: ${code}\n\nThis code is valid for 15 minutes.\n\nBest regards,\n${config.branding.storeName}`,
+			verificationCode: code
+		});
 	}
-
-	const code = issueEmailVerificationCode(customerRow.id, email, 'VERIFY_EMAIL');
-	const config = getStorefrontConfigPayload(db);
-	await sendTransactionalEmail({
-		to: email,
-		subject: `${config.branding.storeName} — Your verification code`,
-		text: `Hello ${customerRow.name},\n\nYour 6-digit verification code is: ${code}\n\nThis code is valid for 15 minutes.\n\nBest regards,\n${config.branding.storeName}`,
-		verificationCode: code
-	});
 
 	return json({
 		success: true,
-		message: 'A new 6-digit verification code has been sent to your email.',
-		...(isDevEmailPreviewEnabled() ? { devVerificationCode: code } : {})
+		message: 'If an unverified account matches that email address, a verification code has been sent.',
+		...(isDevEmailPreviewEnabled() && code ? { devVerificationCode: code } : {})
 	});
 };
