@@ -6,7 +6,7 @@
 	import { formatCollectorNote, getDisplayCollectorNote, getDisplayFaceValue, formatNumismaticTitle } from '$lib/utils/numismatics';
 	import { sanitizeUrl } from '$lib/utils/markdown';
 	import { getCountryFlagUrl } from '$lib/utils/countryFlags';
-	import { bundleStore, bundleCheckoutModalOpen } from '$lib/stores/bundleStore';
+	import { bundleStore } from '$lib/stores/bundleStore';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 

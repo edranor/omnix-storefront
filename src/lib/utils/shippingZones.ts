@@ -6,6 +6,8 @@ export interface ShippingOptionLike {
 	amount: number;
 }
 
+const UK_COUNTRY_CODES = new Set(['GB', 'UK', 'IM', 'JE', 'GG']);
+
 /**
  * Filters configured shipping options to those applicable for a destination ISO country code.
  * Falls back to returning all options if no zone-specific options match.
@@ -19,7 +21,7 @@ export function filterShippingOptionsForCountry<T extends ShippingOptionLike>(
 	const filtered = options.filter((opt) => {
 		const idLow = opt.id.toLowerCase();
 		const lblLow = opt.label.toLowerCase();
-		if (cc === 'GB' || cc === 'UK') {
+		if (UK_COUNTRY_CODES.has(cc)) {
 			return (
 				idLow.includes('uk') ||
 				lblLow.includes('uk') ||

@@ -3,12 +3,11 @@ import { DEFAULT_SHIPPING_RATE_OPTIONS } from '$lib/server/plugins/types';
 import { filterShippingOptionsForCountry } from './shippingZones';
 
 describe('filterShippingOptionsForCountry', () => {
-	it('returns UK options for GB and UK', () => {
-		const gb = filterShippingOptionsForCountry(DEFAULT_SHIPPING_RATE_OPTIONS, 'GB');
-		expect(gb.map((o) => o.id)).toEqual(['uk_1st', 'uk_signed']);
-
-		const uk = filterShippingOptionsForCountry(DEFAULT_SHIPPING_RATE_OPTIONS, 'uk');
-		expect(uk.map((o) => o.id)).toEqual(['uk_1st', 'uk_signed']);
+	it('returns UK options for GB, UK, and Crown Dependencies (IM, JE, GG)', () => {
+		for (const code of ['GB', 'uk', 'IM', 'JE', 'GG']) {
+			const res = filterShippingOptionsForCountry(DEFAULT_SHIPPING_RATE_OPTIONS, code);
+			expect(res.map((o) => o.id)).toEqual(['uk_1st', 'uk_signed']);
+		}
 	});
 
 	it('returns Europe options for European country codes', () => {
