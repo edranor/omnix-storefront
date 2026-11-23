@@ -198,9 +198,10 @@ export function renderInvoiceEmailText(inv: CommercialInvoicePayload): string {
 		.join('\n');
 
 	const isPaid = inv.status === 'PAID' || inv.status === 'DISPATCHED';
+	const isCancelled = inv.status === 'CANCELLED';
 
 	let bankSection = '';
-	if (!isPaid) {
+	if (!isPaid && !isCancelled) {
 		bankSection = `
 BANK TRANSFER / REMITTANCE DETAILS FOR PAYMENT:
 ------------------------------------------------------------
@@ -246,6 +247,7 @@ If you have any questions, please contact ${inv.storeEmail}.
 export function renderInvoiceEmailHtml(inv: CommercialInvoicePayload): string {
 	const sym = inv.currency === 'GBP' ? '£' : inv.currency === 'EUR' ? '€' : '$';
 	const isPaid = inv.status === 'PAID' || inv.status === 'DISPATCHED';
+	const isCancelled = inv.status === 'CANCELLED';
 	const addrLines = [
 		inv.shippingAddress?.recipientName || inv.customerName,
 		inv.shippingAddress?.line1,
@@ -271,7 +273,7 @@ export function renderInvoiceEmailHtml(inv: CommercialInvoicePayload): string {
 		)
 		.join('');
 
-	const bankBox = !isPaid
+	const bankBox = !isPaid && !isCancelled
 		? `
 	<div style="margin-top: 24px; padding: 16px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px;">
 		<h3 style="margin: 0 0 10px 0; font-size: 13px; font-weight: 700; color: #166534; text-transform: uppercase; letter-spacing: 0.5px;">

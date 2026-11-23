@@ -54,10 +54,11 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \
     DATABASE_URL=/app/data/omnix-storefront.db \
-    IMAGE_STORAGE_DIR=/app/data/images
+    IMAGE_STORAGE_DIR=/app/data/images \
+    BACKUP_VAULT_DIR=/app/data/backup-vault
 
 # Prepare persistent data directory with permissions for node user
-RUN mkdir -p /app/data /app/data/images && chown -R node:node /app
+RUN mkdir -p /app/data /app/data/images /app/data/backup-vault && chown -R node:node /app
 
 # Copy production node_modules from prod-deps stage
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules

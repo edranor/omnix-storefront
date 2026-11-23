@@ -3,7 +3,6 @@
 	import { page } from '$app/state';
 	import { invalidateAll } from '$app/navigation';
 	import OmnixBadge from '$lib/components/OmnixBadge.svelte';
-	import OmnixLogo from '$lib/components/OmnixLogo.svelte';
 	import HeaderSearchBar from '$lib/components/HeaderSearchBar.svelte';
 	import InquiryModal from '$lib/components/InquiryModal.svelte';
 	import StickyBasketBar from '$lib/components/StickyBasketBar.svelte';
@@ -12,11 +11,8 @@
 
 	let { data, children } = $props();
 	const branding = $derived(data.storefront.branding);
-	const contact = $derived(data.storefront.contactPage);
 	const termsConfig = $derived(data.storefront.termsPage);
 	const shippingRates = $derived(data.storefront.shippingRates);
-	const categories = $derived(data.categories || []);
-	const countries = $derived(data.countries || []);
 
 	const bundleSubtotal = $derived(
 		$bundleStore.reduce((sum, item) => sum + Number(item.askingPrice || 0), 0)
@@ -96,11 +92,6 @@
 		};
 	});
 
-	function formatCurrency(amount: number, curr: string = 'GBP'): string {
-		const symbols: Record<string, string> = { GBP: '£', USD: '$', EUR: '€' };
-		const sym = symbols[curr] || `${curr} `;
-		return `${sym}${amount.toFixed(2)}`;
-	}
 	const PRESET_DEFAULT_ACCENTS: Record<string, string[]> = {
 		OMNIX_CLASSIC: ['#1976D2', '#041E49'],
 		DARK_VELVET: ['#1B4D3E', '#2E7D32'],
@@ -112,9 +103,11 @@
 		MODERN_SLATE: ['#334155', '#1E293B', '#64748B']
 	};
 
+	const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
 	const customAccentStyle = $derived.by(() => {
 		const rawHex = (branding.accentColorHex || '').trim();
-		if (!rawHex) return '';
+		if (!rawHex || !HEX_COLOR_RE.test(rawHex)) return '';
 		const upperHex = rawHex.toUpperCase();
 		const presetDefaults = PRESET_DEFAULT_ACCENTS[branding.themePreset] || [];
 		if (presetDefaults.includes(upperHex)) {

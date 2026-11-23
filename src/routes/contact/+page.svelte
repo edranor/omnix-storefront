@@ -6,8 +6,6 @@
 	const terms = $derived(data.storefront.termsPage);
 	const branding = $derived(data.storefront.branding);
 
-	let senderName = $state('');
-	let senderEmail = $state('');
 	let message = $state('');
 	let termsAccepted = $state(false);
 	let submitting = $state(false);
@@ -30,8 +28,6 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					inventoryItemId: null,
-					senderName,
-					senderEmail,
 					message,
 					termsAccepted
 				})
@@ -41,8 +37,6 @@
 				errorMsg = result.message || 'Unable to submit inquiry.';
 			} else {
 				submittedEventId = result.eventId;
-				senderName = '';
-				senderEmail = '';
 				message = '';
 			}
 		} catch {

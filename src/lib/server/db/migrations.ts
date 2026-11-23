@@ -240,6 +240,21 @@ const MIGRATIONS: SchemaMigration[] = [
 				'CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_payment_ref_unique ON orders(payment_reference) WHERE payment_reference IS NOT NULL'
 			);
 		}
+	},
+	{
+		version: 2,
+		name: 'add_secondary_query_indexes',
+		up: (sqlite) => {
+			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_listings_status_updated ON listings(status, updated_at)');
+			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id)');
+			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_orders_status_expires ON orders(status, expires_at)');
+			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id)');
+			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_order_items_inventory_item_id ON order_items(inventory_item_id)');
+			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_customer_addresses_customer_id ON customer_addresses(customer_id)');
+			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_customer_sessions_customer_id ON customer_sessions(customer_id)');
+			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_email_codes_email_purpose ON email_verification_codes(email, purpose)');
+			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_sync_events_ack_event_id ON sync_events(acknowledged_at, event_id)');
+		}
 	}
 ];
 

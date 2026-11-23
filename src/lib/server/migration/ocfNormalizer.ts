@@ -174,9 +174,15 @@ export function extractPrimaryImageHashFromItemJson(itemJson: string): string | 
 	try {
 		const parsed = JSON.parse(itemJson) as {
 			primaryImageHash?: string | null;
+			imageHashes?: Array<{ hash?: string | null }>;
 			images?: Array<{ hash?: string | null }>;
 		};
-		return parsed.primaryImageHash ?? parsed.images?.[0]?.hash ?? null;
+		return (
+			parsed.primaryImageHash ??
+			parsed.imageHashes?.[0]?.hash ??
+			parsed.images?.[0]?.hash ??
+			null
+		);
 	} catch {
 		return null;
 	}

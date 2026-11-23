@@ -179,5 +179,17 @@ describe('Storefront Tax & Shipping Plugin Engine (plugin_config)', () => {
 		);
 		expect(exportTax.taxAmount).toBe(0.0);
 		expect(exportTax.isTaxExempt).toBe(true);
+
+		const unknownCountryTax = await plugin.calculateTax(
+			{
+				items: [{ inventoryItemId: 'inv_1', title: 'Album', price: 50.0 }],
+				subtotal: 50.0,
+				shippingAddress: { countryCode: '', countryName: '', postcode: '' },
+				currency: 'GBP'
+			},
+			config
+		);
+		expect(unknownCountryTax.taxAmount).toBe(0.0);
+		expect(unknownCountryTax.isTaxExempt).toBe(true);
 	});
 });

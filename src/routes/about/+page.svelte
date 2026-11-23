@@ -4,7 +4,6 @@
 	let { data } = $props();
 	const about = $derived(data.storefront.aboutPage);
 	const branding = $derived(data.storefront.branding);
-	const contact = $derived(data.storefront.contactPage);
 </script>
 
 <svelte:head>

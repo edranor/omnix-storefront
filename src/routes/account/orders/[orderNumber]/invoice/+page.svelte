@@ -4,6 +4,7 @@
 	let { data } = $props();
 	const inv = $derived(data.invoice);
 	const isPaid = $derived(inv.status === 'PAID' || inv.status === 'DISPATCHED');
+	const isCancelled = $derived(inv.status === 'CANCELLED');
 
 	const addressLines = $derived(
 		[
@@ -183,7 +184,7 @@
 		</div>
 
 		<!-- Remittance Advice / Bank Transfer Details -->
-		{#if !isPaid}
+		{#if !isPaid && !isCancelled}
 			<div class="mt-8 rounded-xl border border-green-200 bg-green-50/70 p-5 text-xs text-green-950 print:bg-white print:border-stone-300">
 				<div class="flex items-center gap-2 font-bold text-green-900">
 					<svg class="h-4 w-4 text-green-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">

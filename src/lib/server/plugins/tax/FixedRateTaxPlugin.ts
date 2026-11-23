@@ -117,8 +117,7 @@ export class FixedRateTaxPlugin implements TaxPlugin<FixedRateTaxPluginConfig> {
 		if (
 			normalized.applyToCountries &&
 			normalized.applyToCountries.length > 0 &&
-			destCountry &&
-			!normalized.applyToCountries.includes(destCountry)
+			(!destCountry || !normalized.applyToCountries.includes(destCountry))
 		) {
 			return {
 				taxAmount: 0.0,

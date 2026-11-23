@@ -56,6 +56,21 @@ describe('Database Schema, Migrations, and Storefront Defaults', () => {
 			expect.arrayContaining(['tax_amount', 'tax_label', 'tracking_carrier'])
 		);
 
+		const indexRows = sqlite
+			.prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+			.all() as Array<{ name: string }>;
+		const indexNames = indexRows.map((r) => r.name);
+		expect(indexNames).toEqual(
+			expect.arrayContaining([
+				'idx_listings_status_updated',
+				'idx_orders_customer_id',
+				'idx_orders_status_expires',
+				'idx_order_items_order_id',
+				'idx_order_items_inventory_item_id',
+				'idx_sync_events_ack_event_id'
+			])
+		);
+
 		sqlite.close();
 	});
 

@@ -118,6 +118,8 @@
 				if (payload.paymentMethods) {
 					paymentMethods = payload.paymentMethods;
 				}
+			} else if (res.status === 403) {
+				errorMsg = payload.message || 'Please verify your email address to access your account.';
 			}
 		} finally {
 			loading = false;
@@ -478,12 +480,13 @@
 							{@const isExpanded = expandedOrderIds.has(ord.id)}
 							<div class="overflow-hidden rounded-xl border border-stone-200 transition-colors {isExpanded ? 'bg-stone-50/50' : 'bg-white'}">
 								<!-- Collapsed Summary Header Row -->
-								<button
-									type="button"
-									onclick={() => toggleOrderExpanded(ord.id)}
-									class="flex w-full items-center justify-between gap-3 p-4 text-left transition hover:bg-stone-50 cursor-pointer"
-								>
-									<div class="flex flex-wrap items-center gap-2.5">
+								<div class="flex w-full items-center justify-between gap-3 p-4 transition hover:bg-stone-50">
+									<button
+										type="button"
+										onclick={() => toggleOrderExpanded(ord.id)}
+										aria-expanded={isExpanded}
+										class="flex flex-1 flex-wrap items-center gap-2.5 text-left cursor-pointer"
+									>
 										<span class="font-mono text-sm font-bold text-store-header-text">{ord.orderNumber}</span>
 										<span class="text-xs text-stone-500">
 											{formatOrderDateTime(ord.createdAt)}
@@ -491,13 +494,13 @@
 										<span class="rounded-full border px-2.5 py-0.5 text-xs font-semibold {badge.classes}">
 											{badge.label}
 										</span>
-									</div>
+									</button>
 
 									<div class="flex items-center gap-3 shrink-0">
 										<a
 											href="/account/orders/{ord.orderNumber}/invoice"
 											target="_blank"
-											onclick={(e) => e.stopPropagation()}
+											rel="noopener noreferrer"
 											class="inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2.5 py-1 text-xs font-semibold text-stone-700 shadow-xs hover:border-stone-400 hover:bg-stone-50"
 										>
 											<svg class="h-3.5 w-3.5 text-stone-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -505,17 +508,25 @@
 											</svg>
 											Invoice
 										</a>
-										<span class="font-mono text-sm font-bold text-stone-900">{formatCurrency(ord.totalAmount, ord.currency)}</span>
-										<svg
-											class="h-4 w-4 text-stone-400 transition-transform duration-200 {isExpanded ? 'rotate-180 text-store-header-text' : ''}"
-											fill="none"
-											viewBox="0 0 24 24"
-											stroke="currentColor"
+										<button
+											type="button"
+											onclick={() => toggleOrderExpanded(ord.id)}
+											aria-label="Toggle order details"
+											aria-expanded={isExpanded}
+											class="inline-flex items-center gap-2 cursor-pointer"
 										>
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-										</svg>
+											<span class="font-mono text-sm font-bold text-stone-900">{formatCurrency(ord.totalAmount, ord.currency)}</span>
+											<svg
+												class="h-4 w-4 text-stone-400 transition-transform duration-200 {isExpanded ? 'rotate-180 text-store-header-text' : ''}"
+												fill="none"
+												viewBox="0 0 24 24"
+												stroke="currentColor"
+											>
+												<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+											</svg>
+										</button>
 									</div>
-								</button>
+								</div>
 
 								<!-- Expanded Order Details -->
 								{#if isExpanded}
@@ -552,6 +563,7 @@
 												<a
 													href="/account/orders/{ord.orderNumber}/invoice"
 													target="_blank"
+													rel="noopener noreferrer"
 													class="inline-flex items-center gap-1 font-semibold text-xs text-store-accent hover:underline"
 												>
 													View / Print Commercial Invoice →

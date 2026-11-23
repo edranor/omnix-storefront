@@ -662,7 +662,7 @@
 							/>
 							<span>
 								I have read and agree to the seller's
-								<a href="/terms" target="_blank" class="font-medium text-stone-800 underline hover:text-stone-600">
+								<a href="/terms" target="_blank" rel="noopener noreferrer" class="font-medium text-stone-800 underline hover:text-stone-600">
 									Terms &amp; Conditions
 								</a>.
 							</span>
@@ -768,7 +768,7 @@
 							/>
 							<span>
 								I have read and agree to the seller's
-								<a href="/terms" target="_blank" class="font-medium text-stone-800 underline hover:text-stone-600">
+								<a href="/terms" target="_blank" rel="noopener noreferrer" class="font-medium text-stone-800 underline hover:text-stone-600">
 									Terms &amp; Conditions
 								</a>.
 							</span>
