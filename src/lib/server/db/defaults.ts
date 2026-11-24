@@ -56,6 +56,15 @@ export interface EmailTemplatesConfig {
 	enquiryReplyBody?: string;
 }
 
+export interface StorefrontAnnouncementBanner {
+	enabled: boolean;
+	message: string;
+	style: 'INFO' | 'PROMO' | 'NOTICE' | string;
+	linkLabel?: string | null;
+	linkUrl?: string | null;
+	expiresAt?: string | null;
+}
+
 export interface StorefrontConfigPayload {
 	branding: {
 		storeName: string;
@@ -96,6 +105,7 @@ export interface StorefrontConfigPayload {
 	paymentMethods?: PaymentMethodConfig;
 	smtpConfig?: SmtpServerConfig;
 	emailTemplates?: EmailTemplatesConfig;
+	announcement?: StorefrontAnnouncementBanner | null;
 }
 
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfigPayload = {

@@ -27,6 +27,7 @@ import {
 	type EmailTemplatesConfig,
 	type PaymentMethodConfig,
 	type SmtpServerConfig,
+	type StorefrontAnnouncementBanner,
 	type StorefrontConfigPayload
 } from './defaults';
 export {
@@ -35,6 +36,7 @@ export {
 	type EmailTemplatesConfig,
 	type PaymentMethodConfig,
 	type SmtpServerConfig,
+	type StorefrontAnnouncementBanner,
 	type StorefrontConfigPayload
 };
 import { initializeDatabaseSchema, LATEST_SCHEMA_VERSION } from './migrations';
@@ -279,6 +281,22 @@ export function getStorefrontConfigPayload(
 				};
 			} catch {
 				return DEFAULT_STOREFRONT_CONFIG.emailTemplates;
+			}
+		})(),
+		announcement: (() => {
+			if (!row.announcementJson) return null;
+			try {
+				const parsed = JSON.parse(row.announcementJson) as Partial<StorefrontAnnouncementBanner>;
+				return {
+					enabled: Boolean(parsed.enabled),
+					message: typeof parsed.message === 'string' ? parsed.message : '',
+					style: typeof parsed.style === 'string' && parsed.style ? parsed.style : 'INFO',
+					linkLabel: typeof parsed.linkLabel === 'string' && parsed.linkLabel.trim() ? parsed.linkLabel.trim() : null,
+					linkUrl: typeof parsed.linkUrl === 'string' && parsed.linkUrl.trim() ? parsed.linkUrl.trim() : null,
+					expiresAt: typeof parsed.expiresAt === 'string' && parsed.expiresAt.trim() ? parsed.expiresAt.trim() : null
+				};
+			} catch {
+				return null;
 			}
 		})()
 	};

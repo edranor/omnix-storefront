@@ -5,6 +5,7 @@ import { getDb, resetDbForTesting } from '$lib/server/db';
 import { customerAddresses, customers, listings, orderItems, orders } from '$lib/server/db/schema';
 import { GET as ordersGet, PATCH as ordersPatch, POST as ordersPost } from './orders/+server';
 import { GET as customersGet } from './customers/+server';
+import { GET as storefrontGet, PUT as storefrontPut } from './storefront/+server';
 
 describe('Admin API v1 Orders & Customers Atomicity and Joins', () => {
 	beforeEach(() => {
@@ -248,5 +249,76 @@ describe('Admin API v1 Orders & Customers Atomicity and Joins', () => {
 		expect(custJson.customers[0].totalSpent).toBe(21.25);
 		expect(custJson.customers[1].addresses).toHaveLength(0);
 		expect(custJson.customers[1].orderCount).toBe(0);
+	});
+
+	it('PUT/GET /api/v1/storefront persists announcement banner and sanitizes unsafe linkUrl/expiresAt', async () => {
+		const token = getConfiguredApiKey();
+
+		const putRes = await storefrontPut({
+			request: new Request('http://localhost/api/v1/storefront', {
+				method: 'PUT',
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					announcement: {
+						enabled: true,
+						message: '10% off Victorian Silver this weekend!',
+						style: 'PROMO',
+						linkLabel: 'See Terms',
+						linkUrl: '/terms',
+						expiresAt: '2026-12-31'
+					}
+				})
+			})
+		} as any);
+		expect(putRes.status).toBe(200);
+		const putJson = await putRes.json();
+		expect(putJson.announcement).toEqual({
+			enabled: true,
+			message: '10% off Victorian Silver this weekend!',
+			style: 'PROMO',
+			linkLabel: 'See Terms',
+			linkUrl: '/terms',
+			expiresAt: '2026-12-31'
+		});
+
+		const unsafePutRes = await storefrontPut({
+			request: new Request('http://localhost/api/v1/storefront', {
+				method: 'PUT',
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					announcement: {
+						enabled: true,
+						message: 'Holiday notice',
+						style: 'INVALID_STYLE',
+						linkLabel: 'Click',
+						linkUrl: 'javascript:alert(1)',
+						expiresAt: 'not-a-date'
+					}
+				})
+			})
+		} as any);
+		expect(unsafePutRes.status).toBe(200);
+
+		const getRes = await storefrontGet({
+			request: new Request('http://localhost/api/v1/storefront', {
+				headers: { Authorization: `Bearer ${token}` }
+			})
+		} as any);
+		expect(getRes.status).toBe(200);
+		const getJson = await getRes.json();
+		expect(getJson.announcement).toEqual({
+			enabled: true,
+			message: 'Holiday notice',
+			style: 'INFO',
+			linkLabel: 'Click',
+			linkUrl: null,
+			expiresAt: null
+		});
 	});
 });

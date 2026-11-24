@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS storefront_config (
 	payment_methods_json TEXT,
 	smtp_config_json TEXT,
 	email_templates_json TEXT,
+	announcement_json TEXT,
 	storefront_api_key_encrypted TEXT,
 	pulse_api_key_encrypted TEXT,
 	backoffice_sync_json TEXT,
@@ -254,6 +255,13 @@ const MIGRATIONS: SchemaMigration[] = [
 			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_customer_sessions_customer_id ON customer_sessions(customer_id)');
 			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_email_codes_email_purpose ON email_verification_codes(email, purpose)');
 			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_sync_events_ack_event_id ON sync_events(acknowledged_at, event_id)');
+		}
+	},
+	{
+		version: 3,
+		name: 'add_storefront_announcement_column',
+		up: (sqlite) => {
+			addColumnIfMissing(sqlite, 'storefront_config', 'announcement_json', 'TEXT');
 		}
 	}
 ];

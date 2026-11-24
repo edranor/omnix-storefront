@@ -11,8 +11,35 @@
 
 	let { data, children } = $props();
 	const branding = $derived(data.storefront.branding);
+	const announcement = $derived(data.storefront.announcement ?? null);
 	const termsConfig = $derived(data.storefront.termsPage);
 	const shippingRates = $derived(data.storefront.shippingRates);
+
+	let dismissedAnnouncementKey = $state<string | null>(null);
+	const activeAnnouncement = $derived.by(() => {
+		if (!announcement || !announcement.enabled) return null;
+		const msg = announcement.message?.trim();
+		if (!msg) return null;
+		if (announcement.expiresAt) {
+			const todayIso = new Date().toISOString().slice(0, 10);
+			if (todayIso > announcement.expiresAt) return null;
+		}
+		const key = `${announcement.style || 'INFO'}:${msg}:${announcement.linkUrl || ''}`;
+		if (dismissedAnnouncementKey === key) return null;
+		const rawUrl = announcement.linkUrl?.trim() || '';
+		const safeLinkUrl =
+			(rawUrl.startsWith('/') && !rawUrl.startsWith('//')) || /^https?:\/\//i.test(rawUrl)
+				? rawUrl
+				: null;
+		return {
+			key,
+			message: msg,
+			style: (announcement.style || 'INFO').toUpperCase(),
+			linkLabel: announcement.linkLabel?.trim() || null,
+			linkUrl: safeLinkUrl,
+			isExternal: safeLinkUrl ? /^https?:\/\//i.test(safeLinkUrl) : false
+		};
+	});
 
 	const bundleSubtotal = $derived(
 		$bundleStore.reduce((sum, item) => sum + Number(item.askingPrice || 0), 0)
@@ -128,6 +155,44 @@
 	data-theme={branding.themePreset}
 	style={customAccentStyle}
 >
+	{#if activeAnnouncement}
+		{@const bannerClasses =
+			activeAnnouncement.style === 'PROMO'
+				? 'bg-amber-100 text-amber-950 border-amber-300'
+				: activeAnnouncement.style === 'NOTICE'
+					? 'bg-rose-100 text-rose-950 border-rose-300'
+					: 'bg-store-accent text-white border-black/10'}
+		<div
+			role="status"
+			aria-live="polite"
+			class="border-b px-4 py-2 text-xs font-medium sm:px-6 {bannerClasses}"
+		>
+			<div class="mx-auto flex max-w-7xl items-center justify-between gap-3">
+				<div class="flex flex-1 flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-center">
+					<span>{activeAnnouncement.message}</span>
+					{#if activeAnnouncement.linkUrl && activeAnnouncement.linkLabel}
+						<a
+							href={activeAnnouncement.linkUrl}
+							target={activeAnnouncement.isExternal ? '_blank' : undefined}
+							rel={activeAnnouncement.isExternal ? 'noopener noreferrer' : undefined}
+							class="font-bold underline underline-offset-2 hover:opacity-80"
+						>
+							{activeAnnouncement.linkLabel}
+						</a>
+					{/if}
+				</div>
+				<button
+					type="button"
+					aria-label="Dismiss announcement"
+					onclick={() => (dismissedAnnouncementKey = activeAnnouncement.key)}
+					class="shrink-0 rounded p-0.5 opacity-75 transition hover:opacity-100"
+				>
+					✕
+				</button>
+			</div>
+		</div>
+	{/if}
+
 	<!-- Top Navigation Bar matching Omnix Soft Horizontal Gradient Theme (Sticky) -->
 	<header
 		class="sticky top-0 z-40 border-b backdrop-blur-xs transition-colors duration-200 shadow-2xs"
