@@ -15,7 +15,27 @@
 	const termsConfig = $derived(data.storefront.termsPage);
 	const shippingRates = $derived(data.storefront.shippingRates);
 
+	const ANNOUNCEMENT_DISMISS_STORAGE_KEY = 'omnix_dismissed_announcement';
 	let dismissedAnnouncementKey = $state<string | null>(null);
+	$effect(() => {
+		if (typeof window !== 'undefined') {
+			try {
+				dismissedAnnouncementKey = window.sessionStorage.getItem(ANNOUNCEMENT_DISMISS_STORAGE_KEY);
+			} catch {
+				// Ignore storage access errors in restricted browsers
+			}
+		}
+	});
+	function dismissAnnouncement(key: string) {
+		dismissedAnnouncementKey = key;
+		if (typeof window !== 'undefined') {
+			try {
+				window.sessionStorage.setItem(ANNOUNCEMENT_DISMISS_STORAGE_KEY, key);
+			} catch {
+				// Ignore storage access errors in restricted browsers
+			}
+		}
+	}
 	const activeAnnouncement = $derived.by(() => {
 		if (!announcement || !announcement.enabled) return null;
 		const msg = announcement.message?.trim();
@@ -35,7 +55,7 @@
 			key,
 			message: msg,
 			style: (announcement.style || 'INFO').toUpperCase(),
-			linkLabel: announcement.linkLabel?.trim() || null,
+			linkLabel: safeLinkUrl ? (announcement.linkLabel?.trim() || 'Learn more') : null,
 			linkUrl: safeLinkUrl,
 			isExternal: safeLinkUrl ? /^https?:\/\//i.test(safeLinkUrl) : false
 		};
@@ -184,7 +204,7 @@
 				<button
 					type="button"
 					aria-label="Dismiss announcement"
-					onclick={() => (dismissedAnnouncementKey = activeAnnouncement.key)}
+					onclick={() => dismissAnnouncement(activeAnnouncement.key)}
 					class="shrink-0 rounded p-0.5 opacity-75 transition hover:opacity-100"
 				>
 					✕
