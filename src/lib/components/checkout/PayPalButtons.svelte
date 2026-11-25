@@ -28,8 +28,9 @@
 
 	let container = $state<HTMLDivElement | null>(null);
 	let sdkLoaded = $state(false);
-	let renderedKey = $state<string | null>(null);
 	let hasError = $state(false);
+	let retryCount = $state(0);
+	let lastRenderedKey: string | null = null;
 
 	function getPageCspNonce(): string {
 		if (typeof document === 'undefined') return '';
@@ -81,19 +82,30 @@
 				sdkLoaded = true;
 				resolve();
 			};
-			script.onerror = () => reject(new Error('Failed to load PayPal SDK'));
+			script.onerror = () => {
+				script.remove();
+				reject(new Error('Failed to load PayPal SDK'));
+			};
 			document.head.appendChild(script);
 		});
 	}
 
+	function retryPayPal() {
+		lastRenderedKey = null;
+		hasError = false;
+		sdkLoaded = false;
+		onError('');
+		retryCount += 1;
+	}
+
 	$effect(() => {
-		const targetKey = `${orderId}:${clientId}:${currency}`;
-		if (!orderId || !clientId || !container || renderedKey === targetKey) {
+		const targetKey = `${orderId}:${clientId}:${currency}:${retryCount}`;
+		if (!orderId || !clientId || !container || lastRenderedKey === targetKey) {
 			return;
 		}
 
 		let cancelled = false;
-		renderedKey = targetKey;
+		lastRenderedKey = targetKey;
 		hasError = false;
 
 		loadPayPalSdk(clientId, currency)
@@ -101,7 +113,8 @@
 				if (cancelled) return;
 				const paypal = (window as any).paypal;
 				if (!paypal?.Buttons || !container) {
-					renderedKey = null;
+					hasError = true;
+					onError('PayPal buttons are temporarily unavailable. Please try again.');
 					return;
 				}
 				container.innerHTML = '';
@@ -157,8 +170,7 @@
 						console.error('[PayPal Render Error]', err);
 						if (!cancelled) {
 							hasError = true;
-							onError('Could not render PayPal payment buttons. Please reload and try again.');
-							renderedKey = null;
+							onError('Could not render PayPal payment buttons. Please try again.');
 						}
 					});
 			})
@@ -167,7 +179,6 @@
 				console.error('[PayPal Load Error]', err);
 				hasError = true;
 				onError('Could not load PayPal buttons. Please reload or check your connection.');
-				renderedKey = null;
 			});
 
 		return () => {
@@ -181,6 +192,16 @@
 	{#if !sdkLoaded && !hasError}
 		<div class="py-4 text-center text-xs text-stone-500 animate-pulse">
 			Loading secure PayPal buttons...
+		</div>
+	{:else if hasError}
+		<div class="mt-3 text-center">
+			<button
+				type="button"
+				onclick={retryPayPal}
+				class="rounded-lg border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+			>
+				Retry Loading PayPal
+			</button>
 		</div>
 	{/if}
 </div>
