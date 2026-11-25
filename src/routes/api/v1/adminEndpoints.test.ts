@@ -452,5 +452,32 @@ describe('Admin API v1 Orders & Customers Atomicity and Joins', () => {
 		expect(getJson.paymentMethods.paypalClientSecret).toBeUndefined();
 		expect(getJson.paymentMethods.stripeSecretKey).toBeUndefined();
 		expect(getJson.smtpConfig.pass).toBeUndefined();
+
+		// Echoing redacted GET response (with has* flags and null secrets) back to PUT must not crash or lose secrets
+		const echoRes = await storefrontPut({
+			request: new Request('http://localhost/api/v1/storefront', {
+				method: 'PUT',
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					paymentMethods: {
+						...getJson.paymentMethods,
+						paypalClientSecret: null,
+						stripeSecretKey: 12345
+					},
+					smtpConfig: {
+						...getJson.smtpConfig,
+						pass: null
+					}
+				})
+			})
+		} as any);
+		expect(echoRes.status).toBe(200);
+		const echoJson = await echoRes.json();
+		expect(echoJson.paymentMethods.hasPaypalClientSecret).toBe(true);
+		expect(echoJson.paymentMethods.hasStripeSecretKey).toBe(true);
+		expect(echoJson.smtpConfig.hasPassword).toBe(true);
 	});
 });

@@ -212,4 +212,30 @@ describe('hooks.server CSRF origin enforcement', () => {
 		expect(validRes.status).toBe(200);
 		expect(downstreamText).toBe(validPayload);
 	});
+
+	it('allows localhost mutations in development even when PUBLIC_STOREFRONT_URL is set to production domain', async () => {
+		const origNodeEnv = process.env.NODE_ENV;
+		const origOrigin = process.env.ORIGIN;
+		const origPublicUrl = process.env.PUBLIC_STOREFRONT_URL;
+		try {
+			process.env.NODE_ENV = 'development';
+			delete process.env.ORIGIN;
+			process.env.PUBLIC_STOREFRONT_URL = 'https://coins.example.co.uk';
+
+			const res = await serverHandle({
+				event: makeEvent('http://localhost:5173/api/auth/login', 'POST', {
+					Origin: 'http://localhost:5173'
+				}),
+				resolve: okResolve
+			});
+			expect(res.status).toBe(200);
+		} finally {
+			if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+			else process.env.NODE_ENV = origNodeEnv;
+			if (origOrigin === undefined) delete process.env.ORIGIN;
+			else process.env.ORIGIN = origOrigin;
+			if (origPublicUrl === undefined) delete process.env.PUBLIC_STOREFRONT_URL;
+			else process.env.PUBLIC_STOREFRONT_URL = origPublicUrl;
+		}
+	});
 });

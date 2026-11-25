@@ -56,7 +56,9 @@ async function readBoundedBody(
 }
 
 function getExpectedOrigin(event: RequestEvent): string {
-	const configured = process.env.ORIGIN?.trim() || process.env.PUBLIC_STOREFRONT_URL?.trim();
+	const configured =
+		process.env.ORIGIN?.trim() ||
+		(process.env.NODE_ENV === 'production' ? process.env.PUBLIC_STOREFRONT_URL?.trim() : undefined);
 	if (configured) {
 		try {
 			return new URL(configured).origin;

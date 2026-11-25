@@ -98,25 +98,41 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 	}
 	const nextPaymentMethodsJson = body.paymentMethods !== undefined
 		? (body.paymentMethods
-			? JSON.stringify({
-				...current.paymentMethods,
-				...body.paymentMethods,
-				paypalClientSecret:
-					body.paymentMethods.paypalClientSecret?.trim() ||
-					current.paymentMethods?.paypalClientSecret,
-				stripeSecretKey:
-					body.paymentMethods.stripeSecretKey?.trim() ||
-					current.paymentMethods?.stripeSecretKey
-			  })
+			? (() => {
+				const {
+					hasPaypalClientSecret: _hp,
+					hasStripeSecretKey: _hs,
+					paypalClientSecret,
+					stripeSecretKey,
+					...incomingPaymentMethods
+				} = body.paymentMethods as unknown as Record<string, unknown>;
+				return JSON.stringify({
+					...current.paymentMethods,
+					...incomingPaymentMethods,
+					paypalClientSecret:
+						(typeof paypalClientSecret === 'string' && paypalClientSecret.trim()) ||
+						current.paymentMethods?.paypalClientSecret,
+					stripeSecretKey:
+						(typeof stripeSecretKey === 'string' && stripeSecretKey.trim()) ||
+						current.paymentMethods?.stripeSecretKey
+				});
+			})()
 			: null)
 		: undefined;
 	const nextSmtpConfigJson = body.smtpConfig !== undefined
 		? (body.smtpConfig
-			? JSON.stringify({
-				...current.smtpConfig,
-				...body.smtpConfig,
-				pass: body.smtpConfig.pass?.trim() || current.smtpConfig?.pass
-			  })
+			? (() => {
+				const {
+					hasPassword: _hpw,
+					pass,
+					...incomingSmtp
+				} = body.smtpConfig as unknown as Record<string, unknown>;
+				return JSON.stringify({
+					...current.smtpConfig,
+					...incomingSmtp,
+					pass: (typeof pass === 'string' && pass.trim()) || current.smtpConfig?.pass
+				});
+			})()
 			: null)
 		: undefined;
 	const nextEmailTemplatesJson = body.emailTemplates !== undefined

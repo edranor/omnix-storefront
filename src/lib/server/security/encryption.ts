@@ -18,7 +18,11 @@ function isProductionRuntime(): boolean {
 export function assertEncryptionSecretConfigured(): string {
 	const dedicated = process.env.STOREFRONT_SECRET_KEY?.trim();
 	if (isProductionRuntime()) {
-		if (!dedicated || dedicated.length < MIN_PRODUCTION_SECRET_LENGTH) {
+		if (
+			!dedicated ||
+			dedicated.length < MIN_PRODUCTION_SECRET_LENGTH ||
+			dedicated === FALLBACK_DEV_SECRET
+		) {
 			throw new Error(
 				`[Security] STOREFRONT_SECRET_KEY must be set to a strong secret (at least ${MIN_PRODUCTION_SECRET_LENGTH} characters) in production.`
 			);
