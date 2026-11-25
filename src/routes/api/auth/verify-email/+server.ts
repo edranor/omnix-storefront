@@ -44,7 +44,10 @@ export const POST: RequestHandler = async ({ request, locals, cookies, getClient
 	const result = verifyEmailCode(email, code, 'VERIFY_EMAIL');
 	if (!result.valid || !result.customerId) {
 		return json(
-			{ error: 'Bad Request', message: result.reason || 'Invalid verification code.' },
+			{
+				error: 'Bad Request',
+				message: 'Invalid or expired verification code. Please check the code or request a new one.'
+			},
 			{ status: 400 }
 		);
 	}

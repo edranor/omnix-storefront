@@ -1334,4 +1334,79 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		} as any);
 		expect(resetRes.status).toBe(400);
 	});
+
+	it('returns identical generic errors from verify-email and reset-password for existing vs non-existing accounts', async () => {
+		const db = getDb();
+		const now = new Date().toISOString();
+		db.insert(customers)
+			.values({
+				id: 'cus_enum_1',
+				email: 'exists@example.com',
+				passwordHash: hashPassword('StrongPass123!'),
+				name: 'Existing User',
+				emailVerified: false,
+				status: 'ACTIVE',
+				createdAt: now,
+				updatedAt: now
+			})
+			.run();
+
+		// Issue active codes for the existing user
+		issueEmailVerificationCode('cus_enum_1', 'exists@example.com', 'VERIFY_EMAIL');
+		issueEmailVerificationCode('cus_enum_1', 'exists@example.com', 'RESET_PASSWORD');
+
+		const verifyExisting = await verifyPost({
+			request: new Request('http://localhost/api/auth/verify-email', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: 'exists@example.com', code: '000000' })
+			}),
+			locals: {},
+			cookies: { set: () => {} },
+			getClientAddress: () => '10.0.0.50'
+		} as any);
+		const verifyUnknown = await verifyPost({
+			request: new Request('http://localhost/api/auth/verify-email', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: 'missing@example.com', code: '000000' })
+			}),
+			locals: {},
+			cookies: { set: () => {} },
+			getClientAddress: () => '10.0.0.50'
+		} as any);
+		expect(verifyExisting.status).toBe(400);
+		expect(verifyUnknown.status).toBe(400);
+		expect(await verifyExisting.json()).toEqual(await verifyUnknown.json());
+
+		const resetExisting = await resetPasswordPost({
+			request: new Request('http://localhost/api/auth/reset-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'exists@example.com',
+					code: '000000',
+					newPassword: 'NewStrongPassword123!'
+				})
+			}),
+			cookies: { set: () => {} },
+			getClientAddress: () => '10.0.0.50'
+		} as any);
+		const resetUnknown = await resetPasswordPost({
+			request: new Request('http://localhost/api/auth/reset-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'missing@example.com',
+					code: '000000',
+					newPassword: 'NewStrongPassword123!'
+				})
+			}),
+			cookies: { set: () => {} },
+			getClientAddress: () => '10.0.0.50'
+		} as any);
+		expect(resetExisting.status).toBe(400);
+		expect(resetUnknown.status).toBe(400);
+		expect(await resetExisting.json()).toEqual(await resetUnknown.json());
+	});
 });
