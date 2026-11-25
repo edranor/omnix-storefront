@@ -100,7 +100,9 @@
 	<!-- Omnix Catalog Gallery View (Clean Portrait Tile) -->
 	<a
 		href={itemHref}
-		class="group flex flex-col justify-between overflow-hidden rounded-xl border border-stone-200/90 bg-store-card-bg p-3 shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-store-accent/60 hover:shadow-md"
+		data-omnix-item-id={effectiveInventoryId}
+		data-omnix-sku={effectiveSku || undefined}
+		class="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-stone-200/90 bg-store-card-bg p-3 shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-store-accent/60 hover:shadow-md"
 	>
 		<div>
 			<!-- Clean Pure White Image Surface -->
@@ -240,7 +242,9 @@
 	<!-- Omnix Catalog Card / List View (Horizontal Row with Detailed Specs) -->
 	<a
 		href={itemHref}
-		class="group flex flex-col gap-4 overflow-hidden rounded-xl border border-stone-200/90 bg-store-card-bg p-3.5 shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-store-accent/60 hover:shadow-md sm:flex-row sm:items-center sm:justify-between"
+		data-omnix-item-id={effectiveInventoryId}
+		data-omnix-sku={effectiveSku || undefined}
+		class="group relative flex flex-col gap-4 overflow-hidden rounded-xl border border-stone-200/90 bg-store-card-bg p-3.5 shadow-2xs transition duration-150 hover:-translate-y-0.5 hover:border-store-accent/60 hover:shadow-md sm:flex-row sm:items-center sm:justify-between"
 	>
 		<div class="flex items-center gap-4">
 			<!-- Clean Thumbnail in pure white container -->

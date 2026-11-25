@@ -198,6 +198,11 @@
 <svelte:head>
 	<title>{derivedTitle} — {data.storefront.branding.storeName}</title>
 	<meta name="description" content={displayNotes || derivedTitle} />
+	<meta name="omnix:item-id" content={listing.inventoryItemId} />
+	<meta name="omnix:listing-id" content={listing.id} />
+	{#if listing.sku || item.sku}
+		<meta name="omnix:sku" content={listing.sku || item.sku} />
+	{/if}
 	{@html jsonLdScript}
 </svelte:head>
 
