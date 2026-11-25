@@ -16,11 +16,25 @@ import { createUlid } from '$lib/server/utils/ulid';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
 import { capturePayPalOrder } from '$lib/server/paypal';
 
-export const POST: RequestHandler = async ({ request, locals }) => {
-	const auth = verifyBearerToken(request);
+export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
 	const hasCustomer = Boolean(locals.customer);
+	const hasAuthHeader = Boolean(
+		request.headers.get('authorization') || request.headers.get('Authorization')
+	);
+	let clientIp: string | undefined;
+	try {
+		clientIp = getClientAddress();
+	} catch {}
+
+	const auth =
+		hasAuthHeader || !hasCustomer
+			? verifyBearerToken(request, undefined, clientIp)
+			: { valid: false };
 
 	if (!hasCustomer && !auth.valid) {
+		if (auth.errorResponse?.status === 429) {
+			return auth.errorResponse;
+		}
 		return json({ error: 'Unauthorized', message: 'Authentication required.' }, { status: 401 });
 	}
 
@@ -165,7 +179,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				{ status: 403 }
 			);
 		}
-		const auth = verifyBearerToken(request);
 		if (!auth.valid) {
 			return json(
 				{

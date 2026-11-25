@@ -17,13 +17,25 @@ export function clearApiAuthRateLimits(): void {
 	failedBearerLimiter.clear();
 }
 
-function getBearerClientKey(request: Request, scope: string): string {
+function getBearerClientKey(request: Request, scope: string, clientIp?: string): string {
+	if (clientIp && clientIp.trim()) {
+		return `${scope}:${clientIp.trim()}`;
+	}
 	const xff = request.headers.get('x-forwarded-for');
-	const ip =
-		xff?.split(',')[0]?.trim() ||
-		request.headers.get('x-real-ip')?.trim() ||
-		'unknown';
-	return `${scope}:${ip}`;
+	if (xff) {
+		const parts = xff
+			.split(',')
+			.map((p) => p.trim())
+			.filter(Boolean);
+		if (parts.length > 0) {
+			const parsedDepth = Number.parseInt(process.env.XFF_DEPTH || '1', 10);
+			const xffDepth = Number.isFinite(parsedDepth) && parsedDepth >= 1 ? parsedDepth : 1;
+			const ip = parts[Math.max(0, parts.length - xffDepth)];
+			return `${scope}:${ip}`;
+		}
+	}
+	const realIp = request.headers.get('x-real-ip')?.trim();
+	return `${scope}:${realIp || 'unknown'}`;
 }
 
 function tooManyBearerFailuresResponse(): Response {
@@ -172,9 +184,10 @@ function safeCompareTokens(provided: string, expected: string): boolean {
 
 export function verifyBearerToken(
 	request: Request,
-	platformEnv?: Record<string, unknown>
+	platformEnv?: Record<string, unknown>,
+	clientIp?: string
 ): { valid: boolean; errorResponse?: Response } {
-	const rateKey = getBearerClientKey(request, 'bearer');
+	const rateKey = getBearerClientKey(request, 'bearer', clientIp);
 	if (!failedBearerLimiter.peek(rateKey, BEARER_FAIL_MAX_ATTEMPTS, BEARER_FAIL_WINDOW_MS)) {
 		return { valid: false, errorResponse: tooManyBearerFailuresResponse() };
 	}
@@ -227,9 +240,10 @@ export function verifyBearerToken(
 
 export function verifyPulseBearerToken(
 	request: Request,
-	platformEnv?: Record<string, unknown>
+	platformEnv?: Record<string, unknown>,
+	clientIp?: string
 ): { valid: boolean; errorResponse?: Response } {
-	const rateKey = getBearerClientKey(request, 'pulse_bearer');
+	const rateKey = getBearerClientKey(request, 'pulse_bearer', clientIp);
 	if (!failedBearerLimiter.peek(rateKey, BEARER_FAIL_MAX_ATTEMPTS, BEARER_FAIL_WINDOW_MS)) {
 		return { valid: false, errorResponse: tooManyBearerFailuresResponse() };
 	}

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { SlidingWindowRateLimiter } from './rateLimiter';
 import { clearApiAuthRateLimits, getConfiguredApiKey, verifyBearerToken } from '../auth/apiAuth';
+import { resetDbForTesting } from '../db';
+import { POST as checkoutPost } from '../../../routes/api/checkout/+server';
+import { POST as paypalCreatePost } from '../../../routes/api/checkout/paypal/create/+server';
+import { POST as checkoutConfirmPost } from '../../../routes/api/checkout/confirm/+server';
 
 describe('SlidingWindowRateLimiter', () => {
 	it('allows requests up to maxAttempts and blocks subsequent requests within window', () => {
@@ -140,6 +144,143 @@ describe('SlidingWindowRateLimiter', () => {
 			expect(otherIp.valid).toBe(true);
 		} finally {
 			clearApiAuthRateLimits();
+			if (origVitest === undefined) delete process.env.VITEST;
+			else process.env.VITEST = origVitest;
+			if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+			else process.env.NODE_ENV = origNodeEnv;
+		}
+	});
+
+	it('prevents X-Forwarded-For spoofing from bypassing Bearer rate limit and does not penalize cookie-authenticated checkout/confirm', async () => {
+		const origVitest = process.env.VITEST;
+		const origNodeEnv = process.env.NODE_ENV;
+		const origXffDepth = process.env.XFF_DEPTH;
+		clearApiAuthRateLimits();
+		try {
+			delete process.env.VITEST;
+			process.env.NODE_ENV = 'development';
+			process.env.XFF_DEPTH = '1';
+			const validKey = getConfiguredApiKey();
+
+			// Attacker rotates spoofed leftmost XFF IPs while real rightmost IP stays 198.51.100.77
+			for (let i = 0; i < 20; i++) {
+				const res = verifyBearerToken(
+					new Request('http://localhost/api/v1/storefront', {
+						headers: {
+							Authorization: 'Bearer bad_token',
+							'x-forwarded-for': `1.2.3.${i}, 198.51.100.77`
+						}
+					})
+				);
+				expect(res.valid).toBe(false);
+				expect(res.errorResponse?.status).toBe(401);
+			}
+			const spoofBlocked = verifyBearerToken(
+				new Request('http://localhost/api/v1/storefront', {
+					headers: {
+						Authorization: `Bearer ${validKey}`,
+						'x-forwarded-for': '9.9.9.9, 198.51.100.77'
+					}
+				})
+			);
+			expect(spoofBlocked.valid).toBe(false);
+			expect(spoofBlocked.errorResponse?.status).toBe(429);
+
+			// 25 cookie-authenticated customer calls to /api/checkout/confirm (no Authorization header)
+			// must NOT accumulate failed Bearer attempts or lock out admin Bearer auth from that IP.
+			for (let i = 0; i < 25; i++) {
+				const confirmRes = await checkoutConfirmPost({
+					request: new Request('http://localhost/api/checkout/confirm', {
+						method: 'POST',
+						headers: {
+							'Content-Type': 'application/json',
+							'x-forwarded-for': '198.51.100.88'
+						},
+						body: JSON.stringify({})
+					}),
+					locals: { customer: { id: 'cus_cookie_user', email: 'c@example.com' } },
+					getClientAddress: () => '198.51.100.88'
+				} as any);
+				expect(confirmRes.status).toBe(400);
+			}
+
+			const adminStillAllowed = verifyBearerToken(
+				new Request('http://localhost/api/v1/storefront', {
+					headers: {
+						Authorization: `Bearer ${validKey}`,
+						'x-forwarded-for': '198.51.100.88'
+					}
+				}),
+				undefined,
+				'198.51.100.88'
+			);
+			expect(adminStillAllowed.valid).toBe(true);
+		} finally {
+			clearApiAuthRateLimits();
+			if (origVitest === undefined) delete process.env.VITEST;
+			else process.env.VITEST = origVitest;
+			if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+			else process.env.NODE_ENV = origNodeEnv;
+			if (origXffDepth === undefined) delete process.env.XFF_DEPTH;
+			else process.env.XFF_DEPTH = origXffDepth;
+		}
+	});
+
+	it('rate-limits /api/checkout and /api/checkout/paypal/create with 429 after 10 attempts per customer', async () => {
+		resetDbForTesting();
+		const origVitest = process.env.VITEST;
+		const origNodeEnv = process.env.NODE_ENV;
+		try {
+			delete process.env.VITEST;
+			process.env.NODE_ENV = 'development';
+			const customerId = `cus_rl_${Date.now()}`;
+
+			for (let i = 0; i < 10; i++) {
+				const res = await checkoutPost({
+					request: new Request('http://localhost/api/checkout', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: 'not-json'
+					}),
+					locals: { customer: { id: customerId, email: 'rl@example.com' } },
+					getClientAddress: () => '192.0.2.10'
+				} as any);
+				expect(res.status).not.toBe(429);
+			}
+			const checkoutLimited = await checkoutPost({
+				request: new Request('http://localhost/api/checkout', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: '{}'
+				}),
+				locals: { customer: { id: customerId, email: 'rl@example.com' } },
+				getClientAddress: () => '192.0.2.10'
+			} as any);
+			expect(checkoutLimited.status).toBe(429);
+
+			for (let i = 0; i < 10; i++) {
+				const res = await paypalCreatePost({
+					request: new Request('http://localhost/api/checkout/paypal/create', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: '{}'
+					}),
+					locals: { customer: { id: customerId, email: 'rl@example.com' } },
+					getClientAddress: () => '192.0.2.11'
+				} as any);
+				expect(res.status).toBe(400);
+			}
+			const paypalLimited = await paypalCreatePost({
+				request: new Request('http://localhost/api/checkout/paypal/create', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: '{}'
+				}),
+				locals: { customer: { id: customerId, email: 'rl@example.com' } },
+				getClientAddress: () => '192.0.2.11'
+			} as any);
+			expect(paypalLimited.status).toBe(429);
+		} finally {
 			if (origVitest === undefined) delete process.env.VITEST;
 			else process.env.VITEST = origVitest;
 			if (origNodeEnv === undefined) delete process.env.NODE_ENV;
