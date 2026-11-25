@@ -135,4 +135,20 @@ describe('hooks.server CSRF origin enforcement', () => {
 		});
 		expect(getRes.status).toBe(200);
 	});
+
+	it('sets strict Content-Security-Policy without unsafe-inline scripts and with frame-ancestors', async () => {
+		const res = await serverHandle({
+			event: makeEvent('https://shop.example.com/', 'GET'),
+			resolve: okResolve
+		});
+		const csp = res.headers.get('Content-Security-Policy') || '';
+		const scriptSrc = csp
+			.split(';')
+			.map((d) => d.trim())
+			.find((d) => d.startsWith('script-src '));
+		expect(scriptSrc).toBeDefined();
+		expect(scriptSrc).not.toContain("'unsafe-inline'");
+		expect(csp).toContain("frame-ancestors 'self'");
+		expect(csp).toContain("object-src 'none'");
+	});
 });
