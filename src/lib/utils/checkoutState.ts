@@ -43,3 +43,74 @@ export function resolveDefaultPaymentMethod(
 export function buildPayPalSdkUrl(clientId: string, currency: string): string {
 	return `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(clientId)}&currency=${encodeURIComponent(currency)}&intent=capture`;
 }
+
+export interface ProductCheckoutSummary {
+	title: string;
+	description: string;
+}
+
+export function formatOnlinePaymentMethodsLabel(flags?: CheckoutPaymentFlags): string | null {
+	const enableStripe = flags?.enableStripe ?? false;
+	const enablePaypal = flags?.enablePaypal ?? true;
+
+	const methods: string[] = [];
+	if (enablePaypal) methods.push('PayPal');
+	if (enableStripe) methods.push('Stripe');
+
+	return methods.length > 0 ? methods.join(' or ') : null;
+}
+
+export function formatInvoiceApprovalPendingMessage(flags?: CheckoutPaymentFlags): string {
+	const onlineLabel = formatOnlinePaymentMethodsLabel(flags);
+	if (onlineLabel) {
+		return `Your request for Pay by Invoice approval has been sent to the seller. You can pay immediately with ${onlineLabel} or wait for Backoffice approval.`;
+	}
+	return 'Your request for Pay by Invoice approval has been sent to the seller. Please wait for Backoffice approval.';
+}
+
+export function formatInvoiceApprovalRequiredMessage(flags?: CheckoutPaymentFlags): string {
+	const onlineLabel = formatOnlinePaymentMethodsLabel(flags);
+	if (onlineLabel) {
+		return `Pay by Invoice requires approval on your customer account. Please pay via ${onlineLabel} or request Invoice Approval from your account.`;
+	}
+	return 'Pay by Invoice requires approval on your customer account. Please request Invoice Approval from your account.';
+}
+
+export function formatProductCheckoutSummary(
+	flags?: CheckoutPaymentFlags
+): ProductCheckoutSummary {
+	const enableStripe = flags?.enableStripe ?? false;
+	const enablePaypal = flags?.enablePaypal ?? true;
+	const enableInvoice = flags?.enableInvoice ?? true;
+
+	const onlineMethods: string[] = [];
+	if (enableStripe) onlineMethods.push('Debit/Credit Card (Stripe)');
+	if (enablePaypal) onlineMethods.push('PayPal');
+
+	const parts: string[] = [];
+	if (onlineMethods.length > 0) {
+		parts.push(`Order directly via ${onlineMethods.join(' or ')}.`);
+	}
+	if (enableInvoice) {
+		parts.push('Direct Bank Transfer / BACS, Cheque, and Postal Order available upon approval.');
+	}
+
+	if (onlineMethods.length > 0) {
+		return {
+			title: 'Secure Online Checkout',
+			description: parts.join(' ')
+		};
+	}
+
+	if (enableInvoice) {
+		return {
+			title: 'Invoice Checkout',
+			description: parts.join(' ')
+		};
+	}
+
+	return {
+		title: 'Order Inquiry',
+		description: 'Contact the seller to arrange payment and ordering.'
+	};
+}

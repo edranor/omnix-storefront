@@ -80,7 +80,7 @@
 		}
 	}
 	let paymentMethods = $state({
-		enableStripe: true,
+		enableStripe: false,
 		enablePaypal: true,
 		enableInvoice: true
 	});

@@ -10,7 +10,8 @@ import {
 	getStorefrontConfigPayload,
 	initializeDatabaseSchema,
 	LATEST_SCHEMA_VERSION,
-	resetDbForTesting
+	resetDbForTesting,
+	sanitizePaymentMethodsForPublic
 } from './index';
 import * as schema from './schema';
 
@@ -191,5 +192,31 @@ describe('Database Schema, Migrations, and Storefront Defaults', () => {
 			.where(eq(schema.storefrontConfig.id, 1))
 			.run();
 		expect(getPublicStorefrontConfigPayload(db, new Date('2026-11-24T12:00:00Z')).announcement).toBeNull();
+	});
+
+	it('sanitizePaymentMethodsForPublic hides Stripe in production and strips secrets', () => {
+		const raw = {
+			...DEFAULT_PAYMENT_METHODS,
+			enableStripe: true,
+			enablePaypal: true,
+			enableInvoice: true,
+			stripePublishableKey: 'pk_live_123',
+			stripeSecretKey: 'sk_live_secret',
+			paypalClientId: 'pp_client_123',
+			paypalClientSecret: 'pp_secret'
+		};
+
+		const devPublic = sanitizePaymentMethodsForPublic(raw, 'development');
+		expect(devPublic?.enableStripe).toBe(true);
+		expect(devPublic?.stripePublishableKey).toBe('pk_live_123');
+		expect(devPublic?.enablePaypal).toBe(true);
+		expect('stripeSecretKey' in (devPublic ?? {})).toBe(false);
+		expect('paypalClientSecret' in (devPublic ?? {})).toBe(false);
+
+		const prodPublic = sanitizePaymentMethodsForPublic(raw, 'production');
+		expect(prodPublic?.enableStripe).toBe(false);
+		expect(prodPublic?.stripePublishableKey).toBeUndefined();
+		expect(prodPublic?.enablePaypal).toBe(true);
+		expect(prodPublic?.enableInvoice).toBe(true);
 	});
 });

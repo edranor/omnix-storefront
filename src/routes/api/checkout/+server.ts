@@ -16,6 +16,7 @@ import {
 import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { SlidingWindowRateLimiter } from '$lib/server/utils/rateLimiter';
 import { createUlid } from '$lib/server/utils/ulid';
+import { formatInvoiceApprovalRequiredMessage } from '$lib/utils/checkoutState';
 
 const checkoutRateLimiter = new SlidingWindowRateLimiter({
 	pruneThreshold: 1000,
@@ -156,8 +157,10 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 			return json(
 				{
 					error: 'Forbidden',
-					message:
-						'Pay by Invoice requires approval on your customer account. Please pay via PayPal/Stripe or request Invoice Approval from your account.'
+					message: formatInvoiceApprovalRequiredMessage({
+						...paymentMethodsConfig,
+						enableStripe: process.env.NODE_ENV === 'production' ? false : paymentMethodsConfig.enableStripe
+					})
 				},
 				{ status: 403 }
 			);

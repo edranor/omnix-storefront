@@ -7,6 +7,7 @@
 	import { filterShippingOptionsForCountry } from '$lib/utils/shippingZones';
 	import {
 		computeCheckoutTotals,
+		formatInvoiceApprovalPendingMessage,
 		resolveDefaultPaymentMethod,
 		type CheckoutPaymentMethod
 	} from '$lib/utils/checkoutState';
@@ -22,7 +23,7 @@
 	const paypalConfig = $derived(data.paypal || { available: false, clientId: null, environment: 'sandbox' });
 	const paymentMethodsConfig = $derived(
 		data.storefront.paymentMethods || {
-			enableStripe: true,
+			enableStripe: false,
 			enablePaypal: true,
 			enableInvoice: true
 		}
@@ -221,8 +222,7 @@
 		const result = await res.json();
 		if (res.ok) {
 			customerOverride = result.customer;
-			infoMsg =
-				'Your request for Pay by Invoice approval has been sent to the seller. You can pay immediately with PayPal/Stripe or wait for Backoffice approval.';
+			infoMsg = formatInvoiceApprovalPendingMessage(paymentMethodsConfig);
 		} else {
 			errorMsg = result.message || 'Could not request Invoice approval.';
 		}

@@ -326,16 +326,18 @@ export type PublicStorefrontConfigPayload = Omit<StorefrontConfigPayload, 'payme
 };
 
 export function sanitizePaymentMethodsForPublic(
-	paymentMethods?: PaymentMethodConfig
+	paymentMethods?: PaymentMethodConfig,
+	nodeEnv: string | undefined = process.env.NODE_ENV
 ): PublicPaymentMethodConfig | undefined {
 	if (!paymentMethods) return undefined;
+	const enableStripe = nodeEnv === 'production' ? false : paymentMethods.enableStripe;
 	return {
-		enableStripe: paymentMethods.enableStripe,
+		enableStripe,
 		enablePaypal: paymentMethods.enablePaypal,
 		enableInvoice: paymentMethods.enableInvoice,
 		paypalEnvironment: paymentMethods.paypalEnvironment,
 		paypalClientId: paymentMethods.paypalClientId,
-		stripePublishableKey: paymentMethods.stripePublishableKey,
+		stripePublishableKey: enableStripe ? paymentMethods.stripePublishableKey : undefined,
 		invoicePrefix: paymentMethods.invoicePrefix,
 		invoiceDueDays: paymentMethods.invoiceDueDays,
 		invoiceFooterNote: paymentMethods.invoiceFooterNote

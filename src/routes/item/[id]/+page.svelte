@@ -6,6 +6,7 @@
 	import { formatCollectorNote, getDisplayCollectorNote, getDisplayFaceValue, formatNumismaticTitle } from '$lib/utils/numismatics';
 	import { sanitizeUrl } from '$lib/utils/markdown';
 	import { getCountryFlagUrl } from '$lib/utils/countryFlags';
+	import { formatProductCheckoutSummary } from '$lib/utils/checkoutState';
 	import { bundleStore } from '$lib/stores/bundleStore';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
@@ -15,6 +16,7 @@
 	const item = $derived(listing.item);
 	const termsConfig = $derived(data.storefront.termsPage);
 	const shippingRates = $derived(data.storefront.shippingRates);
+	const checkoutSummary = $derived(formatProductCheckoutSummary(data.storefront.paymentMethods));
 	const isInBundle = $derived($bundleStore.some((b) => b.inventoryItemId === listing.inventoryItemId));
 	const bundleSubtotal = $derived(
 		$bundleStore.reduce((sum, b) => sum + Number(b.askingPrice || 0), 0)
@@ -371,10 +373,10 @@
 					{:else}
 						<div class="flex items-center gap-2 font-medium text-stone-900">
 							<span class="inline-block h-2 w-2 rounded-full bg-emerald-600"></span>
-							<span>Secure Online Checkout</span>
+							<span>{checkoutSummary.title}</span>
 						</div>
 						<p class="mt-0.5 text-stone-600">
-							Order directly via Debit/Credit Card (Stripe) or PayPal. Direct Bank Transfer / BACS, Cheque, and Postal Order available upon approval.
+							{checkoutSummary.description}
 						</p>
 					{/if}
 				</div>
