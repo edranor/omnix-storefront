@@ -31,6 +31,12 @@
 	let renderedKey = $state<string | null>(null);
 	let hasError = $state(false);
 
+	function getPageCspNonce(): string {
+		if (typeof document === 'undefined') return '';
+		const el = document.querySelector<HTMLScriptElement>('script[nonce]');
+		return el?.nonce || el?.getAttribute('nonce') || '';
+	}
+
 	async function loadPayPalSdk(cid: string, curr: string) {
 		if (typeof window === 'undefined') return;
 		if ((window as any).paypal) {
@@ -66,6 +72,11 @@
 			script.id = 'paypal-sdk-script';
 			script.src = buildPayPalSdkUrl(cid, curr);
 			script.async = true;
+			const pageNonce = getPageCspNonce();
+			if (pageNonce) {
+				script.nonce = pageNonce;
+				script.setAttribute('data-csp-nonce', pageNonce);
+			}
 			script.onload = () => {
 				sdkLoaded = true;
 				resolve();
@@ -144,7 +155,11 @@
 					.render(container)
 					.catch((err: any) => {
 						console.error('[PayPal Render Error]', err);
-						if (!cancelled) renderedKey = null;
+						if (!cancelled) {
+							hasError = true;
+							onError('Could not render PayPal payment buttons. Please reload and try again.');
+							renderedKey = null;
+						}
 					});
 			})
 			.catch((err) => {

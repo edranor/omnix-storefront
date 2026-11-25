@@ -25,6 +25,7 @@ export default defineConfig({
 						'https://challenges.cloudflare.com',
 						'https://js.stripe.com',
 						'https://www.paypal.com',
+						'https://*.paypal.com',
 						'https://*.paypalobjects.com'
 					],
 					'style-src': ['self', 'unsafe-inline', 'https://fonts.googleapis.com'],
@@ -38,13 +39,20 @@ export default defineConfig({
 						'https://*.paypal.com',
 						'https://*.paypalobjects.com'
 					],
-					'connect-src': ['self', 'https://api.stripe.com', 'https://www.paypal.com', 'https://*.paypal.com'],
+					'connect-src': [
+						'self',
+						'https://api.stripe.com',
+						'https://www.paypal.com',
+						'https://*.paypal.com',
+						'https://*.paypalobjects.com'
+					],
 					'frame-src': [
 						'self',
 						'https://js.stripe.com',
 						'https://hooks.stripe.com',
 						'https://www.paypal.com',
-						'https://*.paypal.com'
+						'https://*.paypal.com',
+						'https://*.paypalobjects.com'
 					],
 					'frame-ancestors': ['self'],
 					'object-src': ['none'],
