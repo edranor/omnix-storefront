@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '../app.css';
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { invalidateAll } from '$app/navigation';
 	import OmnixBadge from '$lib/components/OmnixBadge.svelte';
@@ -8,6 +9,7 @@
 	import StickyBasketBar from '$lib/components/StickyBasketBar.svelte';
 	import { advancedSearchModalOpen } from '$lib/stores/uiState';
 	import { bundleStore, bundleCheckoutModalOpen } from '$lib/stores/bundleStore';
+	import { normalizeAnnouncementStyle, sanitizeAnnouncementLinkUrl } from '$lib/utils/announcement';
 
 	let { data, children } = $props();
 	const branding = $derived(data.storefront.branding);
@@ -17,13 +19,11 @@
 
 	const ANNOUNCEMENT_DISMISS_STORAGE_KEY = 'omnix_dismissed_announcement';
 	let dismissedAnnouncementKey = $state<string | null>(null);
-	$effect(() => {
-		if (typeof window !== 'undefined') {
-			try {
-				dismissedAnnouncementKey = window.sessionStorage.getItem(ANNOUNCEMENT_DISMISS_STORAGE_KEY);
-			} catch {
-				// Ignore storage access errors in restricted browsers
-			}
+	onMount(() => {
+		try {
+			dismissedAnnouncementKey = window.sessionStorage.getItem(ANNOUNCEMENT_DISMISS_STORAGE_KEY);
+		} catch {
+			// Ignore storage access errors in restricted browsers
 		}
 	});
 	function dismissAnnouncement(key: string) {
@@ -40,21 +40,14 @@
 		if (!announcement || !announcement.enabled) return null;
 		const msg = announcement.message?.trim();
 		if (!msg) return null;
-		if (announcement.expiresAt) {
-			const todayIso = new Date().toISOString().slice(0, 10);
-			if (todayIso > announcement.expiresAt) return null;
-		}
-		const key = `${announcement.style || 'INFO'}:${msg}:${announcement.linkUrl || ''}`;
+		const style = normalizeAnnouncementStyle(announcement.style);
+		const safeLinkUrl = sanitizeAnnouncementLinkUrl(announcement.linkUrl);
+		const key = `${style}:${msg}:${safeLinkUrl || ''}`;
 		if (dismissedAnnouncementKey === key) return null;
-		const rawUrl = announcement.linkUrl?.trim() || '';
-		const safeLinkUrl =
-			(rawUrl.startsWith('/') && !rawUrl.startsWith('//')) || /^https?:\/\//i.test(rawUrl)
-				? rawUrl
-				: null;
 		return {
 			key,
 			message: msg,
-			style: (announcement.style || 'INFO').toUpperCase(),
+			style,
 			linkLabel: safeLinkUrl ? (announcement.linkLabel?.trim() || 'Learn more') : null,
 			linkUrl: safeLinkUrl,
 			isExternal: safeLinkUrl ? /^https?:\/\//i.test(safeLinkUrl) : false
@@ -183,8 +176,8 @@
 					? 'bg-rose-100 text-rose-950 border-rose-300'
 					: 'bg-store-accent text-white border-black/10'}
 		<div
-			role="status"
-			aria-live="polite"
+			role="region"
+			aria-label="Store announcement"
 			class="border-b px-4 py-2 text-xs font-medium sm:px-6 {bannerClasses}"
 		>
 			<div class="mx-auto flex max-w-7xl items-center justify-between gap-3">
@@ -205,9 +198,9 @@
 					type="button"
 					aria-label="Dismiss announcement"
 					onclick={() => dismissAnnouncement(activeAnnouncement.key)}
-					class="shrink-0 rounded p-0.5 opacity-75 transition hover:opacity-100"
+					class="shrink-0 rounded p-0.5 opacity-75 transition hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
 				>
-					✕
+					<span aria-hidden="true">✕</span>
 				</button>
 			</div>
 		</div>

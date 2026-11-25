@@ -320,5 +320,67 @@ describe('Admin API v1 Orders & Customers Atomicity and Joins', () => {
 			linkUrl: null,
 			expiresAt: null
 		});
+
+		// Reject backslash open-redirect, protocol-relative URLs, and impossible calendar dates
+		const edgePutRes = await storefrontPut({
+			request: new Request('http://localhost/api/v1/storefront', {
+				method: 'PUT',
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					announcement: {
+						enabled: true,
+						message: 'Edge test',
+						style: 'NOTICE',
+						linkUrl: '/\\evil.com',
+						expiresAt: '2026-02-31'
+					}
+				})
+			})
+		} as any);
+		expect(edgePutRes.status).toBe(200);
+		const edgeJson = await edgePutRes.json();
+		expect(edgeJson.announcement).toEqual({
+			enabled: true,
+			message: 'Edge test',
+			style: 'NOTICE',
+			linkLabel: null,
+			linkUrl: null,
+			expiresAt: null
+		});
+
+		// Omitting announcement preserves existing value
+		const partialPutRes = await storefrontPut({
+			request: new Request('http://localhost/api/v1/storefront', {
+				method: 'PUT',
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					branding: { tagline: 'Updated tagline' }
+				})
+			})
+		} as any);
+		expect(partialPutRes.status).toBe(200);
+		const partialJson = await partialPutRes.json();
+		expect(partialJson.announcement?.message).toBe('Edge test');
+
+		// Explicit null clears announcement
+		const clearPutRes = await storefrontPut({
+			request: new Request('http://localhost/api/v1/storefront', {
+				method: 'PUT',
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({ announcement: null })
+			})
+		} as any);
+		expect(clearPutRes.status).toBe(200);
+		const clearJson = await clearPutRes.json();
+		expect(clearJson.announcement).toBeNull();
 	});
 });

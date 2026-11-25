@@ -10,6 +10,11 @@ import {
 import { storefrontConfig } from '$lib/server/db/schema';
 import { pluginRegistry } from '$lib/server/plugins/PluginRegistry';
 import { encryptPayload } from '$lib/server/security/encryption';
+import {
+	normalizeAnnouncementStyle,
+	sanitizeAnnouncementExpiresAt,
+	sanitizeAnnouncementLinkUrl
+} from '$lib/utils/announcement';
 
 export const GET: RequestHandler = async ({ request, platform }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
@@ -85,29 +90,17 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 				...body.emailTemplates
 		  }) : null)
 		: undefined;
-	const sanitizeAnnouncementLinkUrl = (raw: unknown): string | null => {
-		if (typeof raw !== 'string') return null;
-		const trimmed = raw.trim();
-		if (!trimmed) return null;
-		if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
-		if (/^https?:\/\//i.test(trimmed)) return trimmed;
-		return null;
-	};
 	const nextAnnouncementJson = body.announcement !== undefined
-		? (body.announcement
+		? (body.announcement && typeof body.announcement === 'object' && !Array.isArray(body.announcement)
 			? JSON.stringify({
 				enabled: Boolean(body.announcement.enabled),
 				message: typeof body.announcement.message === 'string' ? body.announcement.message.trim().slice(0, 180) : '',
-				style: ['INFO', 'PROMO', 'NOTICE'].includes(String(body.announcement.style || '').toUpperCase())
-					? String(body.announcement.style).toUpperCase()
-					: 'INFO',
+				style: normalizeAnnouncementStyle(body.announcement.style),
 				linkLabel: typeof body.announcement.linkLabel === 'string' && body.announcement.linkLabel.trim()
 					? body.announcement.linkLabel.trim().slice(0, 40)
 					: null,
 				linkUrl: sanitizeAnnouncementLinkUrl(body.announcement.linkUrl),
-				expiresAt: typeof body.announcement.expiresAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.announcement.expiresAt.trim())
-					? body.announcement.expiresAt.trim()
-					: null
+				expiresAt: sanitizeAnnouncementExpiresAt(body.announcement.expiresAt)
 			})
 			: null)
 		: undefined;

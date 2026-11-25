@@ -188,23 +188,20 @@ CREATE TABLE IF NOT EXISTS plugin_config (
 	config_json TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_listings_slug ON listings(slug);
+CREATE INDEX IF NOT EXISTS idx_listings_sku ON listings(sku);
+CREATE INDEX IF NOT EXISTS idx_listings_status_updated ON listings(status, updated_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_payment_ref_unique ON orders(payment_reference) WHERE payment_reference IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id);
+CREATE INDEX IF NOT EXISTS idx_orders_status_expires ON orders(status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_inventory_item_id ON order_items(inventory_item_id);
+CREATE INDEX IF NOT EXISTS idx_customer_addresses_customer_id ON customer_addresses(customer_id);
+CREATE INDEX IF NOT EXISTS idx_customer_sessions_customer_id ON customer_sessions(customer_id);
+CREATE INDEX IF NOT EXISTS idx_email_codes_email_purpose ON email_verification_codes(email, purpose);
+CREATE INDEX IF NOT EXISTS idx_sync_events_ack_event_id ON sync_events(acknowledged_at, event_id);
 `;
-
-function hasColumn(sqlite: Database.Database, table: string, column: string): boolean {
-	const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-	return cols.some((c) => c.name === column);
-}
-
-function addColumnIfMissing(
-	sqlite: Database.Database,
-	table: string,
-	column: string,
-	definition: string
-): void {
-	if (!hasColumn(sqlite, table, column)) {
-		sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-	}
-}
 
 interface SchemaMigration {
 	version: number;
@@ -215,53 +212,9 @@ interface SchemaMigration {
 const MIGRATIONS: SchemaMigration[] = [
 	{
 		version: 1,
-		name: 'align_legacy_columns_and_indexes_with_schema',
-		up: (sqlite) => {
-			addColumnIfMissing(sqlite, 'storefront_config', 'public_url', 'TEXT');
-			addColumnIfMissing(sqlite, 'storefront_config', 'about_headline', 'TEXT');
-			addColumnIfMissing(sqlite, 'storefront_config', 'about_markdown', 'TEXT');
-			addColumnIfMissing(sqlite, 'storefront_config', 'price_bands_json', 'TEXT');
-			addColumnIfMissing(sqlite, 'storefront_config', 'shipping_rates_json', 'TEXT');
-			addColumnIfMissing(sqlite, 'storefront_config', 'payment_methods_json', 'TEXT');
-			addColumnIfMissing(sqlite, 'storefront_config', 'smtp_config_json', 'TEXT');
-			addColumnIfMissing(sqlite, 'storefront_config', 'email_templates_json', 'TEXT');
-			addColumnIfMissing(sqlite, 'storefront_config', 'storefront_api_key_encrypted', 'TEXT');
-			addColumnIfMissing(sqlite, 'storefront_config', 'pulse_api_key_encrypted', 'TEXT');
-			addColumnIfMissing(sqlite, 'storefront_config', 'backoffice_sync_json', 'TEXT');
-
-			addColumnIfMissing(sqlite, 'listings', 'slug', 'TEXT');
-			addColumnIfMissing(sqlite, 'listings', 'sku', 'TEXT');
-			sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_listings_slug ON listings(slug)');
-			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_listings_sku ON listings(sku)');
-
-			addColumnIfMissing(sqlite, 'orders', 'tax_amount', 'REAL NOT NULL DEFAULT 0.0');
-			addColumnIfMissing(sqlite, 'orders', 'tax_label', 'TEXT');
-			addColumnIfMissing(sqlite, 'orders', 'tracking_carrier', 'TEXT');
-			sqlite.exec(
-				'CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_payment_ref_unique ON orders(payment_reference) WHERE payment_reference IS NOT NULL'
-			);
-		}
-	},
-	{
-		version: 2,
-		name: 'add_secondary_query_indexes',
-		up: (sqlite) => {
-			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_listings_status_updated ON listings(status, updated_at)');
-			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id)');
-			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_orders_status_expires ON orders(status, expires_at)');
-			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id)');
-			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_order_items_inventory_item_id ON order_items(inventory_item_id)');
-			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_customer_addresses_customer_id ON customer_addresses(customer_id)');
-			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_customer_sessions_customer_id ON customer_sessions(customer_id)');
-			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_email_codes_email_purpose ON email_verification_codes(email, purpose)');
-			sqlite.exec('CREATE INDEX IF NOT EXISTS idx_sync_events_ack_event_id ON sync_events(acknowledged_at, event_id)');
-		}
-	},
-	{
-		version: 3,
-		name: 'add_storefront_announcement_column',
-		up: (sqlite) => {
-			addColumnIfMissing(sqlite, 'storefront_config', 'announcement_json', 'TEXT');
+		name: 'baseline_schema',
+		up: () => {
+			// Baseline tables and indexes are created idempotently by INIT_SQL.
 		}
 	}
 ];
@@ -269,8 +222,8 @@ const MIGRATIONS: SchemaMigration[] = [
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
 /**
- * Ensures all tables exist and runs any pending versioned schema migrations
- * tracked via SQLite `PRAGMA user_version`.
+ * Ensures all tables and indexes exist and runs any pending versioned schema
+ * migrations tracked via SQLite `PRAGMA user_version`.
  */
 export function initializeDatabaseSchema(sqlite: Database.Database): void {
 	sqlite.exec(INIT_SQL);
@@ -285,10 +238,4 @@ export function initializeDatabaseSchema(sqlite: Database.Database): void {
 			applyMigration();
 		}
 	}
-
-	sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_listings_slug ON listings(slug)');
-	sqlite.exec('CREATE INDEX IF NOT EXISTS idx_listings_sku ON listings(sku)');
-	sqlite.exec(
-		'CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_payment_ref_unique ON orders(payment_reference) WHERE payment_reference IS NOT NULL'
-	);
 }

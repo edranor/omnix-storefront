@@ -6,6 +6,7 @@ import {
 	DEFAULT_PAYMENT_METHODS,
 	DEFAULT_STOREFRONT_CONFIG,
 	getDb,
+	getPublicStorefrontConfigPayload,
 	getStorefrontConfigPayload,
 	initializeDatabaseSchema,
 	LATEST_SCHEMA_VERSION,
@@ -29,7 +30,7 @@ describe('Database Schema, Migrations, and Storefront Defaults', () => {
 
 		const version = sqlite.pragma('user_version', { simple: true }) as number;
 		expect(version).toBe(LATEST_SCHEMA_VERSION);
-		expect(version).toBeGreaterThanOrEqual(1);
+		expect(version).toBe(1);
 
 		const sfCols = getTableColumns(sqlite, 'storefront_config');
 		expect(sfCols).toEqual(
@@ -42,6 +43,7 @@ describe('Database Schema, Migrations, and Storefront Defaults', () => {
 				'payment_methods_json',
 				'smtp_config_json',
 				'email_templates_json',
+				'announcement_json',
 				'storefront_api_key_encrypted',
 				'pulse_api_key_encrypted',
 				'backoffice_sync_json'
@@ -74,94 +76,16 @@ describe('Database Schema, Migrations, and Storefront Defaults', () => {
 		sqlite.close();
 	});
 
-	it('migrates a legacy SQLite database (user_version = 0) up to LATEST_SCHEMA_VERSION', () => {
+	it('initializeDatabaseSchema is idempotent when called repeatedly', () => {
 		const sqlite = new Database(':memory:');
-		// Simulate an older schema missing newer columns and indexes
-		sqlite.exec(`
-			CREATE TABLE storefront_config (
-				id INTEGER PRIMARY KEY,
-				store_name TEXT NOT NULL,
-				tagline TEXT NOT NULL,
-				logo_image_hash TEXT,
-				hero_banner_image_hash TEXT,
-				theme_preset TEXT NOT NULL DEFAULT 'OMNIX_CLASSIC',
-				accent_color_hex TEXT NOT NULL DEFAULT '#1976D2',
-				contact_headline TEXT NOT NULL,
-				contact_markdown TEXT NOT NULL,
-				public_email TEXT NOT NULL,
-				location_summary TEXT NOT NULL,
-				enable_general_inquiry_form INTEGER NOT NULL DEFAULT 1,
-				terms_headline TEXT NOT NULL,
-				terms_markdown TEXT NOT NULL,
-				shipping_returns_markdown TEXT NOT NULL,
-				require_terms_ack INTEGER NOT NULL DEFAULT 1,
-				updated_at TEXT NOT NULL
-			);
-			CREATE TABLE listings (
-				id TEXT PRIMARY KEY,
-				inventory_item_id TEXT NOT NULL UNIQUE,
-				status TEXT NOT NULL DEFAULT 'ACTIVE',
-				target_channel TEXT NOT NULL DEFAULT 'showcase',
-				external_listing_id TEXT,
-				external_url TEXT,
-				asking_price REAL NOT NULL,
-				currency TEXT NOT NULL DEFAULT 'GBP',
-				pricing_json TEXT NOT NULL,
-				item_json TEXT NOT NULL,
-				created_at TEXT NOT NULL,
-				updated_at TEXT NOT NULL
-			);
-			CREATE TABLE orders (
-				id TEXT PRIMARY KEY,
-				order_number TEXT NOT NULL UNIQUE,
-				customer_id TEXT NOT NULL,
-				customer_email TEXT NOT NULL,
-				customer_name TEXT NOT NULL,
-				status TEXT NOT NULL DEFAULT 'AWAITING_PAYMENT',
-				payment_method TEXT NOT NULL,
-				payment_reference TEXT,
-				subtotal_amount REAL NOT NULL,
-				shipping_option_id TEXT NOT NULL,
-				shipping_label TEXT NOT NULL,
-				shipping_amount REAL NOT NULL,
-				total_amount REAL NOT NULL,
-				currency TEXT NOT NULL DEFAULT 'GBP',
-				shipping_address_json TEXT NOT NULL,
-				customer_note TEXT,
-				invoice_sent_at TEXT,
-				paid_at TEXT,
-				dispatched_at TEXT,
-				tracking_number TEXT,
-				expires_at TEXT,
-				created_at TEXT NOT NULL,
-				updated_at TEXT NOT NULL
-			);
-		`);
-
 		expect(sqlite.pragma('user_version', { simple: true })).toBe(0);
 
 		initializeDatabaseSchema(sqlite);
-
 		expect(sqlite.pragma('user_version', { simple: true })).toBe(LATEST_SCHEMA_VERSION);
-		expect(getTableColumns(sqlite, 'storefront_config')).toEqual(
-			expect.arrayContaining([
-				'public_url',
-				'about_headline',
-				'price_bands_json',
-				'shipping_rates_json',
-				'payment_methods_json',
-				'smtp_config_json',
-				'backoffice_sync_json'
-			])
-		);
-		expect(getTableColumns(sqlite, 'listings')).toEqual(expect.arrayContaining(['slug', 'sku']));
-		expect(getTableColumns(sqlite, 'orders')).toEqual(
-			expect.arrayContaining(['tax_amount', 'tax_label', 'tracking_carrier'])
-		);
 
-		// Calling again should be idempotent
 		initializeDatabaseSchema(sqlite);
 		expect(sqlite.pragma('user_version', { simple: true })).toBe(LATEST_SCHEMA_VERSION);
+		expect(getTableColumns(sqlite, 'storefront_config')).toContain('announcement_json');
 
 		sqlite.close();
 	});
@@ -209,5 +133,63 @@ describe('Database Schema, Migrations, and Storefront Defaults', () => {
 			.where(eq(schema.storefrontConfig.id, 1))
 			.get();
 		expect(rowAfterRead).toBeUndefined();
+		expect(fallbackPayload.announcement).toBeNull();
+	});
+
+	it('getPublicStorefrontConfigPayload filters expired and disabled announcements on the server', () => {
+		const db = getDb();
+		db.update(schema.storefrontConfig)
+			.set({
+				announcementJson: JSON.stringify({
+					enabled: true,
+					message: 'Weekend flash sale',
+					style: 'PROMO',
+					linkLabel: 'View',
+					linkUrl: '/terms',
+					expiresAt: '2026-11-24'
+				})
+			})
+			.where(eq(schema.storefrontConfig.id, 1))
+			.run();
+
+		// Still visible on the expiry date itself
+		const activePublic = getPublicStorefrontConfigPayload(db, new Date('2026-11-24T23:59:59Z'));
+		expect(activePublic.announcement?.message).toBe('Weekend flash sale');
+
+		// Filtered out after the expiry date
+		const expiredPublic = getPublicStorefrontConfigPayload(db, new Date('2026-11-25T00:00:00Z'));
+		expect(expiredPublic.announcement).toBeNull();
+
+		// Admin payload still returns the stored announcement
+		const adminPayload = getStorefrontConfigPayload(db);
+		expect(adminPayload.announcement?.message).toBe('Weekend flash sale');
+
+		// Disabled announcement is filtered out from public payload
+		db.update(schema.storefrontConfig)
+			.set({
+				announcementJson: JSON.stringify({
+					enabled: false,
+					message: 'Draft notice',
+					style: 'INFO',
+					expiresAt: '2026-12-31'
+				})
+			})
+			.where(eq(schema.storefrontConfig.id, 1))
+			.run();
+		expect(getPublicStorefrontConfigPayload(db, new Date('2026-11-24T12:00:00Z')).announcement).toBeNull();
+		expect(getStorefrontConfigPayload(db).announcement?.message).toBe('Draft notice');
+
+		// Whitespace-only message is filtered out from public payload
+		db.update(schema.storefrontConfig)
+			.set({
+				announcementJson: JSON.stringify({
+					enabled: true,
+					message: '   ',
+					style: 'INFO'
+				})
+			})
+			.where(eq(schema.storefrontConfig.id, 1))
+			.run();
+		expect(getPublicStorefrontConfigPayload(db, new Date('2026-11-24T12:00:00Z')).announcement).toBeNull();
 	});
 });

@@ -5,6 +5,12 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import * as schema from './schema';
 import { slugify } from '../../utils/slug';
+import {
+	isAnnouncementExpired,
+	normalizeAnnouncementStyle,
+	sanitizeAnnouncementExpiresAt,
+	sanitizeAnnouncementLinkUrl
+} from '../../utils/announcement';
 import { decryptPayload, encryptPayload, isEncrypted } from '../security/encryption';
 import type { PriceBandConfig } from '../../utils/priceBands';
 export type { PriceBandConfig } from '../../utils/priceBands';
@@ -290,10 +296,10 @@ export function getStorefrontConfigPayload(
 				return {
 					enabled: Boolean(parsed.enabled),
 					message: typeof parsed.message === 'string' ? parsed.message : '',
-					style: typeof parsed.style === 'string' && parsed.style ? parsed.style : 'INFO',
+					style: normalizeAnnouncementStyle(parsed.style),
 					linkLabel: typeof parsed.linkLabel === 'string' && parsed.linkLabel.trim() ? parsed.linkLabel.trim() : null,
-					linkUrl: typeof parsed.linkUrl === 'string' && parsed.linkUrl.trim() ? parsed.linkUrl.trim() : null,
-					expiresAt: typeof parsed.expiresAt === 'string' && parsed.expiresAt.trim() ? parsed.expiresAt.trim() : null
+					linkUrl: sanitizeAnnouncementLinkUrl(parsed.linkUrl),
+					expiresAt: sanitizeAnnouncementExpiresAt(parsed.expiresAt)
 				};
 			} catch {
 				return null;
@@ -337,11 +343,17 @@ export function sanitizePaymentMethodsForPublic(
 }
 
 export function getPublicStorefrontConfigPayload(
-	db: BetterSQLite3Database<typeof schema> = getDb()
+	db: BetterSQLite3Database<typeof schema> = getDb(),
+	now: Date = new Date()
 ): PublicStorefrontConfigPayload {
-	const { paymentMethods, smtpConfig: _smtpConfig, ...rest } = getStorefrontConfigPayload(db);
+	const { paymentMethods, smtpConfig: _smtpConfig, announcement, ...rest } = getStorefrontConfigPayload(db);
+	const activeAnnouncement =
+		announcement && announcement.enabled && announcement.message.trim() && !isAnnouncementExpired(announcement.expiresAt, now)
+			? announcement
+			: null;
 	return {
 		...rest,
+		announcement: activeAnnouncement,
 		paymentMethods: sanitizePaymentMethodsForPublic(paymentMethods)
 	};
 }

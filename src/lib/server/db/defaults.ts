@@ -1,4 +1,5 @@
 import type { PriceBandConfig } from '../../utils/priceBands';
+import type { AnnouncementStyle } from '../../utils/announcement';
 import { DEFAULT_SHIPPING_RATES, type ShippingRateConfig } from '../plugins/types';
 
 export interface PaymentMethodConfig {
@@ -59,7 +60,7 @@ export interface EmailTemplatesConfig {
 export interface StorefrontAnnouncementBanner {
 	enabled: boolean;
 	message: string;
-	style: 'INFO' | 'PROMO' | 'NOTICE' | string;
+	style: AnnouncementStyle;
 	linkLabel?: string | null;
 	linkUrl?: string | null;
 	expiresAt?: string | null;
@@ -150,5 +151,6 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfigPayload = {
 		paymentSubject: '{storeName} — Payment Confirmed for Order {orderNumber}',
 		paymentBody:
 			'Hello {customerName},\n\nWe have received your {paymentMethod} payment of £{totalAmount} for Order {orderNumber}.\n\nYour items are now being prepared for dispatch to:\n{shippingAddress}\n\nBest regards,\n{storeName}'
-	}
+	},
+	announcement: null
 };
