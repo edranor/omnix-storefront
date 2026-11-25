@@ -161,4 +161,55 @@ describe('hooks.server CSRF origin enforcement', () => {
 			expect(res.headers.get('Cache-Control')).toBe('no-store');
 		}
 	});
+
+	it('rejects oversized public JSON payloads (>256 KiB) with 413 while preserving valid bodies', async () => {
+		// 1. Oversized Content-Length header -> 413
+		const headerOversized = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/inquiries', 'POST', {
+				Origin: 'https://shop.example.com',
+				'Content-Length': String(300 * 1024)
+			}),
+			resolve: okResolve
+		});
+		expect(headerOversized.status).toBe(413);
+
+		// 2. Oversized streamed body without Content-Length -> 413
+		const hugeBody = 'x'.repeat(300 * 1024);
+		const streamOversized = await serverHandle({
+			event: {
+				request: new Request('https://shop.example.com/api/inquiries', {
+					method: 'POST',
+					headers: { Origin: 'https://shop.example.com', 'Content-Type': 'application/json' },
+					body: hugeBody
+				}),
+				url: new URL('https://shop.example.com/api/inquiries'),
+				cookies: { get: () => undefined },
+				locals: {}
+			} as any,
+			resolve: okResolve
+		});
+		expect(streamOversized.status).toBe(413);
+
+		// 3. Normal small JSON body passes through intact and readable by downstream handler
+		const validPayload = JSON.stringify({ message: 'Hello world' });
+		let downstreamText = '';
+		const validRes = await serverHandle({
+			event: {
+				request: new Request('https://shop.example.com/api/inquiries', {
+					method: 'POST',
+					headers: { Origin: 'https://shop.example.com', 'Content-Type': 'application/json' },
+					body: validPayload
+				}),
+				url: new URL('https://shop.example.com/api/inquiries'),
+				cookies: { get: () => undefined },
+				locals: {}
+			} as any,
+			resolve: async (ev: any) => {
+				downstreamText = await ev.request.text();
+				return new Response('ok', { status: 200 });
+			}
+		});
+		expect(validRes.status).toBe(200);
+		expect(downstreamText).toBe(validPayload);
+	});
 });

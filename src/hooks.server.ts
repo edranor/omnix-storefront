@@ -9,6 +9,52 @@ import { notifyBackofficeSync } from '$lib/server/syncStream';
 
 let lastLockCleanupMs = 0;
 
+export const MAX_PUBLIC_BODY_BYTES = 256 * 1024; // 256 KiB cap for public non-/api/v1/ JSON endpoints
+
+async function readBoundedBody(
+	request: Request,
+	maxBytes: number
+): Promise<{ exceeded: boolean; bytes?: Uint8Array }> {
+	const contentLengthHeader = request.headers.get('content-length');
+	if (contentLengthHeader !== null) {
+		const parsed = Number(contentLengthHeader);
+		if (Number.isFinite(parsed) && parsed > maxBytes) {
+			return { exceeded: true };
+		}
+	}
+	if (!request.body) {
+		return { exceeded: false };
+	}
+
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (value) {
+				total += value.byteLength;
+				if (total > maxBytes) {
+					await reader.cancel();
+					return { exceeded: true };
+				}
+				chunks.push(value);
+			}
+		}
+	} finally {
+		reader.releaseLock();
+	}
+
+	const combined = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		combined.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return { exceeded: false, bytes: combined };
+}
+
 function getExpectedOrigin(event: RequestEvent): string {
 	const configured = process.env.ORIGIN?.trim() || process.env.PUBLIC_STOREFRONT_URL?.trim();
 	if (configured) {
@@ -66,6 +112,29 @@ export const handle = async ({
 				JSON.stringify({ error: 'Forbidden', message: 'Cross-origin request blocked.' }),
 				{ status: 403, headers: { 'Content-Type': 'application/json' } }
 			);
+		}
+
+		const bodyCheck = await readBoundedBody(event.request, MAX_PUBLIC_BODY_BYTES);
+		if (bodyCheck.exceeded) {
+			return new Response(
+				JSON.stringify({
+					error: 'Payload Too Large',
+					message: 'Request body exceeds the maximum allowed size.'
+				}),
+				{ status: 413, headers: { 'Content-Type': 'application/json' } }
+			);
+		}
+		if (bodyCheck.bytes !== undefined) {
+			const boundedBody = new Uint8Array(bodyCheck.bytes);
+			Object.defineProperty(event, 'request', {
+				value: new Request(event.request.url, {
+					method: event.request.method,
+					headers: event.request.headers,
+					body: boundedBody
+				}),
+				configurable: true,
+				enumerable: true
+			});
 		}
 	}
 
