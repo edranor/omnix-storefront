@@ -82,12 +82,33 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		);
 	}
 
+	let parsedShippingAddress: {
+		recipientName?: string | null;
+		line1?: string | null;
+		line2?: string | null;
+		city?: string | null;
+		county?: string | null;
+		postcode?: string | null;
+		countryCode?: string | null;
+	} | null = null;
+	if (orderRow.shippingAddressJson) {
+		try {
+			const parsed = JSON.parse(orderRow.shippingAddressJson);
+			if (parsed && typeof parsed === 'object') {
+				parsedShippingAddress = parsed;
+			}
+		} catch {}
+	}
+
 	try {
 		const paypalOrder = await createPayPalOrder({
 			orderId: orderRow.id,
 			orderNumber: orderRow.orderNumber,
 			amount: orderRow.totalAmount,
-			currency: orderRow.currency || 'GBP'
+			currency: orderRow.currency || 'GBP',
+			customerName: orderRow.customerName,
+			customerEmail: orderRow.customerEmail,
+			shippingAddress: parsedShippingAddress
 		});
 
 		const nowIso = new Date().toISOString();

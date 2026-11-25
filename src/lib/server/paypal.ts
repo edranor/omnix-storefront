@@ -96,12 +96,101 @@ async function getAccessToken(): Promise<string> {
 	return cachedToken.token;
 }
 
+export interface PayPalShippingAddressInput {
+	recipientName?: string | null;
+	line1?: string | null;
+	line2?: string | null;
+	city?: string | null;
+	county?: string | null;
+	postcode?: string | null;
+	countryCode?: string | null;
+}
+
 export interface CreateOrderParams {
 	orderId: string;
 	orderNumber: string;
 	amount: number;
 	currency: string;
 	description?: string;
+	customerName?: string | null;
+	customerEmail?: string | null;
+	shippingAddress?: PayPalShippingAddressInput | null;
+}
+
+function splitFullName(rawName: string | null | undefined): { given_name: string; surname?: string } | null {
+	const cleaned = (rawName || '').trim().replace(/\s+/g, ' ');
+	if (!cleaned) return null;
+	const parts = cleaned.split(' ');
+	const given_name = parts[0].slice(0, 140);
+	const surname = parts.slice(1).join(' ').trim().slice(0, 140);
+	return surname ? { given_name, surname } : { given_name };
+}
+
+function buildPayPalAddress(addr: PayPalShippingAddressInput | null | undefined): Record<string, string> | null {
+	if (!addr) return null;
+	const countryCode = (addr.countryCode || '').trim().toUpperCase();
+	const line1 = (addr.line1 || '').trim().slice(0, 300);
+	if (!/^[A-Z]{2}$/.test(countryCode) || !line1) {
+		return null;
+	}
+	const result: Record<string, string> = {
+		address_line_1: line1,
+		country_code: countryCode
+	};
+	const line2 = (addr.line2 || '').trim().slice(0, 300);
+	if (line2) result.address_line_2 = line2;
+	const city = (addr.city || '').trim().slice(0, 120);
+	if (city) result.admin_area_2 = city;
+	const county = (addr.county || '').trim().slice(0, 300);
+	if (county) result.admin_area_1 = county;
+	const postcode = (addr.postcode || '').trim().slice(0, 60);
+	if (postcode) result.postal_code = postcode;
+	return result;
+}
+
+export function buildPayPalOrderPayload(params: CreateOrderParams): Record<string, unknown> {
+	const paypalAddress = buildPayPalAddress(params.shippingAddress);
+	const fullName = (params.shippingAddress?.recipientName || params.customerName || '').trim().slice(0, 300);
+	const splitName = splitFullName(fullName);
+	const email = (params.customerEmail || '').trim().slice(0, 254);
+
+	const purchaseUnit: Record<string, unknown> = {
+		reference_id: params.orderId,
+		custom_id: params.orderNumber,
+		description: params.description || `Order ${params.orderNumber}`,
+		amount: {
+			currency_code: params.currency.toUpperCase(),
+			value: params.amount.toFixed(2)
+		}
+	};
+
+	if (paypalAddress) {
+		purchaseUnit.shipping = {
+			...(fullName ? { name: { full_name: fullName } } : {}),
+			address: paypalAddress
+		};
+	}
+
+	const payer: Record<string, unknown> = {};
+	if (email && email.includes('@')) {
+		payer.email_address = email;
+	}
+	if (splitName) {
+		payer.name = splitName;
+	}
+	if (paypalAddress) {
+		payer.address = paypalAddress;
+	}
+
+	return {
+		intent: 'CAPTURE',
+		purchase_units: [purchaseUnit],
+		...(Object.keys(payer).length > 0 ? { payer } : {}),
+		application_context: {
+			user_action: 'PAY_NOW',
+			shipping_preference: paypalAddress ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING'
+		}
+	};
 }
 
 /**
@@ -109,25 +198,7 @@ export interface CreateOrderParams {
  */
 export async function createPayPalOrder(params: CreateOrderParams): Promise<{ id: string }> {
 	const token = await getAccessToken();
-
-	const payload = {
-		intent: 'CAPTURE',
-		purchase_units: [
-			{
-				reference_id: params.orderId,
-				custom_id: params.orderNumber,
-				description: params.description || `Order ${params.orderNumber}`,
-				amount: {
-					currency_code: params.currency.toUpperCase(),
-					value: params.amount.toFixed(2)
-				}
-			}
-		],
-		application_context: {
-			user_action: 'PAY_NOW',
-			shipping_preference: 'NO_SHIPPING' // Address already captured on Storefront
-		}
-	};
+	const payload = buildPayPalOrderPayload(params);
 
 	const cfg = resolvePayPalConfig();
 	const res = await fetch(`${cfg.baseUrl}/v2/checkout/orders`, {
