@@ -2721,5 +2721,94 @@ describe('Omnix Storefront Core Specifications', () => {
 			});
 			expect(csrfRes.status).toBe(403);
 		});
+
+		it('does not leak raw upstream PayPal error text to clients on create or capture failure', async () => {
+			const db = getDb();
+			const customer = seedVerifiedCustomer();
+			const now = new Date().toISOString();
+			const futureIso = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+			db.insert(orders)
+				.values({
+					id: 'ord_pp_err',
+					orderNumber: 'ORD-PP-ERR-1',
+					customerId: customer.id,
+					customerEmail: customer.email,
+					customerName: customer.name,
+					status: 'CHECKOUT_LOCK',
+					paymentMethod: 'PAYPAL',
+					paymentReference: 'paypal_pending:PP_ERR_ORDER_1',
+					subtotalAmount: 25,
+					shippingOptionId: 'uk_1st',
+					shippingLabel: 'Royal Mail',
+					shippingAmount: 1.25,
+					totalAmount: 26.25,
+					currency: 'GBP',
+					shippingAddressJson: '{}',
+					expiresAt: futureIso,
+					createdAt: now,
+					updatedAt: now
+				})
+				.run();
+
+			const origEnv = {
+				id: process.env.PAYPAL_CLIENT_ID,
+				secret: process.env.PAYPAL_CLIENT_SECRET,
+				env: process.env.PAYPAL_ENVIRONMENT
+			};
+			const origFetch = globalThis.fetch;
+
+			try {
+				process.env.PAYPAL_CLIENT_ID = 'test_pp_client';
+				process.env.PAYPAL_CLIENT_SECRET = 'test_pp_secret';
+				process.env.PAYPAL_ENVIRONMENT = 'sandbox';
+				globalThis.fetch = (async () =>
+					new Response(
+						JSON.stringify({
+							name: 'INTERNAL_SERVER_ERROR',
+							debug_id: 'SECRET_DEBUG_ID_999',
+							message: 'Upstream internal token error'
+						}),
+						{ status: 500 }
+					)) as any;
+
+				const createErrRes = await paypalCreatePost({
+					request: new Request('http://localhost/api/checkout/paypal/create', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ orderId: 'ord_pp_err' })
+					}),
+					locals: { customer }
+				} as any);
+				expect(createErrRes.status).toBe(502);
+				const createErrBody = await createErrRes.json();
+				expect(createErrBody.message).not.toContain('SECRET_DEBUG_ID_999');
+				expect(createErrBody.message).not.toContain('INTERNAL_SERVER_ERROR');
+
+				const confirmErrRes = await checkoutConfirmPost({
+					request: new Request('http://localhost/api/checkout/confirm', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							orderId: 'ord_pp_err',
+							paypalOrderId: 'PP_ERR_ORDER_1'
+						})
+					}),
+					locals: { customer }
+				} as any);
+				expect(confirmErrRes.status).toBe(502);
+				const confirmErrBody = await confirmErrRes.json();
+				expect(confirmErrBody.message).not.toContain('SECRET_DEBUG_ID_999');
+				expect(confirmErrBody.message).not.toContain('INTERNAL_SERVER_ERROR');
+			} finally {
+				globalThis.fetch = origFetch;
+				if (origEnv.id === undefined) delete process.env.PAYPAL_CLIENT_ID;
+				else process.env.PAYPAL_CLIENT_ID = origEnv.id;
+				if (origEnv.secret === undefined) delete process.env.PAYPAL_CLIENT_SECRET;
+				else process.env.PAYPAL_CLIENT_SECRET = origEnv.secret;
+				if (origEnv.env === undefined) delete process.env.PAYPAL_ENVIRONMENT;
+				else process.env.PAYPAL_ENVIRONMENT = origEnv.env;
+			}
+		});
 	});
 });

@@ -151,7 +151,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		} catch (err: any) {
 			console.error('[PayPal capture error]', err);
 			return json(
-				{ error: 'PaymentFailed', message: err.message || 'Failed to capture PayPal payment.' },
+				{
+					error: 'PaymentFailed',
+					message: 'Unable to capture PayPal payment at this time. Please try again or contact support.'
+				},
 				{ status: 502 }
 			);
 		}

@@ -106,7 +106,10 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	} catch (err: any) {
 		console.error('[PayPal create order error]', err);
 		return json(
-			{ error: 'PaymentGatewayError', message: err.message || 'Failed to initialize PayPal order.' },
+			{
+				error: 'PaymentGatewayError',
+				message: 'Unable to initialize PayPal payment at this time. Please try again.'
+			},
 			{ status: 502 }
 		);
 	}
