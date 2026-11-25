@@ -51,7 +51,7 @@ export const GET: RequestHandler = async ({ request, platform }) => {
 		const paidOrders = custOrders.filter((o) => o.status === 'PAID' || o.status === 'DISPATCHED');
 		return {
 			...toSafeCustomer(row),
-			passwordHash: row.passwordHash,
+			hasPassword: Boolean(row.passwordHash && row.passwordHash.startsWith('scrypt:')),
 			abandonedLockCount: row.abandonedLocksCount ?? 0,
 			notes: row.notes ?? null,
 			orderCount: custOrders.length,
@@ -65,9 +65,12 @@ export const GET: RequestHandler = async ({ request, platform }) => {
 		};
 	});
 
-	return json({
-		customers: customersPayload
-	});
+	return json(
+		{
+			customers: customersPayload
+		},
+		{ headers: { 'Cache-Control': 'no-store' } }
+	);
 };
 
 export const PATCH: RequestHandler = async ({ request, platform }) => {

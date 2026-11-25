@@ -1257,7 +1257,7 @@ describe('Omnix Storefront Core Specifications', () => {
 			expect(flatEvt.inquiryDetails?.senderName).toBe('Flat Buyer');
 		});
 
-		it('returns passwordHash on GET /api/v1/customers and restores customers + addresses + orders via POST', async () => {
+		it('omits passwordHash on GET /api/v1/customers while restoring customers + addresses + orders via POST', async () => {
 			const db = getDb();
 			const token = getConfiguredApiKey();
 			const now = new Date().toISOString();
@@ -1326,19 +1326,25 @@ describe('Omnix Storefront Core Specifications', () => {
 				platform: undefined
 			} as any);
 			expect(custGetRes.status).toBe(200);
+			expect(custGetRes.headers.get('Cache-Control')).toBe('no-store');
 			const custGetData = await custGetRes.json();
 			expect(custGetData.customers).toHaveLength(2);
 
 			const alice = custGetData.customers.find((c: any) => c.id === 'cust_restored_1');
 			expect(alice.email).toBe('collector@example.com');
-			expect(alice.passwordHash).toBe('scrypt:abc123salt:deadbeefhash');
+			expect(alice.passwordHash).toBeUndefined();
+			expect(alice.hasPassword).toBe(true);
 			expect(alice.abandonedLockCount).toBe(2);
 			expect(alice.invoiceApproved).toBe(true);
 			expect(alice.addresses).toHaveLength(1);
 			expect(alice.addresses[0].postcode).toBe('EC2R 8AH');
 
 			const legacy = custGetData.customers.find((c: any) => c.id === 'cust_restored_2');
-			expect(legacy.passwordHash).toMatch(/^!disabled:/);
+			expect(legacy.passwordHash).toBeUndefined();
+			expect(legacy.hasPassword).toBe(false);
+
+			const legacyDbRow = db.select().from(customers).all().find((c) => c.id === 'cust_restored_2');
+			expect(legacyDbRow?.passwordHash).toMatch(/^!disabled:/);
 
 			// Upserting again without passwordHash must preserve existing scrypt hash
 			const custPreserveRes = await customersPost({

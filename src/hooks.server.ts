@@ -94,6 +94,17 @@ export const handle = async ({
 	}
 
 	const response = await resolve(event);
+	const pathname = event.url?.pathname || '';
+	if (
+		pathname.startsWith('/api/v1/') ||
+		pathname.startsWith('/api/account') ||
+		pathname.startsWith('/api/auth/') ||
+		pathname.startsWith('/api/checkout')
+	) {
+		if (!response.headers.has('Cache-Control')) {
+			response.headers.set('Cache-Control', 'no-store');
+		}
+	}
 	response.headers.set('X-Content-Type-Options', 'nosniff');
 	response.headers.set('X-Frame-Options', 'SAMEORIGIN');
 	response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');

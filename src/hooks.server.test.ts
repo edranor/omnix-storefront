@@ -151,4 +151,14 @@ describe('hooks.server CSRF origin enforcement', () => {
 		expect(csp).toContain("frame-ancestors 'self'");
 		expect(csp).toContain("object-src 'none'");
 	});
+
+	it('sets Cache-Control: no-store on sensitive API routes', async () => {
+		for (const path of ['/api/v1/storefront', '/api/account', '/api/auth/login', '/api/checkout']) {
+			const res = await serverHandle({
+				event: makeEvent(`https://shop.example.com${path}`, 'GET'),
+				resolve: okResolve
+			});
+			expect(res.headers.get('Cache-Control')).toBe('no-store');
+		}
+	});
 });

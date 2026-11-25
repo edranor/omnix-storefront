@@ -66,12 +66,15 @@ export const GET: RequestHandler = async ({ locals }) => {
 
 	const config = getPublicStorefrontConfigPayload(db);
 
-	return json({
-		customer: toSafeCustomer(customerRow),
-		addresses,
-		orders: ordersWithItems,
-		paymentMethods: config.paymentMethods
-	});
+	return json(
+		{
+			customer: toSafeCustomer(customerRow),
+			addresses,
+			orders: ordersWithItems,
+			paymentMethods: config.paymentMethods
+		},
+		{ headers: { 'Cache-Control': 'no-store' } }
+	);
 };
 
 export const PATCH: RequestHandler = async ({ request, locals }) => {

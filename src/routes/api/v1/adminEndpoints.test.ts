@@ -383,4 +383,74 @@ describe('Admin API v1 Orders & Customers Atomicity and Joins', () => {
 		const clearJson = await clearPutRes.json();
 		expect(clearJson.announcement).toBeNull();
 	});
+
+	it('redacts secrets and sets Cache-Control: no-store on /api/v1/storefront and /api/v1/customers', async () => {
+		const token = getConfiguredApiKey();
+
+		const putRes = await storefrontPut({
+			request: new Request('http://localhost/api/v1/storefront', {
+				method: 'PUT',
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					paymentMethods: {
+						enablePaypal: true,
+						paypalClientId: 'pp_pub_id',
+						paypalClientSecret: 'pp_top_secret',
+						stripeSecretKey: 'sk_live_top_secret'
+					},
+					smtpConfig: {
+						host: 'smtp.example.com',
+						port: 465,
+						secure: true,
+						user: 'shop@example.com',
+						pass: 'smtp_top_secret'
+					}
+				})
+			})
+		} as any);
+		expect(putRes.status).toBe(200);
+		expect(putRes.headers.get('Cache-Control')).toBe('no-store');
+		const putJson = await putRes.json();
+		expect(putJson.paymentMethods.paypalClientSecret).toBeUndefined();
+		expect(putJson.paymentMethods.stripeSecretKey).toBeUndefined();
+		expect(putJson.paymentMethods.hasPaypalClientSecret).toBe(true);
+		expect(putJson.paymentMethods.hasStripeSecretKey).toBe(true);
+		expect(putJson.smtpConfig.pass).toBeUndefined();
+		expect(putJson.smtpConfig.hasPassword).toBe(true);
+
+		// Partial PUT omitting secret fields must preserve existing stored secrets
+		const partialRes = await storefrontPut({
+			request: new Request('http://localhost/api/v1/storefront', {
+				method: 'PUT',
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					paymentMethods: { enablePaypal: true, paypalClientId: 'pp_pub_id_2' },
+					smtpConfig: { host: 'smtp2.example.com' }
+				})
+			})
+		} as any);
+		expect(partialRes.status).toBe(200);
+		const partialJson = await partialRes.json();
+		expect(partialJson.paymentMethods.hasPaypalClientSecret).toBe(true);
+		expect(partialJson.paymentMethods.hasStripeSecretKey).toBe(true);
+		expect(partialJson.smtpConfig.hasPassword).toBe(true);
+
+		const getRes = await storefrontGet({
+			request: new Request('http://localhost/api/v1/storefront', {
+				headers: { Authorization: `Bearer ${token}` }
+			})
+		} as any);
+		expect(getRes.status).toBe(200);
+		expect(getRes.headers.get('Cache-Control')).toBe('no-store');
+		const getJson = await getRes.json();
+		expect(getJson.paymentMethods.paypalClientSecret).toBeUndefined();
+		expect(getJson.paymentMethods.stripeSecretKey).toBeUndefined();
+		expect(getJson.smtpConfig.pass).toBeUndefined();
+	});
 });

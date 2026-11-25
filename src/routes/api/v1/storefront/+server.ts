@@ -16,16 +16,40 @@ import {
 	sanitizeAnnouncementLinkUrl
 } from '$lib/utils/announcement';
 
+function redactStorefrontConfigForApi(payload: StorefrontConfigPayload) {
+	const { paypalClientSecret, stripeSecretKey, ...safePaymentMethods } =
+		payload.paymentMethods || {};
+	const smtpConfig = payload.smtpConfig
+		? (() => {
+				const { pass, ...safeSmtp } = payload.smtpConfig;
+				return {
+					...safeSmtp,
+					hasPassword: Boolean(pass)
+				};
+			})()
+		: undefined;
+
+	return {
+		...payload,
+		paymentMethods: {
+			...safePaymentMethods,
+			hasPaypalClientSecret: Boolean(paypalClientSecret),
+			hasStripeSecretKey: Boolean(stripeSecretKey)
+		},
+		...(smtpConfig !== undefined ? { smtpConfig } : {}),
+		coBranding: {
+			poweredBy: 'Omnix Storefront'
+		}
+	};
+}
+
 export const GET: RequestHandler = async ({ request, platform }) => {
 	const auth = verifyBearerToken(request, platform?.env as Record<string, unknown> | undefined);
 	if (!auth.valid) return auth.errorResponse!;
 
 	const payload = getStorefrontConfigPayload();
-	return json({
-		...payload,
-		coBranding: {
-			poweredBy: 'Omnix Storefront'
-		}
+	return json(redactStorefrontConfigForApi(payload), {
+		headers: { 'Cache-Control': 'no-store' }
 	});
 };
 
@@ -73,16 +97,27 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 		}
 	}
 	const nextPaymentMethodsJson = body.paymentMethods !== undefined
-		? (body.paymentMethods ? JSON.stringify({
+		? (body.paymentMethods
+			? JSON.stringify({
 				...current.paymentMethods,
-				...body.paymentMethods
-		  }) : null)
+				...body.paymentMethods,
+				paypalClientSecret:
+					body.paymentMethods.paypalClientSecret?.trim() ||
+					current.paymentMethods?.paypalClientSecret,
+				stripeSecretKey:
+					body.paymentMethods.stripeSecretKey?.trim() ||
+					current.paymentMethods?.stripeSecretKey
+			  })
+			: null)
 		: undefined;
 	const nextSmtpConfigJson = body.smtpConfig !== undefined
-		? (body.smtpConfig ? JSON.stringify({
+		? (body.smtpConfig
+			? JSON.stringify({
 				...current.smtpConfig,
-				...body.smtpConfig
-		  }) : null)
+				...body.smtpConfig,
+				pass: body.smtpConfig.pass?.trim() || current.smtpConfig?.pass
+			  })
+			: null)
 		: undefined;
 	const nextEmailTemplatesJson = body.emailTemplates !== undefined
 		? (body.emailTemplates ? JSON.stringify({
@@ -151,10 +186,7 @@ export const PUT: RequestHandler = async ({ request, platform }) => {
 		.where(eq(storefrontConfig.id, 1))
 		.run();
 
-	return json({
-		...getStorefrontConfigPayload(db),
-		coBranding: {
-			poweredBy: 'Omnix Storefront'
-		}
+	return json(redactStorefrontConfigForApi(getStorefrontConfigPayload(db)), {
+		headers: { 'Cache-Control': 'no-store' }
 	});
 };
