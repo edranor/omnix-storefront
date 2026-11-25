@@ -103,7 +103,13 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		} as any);
 		expect(regRes.status).toBe(201);
 		const regData = await regRes.json();
-		const customerId = regData.customer.id;
+		expect(regData.customer).toBeUndefined();
+		expect(cookiesJar.has('omnix_session')).toBe(false);
+		const customerId = getDb()
+			.select()
+			.from(customers)
+			.where(eq(customers.email, 'alice@example.com'))
+			.get()!.id;
 		const realCode = regData.devVerificationCode;
 		expect(realCode).toMatch(/^\d{6}$/);
 
@@ -199,7 +205,7 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		} as any);
 		const regBody = await regRes.json();
 
-		await verifyPost({
+		const verifyRes = await verifyPost({
 			request: new Request('http://localhost/api/auth/verify-email', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
@@ -208,12 +214,13 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 					code: regBody.devVerificationCode
 				})
 			}),
-			locals: { customer: regBody.customer },
+			locals: {},
 			cookies: mockCookies,
 			getClientAddress: () => '127.0.0.1'
 		} as any);
+		const verifyBody = await verifyRes.json();
 
-		const session = createCustomerSession(regBody.customer.id);
+		const session = createCustomerSession(verifyBody.customer.id);
 		const verifiedCustomer = getCustomerFromSessionToken(session.token)!;
 		expect(verifiedCustomer.emailVerified).toBe(true);
 		expect(verifiedCustomer.invoiceApproved).toBe(false);
@@ -453,7 +460,7 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		expect(migrateData.importedOrders).toBe(1);
 		expect(migrateData.importedItems).toBe(2);
 
-		// Attempting to login before claiming returns helpful guidance
+		// Attempting to login before claiming returns generic 401 without enumerating legacy status
 		const loginAttempt = await loginPost({
 			request: new Request('http://localhost/api/auth/login', {
 				method: 'POST',
@@ -466,12 +473,12 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 			cookies: { set: () => {} },
 			getClientAddress: () => '10.0.0.55'
 		} as any);
-		expect(loginAttempt.status).toBe(403);
+		expect(loginAttempt.status).toBe(401);
 		const loginAttemptData = await loginAttempt.json();
-		expect(loginAttemptData.error).toBe('LegacyAccountUnclaimed');
+		expect(loginAttemptData.error).toBe('Unauthorized');
 
-		// Registering with the migrated email initiates claiming with CLAIM_PENDING and sends verification code
-		// without allowing unverified callers to overwrite the legacy customer's profile or inject addresses
+		// Registering with a migrated email must NOT write CLAIM_PENDING, leak customer PII, or inject addresses
+		const claimCookies = new Map<string, string>();
 		const claimRes = await registerPost({
 			request: new Request('http://localhost/api/auth/register', {
 				method: 'POST',
@@ -480,7 +487,7 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 					name: 'Tampered Name',
 					phone: '+44 0000 000000',
 					email: 'boundsfamily@btinternet.com',
-					password: 'NewSecurePassword123!',
+					password: 'AttackerChosenPassword123!',
 					address: {
 						line1: '99 Attacker Lane',
 						city: 'Nowhere',
@@ -490,54 +497,104 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 					}
 				})
 			}),
-			cookies: { set: () => {} },
+			cookies: { set: (k: string, v: string) => claimCookies.set(k, v) },
 			getClientAddress: () => '10.0.0.55'
 		} as any);
 		expect(claimRes.status).toBe(201);
 		const claimData = await claimRes.json();
-		expect(claimData.customer.id).toBe('cust_7e45076d');
-		expect(claimData.customer.name).toBe('Roger Bounds');
-		expect(claimData.customer.phone).toBeNull();
-		expect(claimData.customer.invoiceApproved).toBe(true);
-		expect(claimData.customer.emailVerified).toBe(false);
+		expect(claimData.success).toBe(true);
+		expect(claimData.customer).toBeUndefined();
+		expect(claimData.devVerificationCode).toBeUndefined();
+		expect(claimCookies.size).toBe(0);
+
+		const legacyRowAfterRegister = getDb()
+			.select()
+			.from(customers)
+			.where(eq(customers.id, 'cust_7e45076d'))
+			.get()!;
+		expect(legacyRowAfterRegister.passwordHash).toBe('LEGACY_UNCLAIMED');
+		expect(legacyRowAfterRegister.name).toBe('Roger Bounds');
+		expect(legacyRowAfterRegister.phone).toBeNull();
+		expect(legacyRowAfterRegister.invoiceApproved).toBe(true);
 		expect(
 			getDb().select().from(customerAddresses).where(eq(customerAddresses.customerId, 'cust_7e45076d')).all()
 		).toHaveLength(0);
 
-		// Before verification code is confirmed, login is still blocked
-		const loginBeforeVerify = await loginPost({
-			request: new Request('http://localhost/api/auth/login', {
+		// Legitimate owner claims legacy account securely via forgot-password -> reset-password
+		const forgotRes = await forgotPasswordPost({
+			request: new Request('http://localhost/api/auth/forgot-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: 'boundsfamily@btinternet.com' })
+			}),
+			getClientAddress: () => '10.0.0.55'
+		} as any);
+		expect(forgotRes.status).toBe(200);
+		const forgotData = await forgotRes.json();
+		expect(forgotData.devVerificationCode).toMatch(/^\d{6}$/);
+
+		const resetRes = await resetPasswordPost({
+			request: new Request('http://localhost/api/auth/reset-password', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					email: 'boundsfamily@btinternet.com',
-					password: 'NewSecurePassword123!'
+					code: forgotData.devVerificationCode,
+					newPassword: 'OwnerSecurePassword123!'
 				})
 			}),
 			cookies: { set: () => {} },
 			getClientAddress: () => '10.0.0.55'
 		} as any);
-		expect(loginBeforeVerify.status).toBe(403);
-		expect((await loginBeforeVerify.json()).error).toBe('LegacyAccountUnclaimed');
+		expect(resetRes.status).toBe(200);
 
-		// Verify 6-digit email code to finalize claim
-		const verifyResult = verifyEmailCode('boundsfamily@btinternet.com', claimData.devVerificationCode, 'VERIFY_EMAIL');
-		expect(verifyResult.valid).toBe(true);
-
-		// Now login succeeds with the claimed credentials
-		const loginAfterVerify = await loginPost({
+		// Now login succeeds with the owner's password, and fails with attacker's password
+		const loginAttacker = await loginPost({
 			request: new Request('http://localhost/api/auth/login', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					email: 'boundsfamily@btinternet.com',
-					password: 'NewSecurePassword123!'
+					password: 'AttackerChosenPassword123!'
 				})
 			}),
 			cookies: { set: () => {} },
 			getClientAddress: () => '10.0.0.55'
 		} as any);
-		expect(loginAfterVerify.status).toBe(200);
+		expect(loginAttacker.status).toBe(401);
+
+		const loginAfterClaim = await loginPost({
+			request: new Request('http://localhost/api/auth/login', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'boundsfamily@btinternet.com',
+					password: 'OwnerSecurePassword123!'
+				})
+			}),
+			cookies: { set: () => {} },
+			getClientAddress: () => '10.0.0.55'
+		} as any);
+		expect(loginAfterClaim.status).toBe(200);
+
+		// Re-registering an already-active email returns generic 201 (no 409 enumeration)
+		const dupRegRes = await registerPost({
+			request: new Request('http://localhost/api/auth/register', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					name: 'Duplicate Probe',
+					email: 'boundsfamily@btinternet.com',
+					password: 'ProbePassword123!'
+				})
+			}),
+			cookies: { set: () => {} },
+			getClientAddress: () => '10.0.0.56'
+		} as any);
+		expect(dupRegRes.status).toBe(201);
+		const dupRegData = await dupRegRes.json();
+		expect(dupRegData.success).toBe(true);
+		expect(dupRegData.customer).toBeUndefined();
 	});
 
 	it('automatically expires stale AWAITING_PAYMENT orders and restores listing to ACTIVE', () => {

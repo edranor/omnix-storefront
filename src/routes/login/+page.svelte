@@ -75,14 +75,7 @@
 			});
 			const result = await res.json();
 			if (!res.ok) {
-				if (result.error === 'LegacyAccountUnclaimed') {
-					forgotEmail = loginEmail;
-					activeTab = 'forgot';
-					infoMsg =
-						'Welcome back! Your historical account and orders have been migrated. Please enter your email below to receive a password reset code and activate your account.';
-				} else {
-					errorMsg = result.message || 'Sign in failed.';
-				}
+				errorMsg = result.message || 'Sign in failed.';
 			} else {
 				await invalidateAll();
 				if (result.devVerificationCode) {
@@ -137,12 +130,14 @@
 				errorMsg = result.message || 'Could not create account.';
 			} else {
 				await invalidateAll();
-				verifyEmail = result.customer.email;
+				verifyEmail = result.customer?.email || regEmail.trim().toLowerCase();
 				if (result.devVerificationCode) {
 					devCodeHint = result.devVerificationCode;
 				}
 				activeTab = 'verify';
-				infoMsg = `We have sent a 6-digit verification code to ${verifyEmail}. Enter it below to activate your account.`;
+				infoMsg =
+					result.message ||
+					`We have sent a 6-digit verification code to ${verifyEmail}. Enter it below to activate your account.`;
 			}
 		} catch {
 			errorMsg = 'Network error while creating your account.';

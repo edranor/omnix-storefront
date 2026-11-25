@@ -2,11 +2,9 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import {
 	checkAuthRateLimit,
-	createCustomerSession,
 	hashPasswordAsync,
 	issueEmailVerificationCode,
-	SESSION_COOKIE_NAME,
-	toSafeCustomer
+	performDummyPasswordCheckAsync
 } from '$lib/server/auth/customerAuth';
 import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
 import { customerAddresses, customers } from '$lib/server/db/schema';
@@ -15,8 +13,10 @@ import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const GENERIC_REGISTER_MESSAGE =
+	'If this email address is eligible, we have sent verification instructions. Please check your inbox.';
 
-export const POST: RequestHandler = async ({ request, cookies, getClientAddress }) => {
+export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 	let clientIp = 'unknown';
 	try {
 		clientIp = getClientAddress();
@@ -76,56 +76,64 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 
 	const db = getDb();
 	const existing = db.select().from(customers).where(eq(customers.email, email)).get();
-	const isLegacyClaim = Boolean(
-		existing &&
-		(existing.passwordHash === 'LEGACY_UNCLAIMED' || existing.passwordHash.startsWith('CLAIM_PENDING:'))
-	);
 
-	if (existing && !isLegacyClaim) {
+	if (existing) {
+		// Equalize timing with new registrations and avoid account enumeration or legacy pre-claim hijacking.
+		await performDummyPasswordCheckAsync(password);
+		if (existing.status !== 'BLOCKED') {
+			const config = getStorefrontConfigPayload(db);
+			const isLegacyUnclaimed =
+				existing.passwordHash === 'LEGACY_UNCLAIMED' ||
+				existing.passwordHash.startsWith('CLAIM_PENDING:');
+			if (isLegacyUnclaimed) {
+				await sendTransactionalEmail({
+					to: email,
+					subject: `${config.branding.storeName} — Activate your migrated account`,
+					text: `Hello ${existing.name},\n\nYour historical ${config.branding.storeName} account has been migrated. To activate it securely, please use the "Forgot password?" option on the sign-in page to request a 6-digit reset code.\n\nIf you did not request this, you can safely ignore this email.\n\nBest regards,\n${config.branding.storeName}`
+				});
+			} else {
+				await sendTransactionalEmail({
+					to: email,
+					subject: `${config.branding.storeName} — Sign-in reminder`,
+					text: `Hello ${existing.name},\n\nSomeone attempted to register a new account using this email address on ${config.branding.storeName}. You already have an account—please sign in or use "Forgot password?" if you need to reset your password.\n\nIf this was not you, you can safely ignore this email.\n\nBest regards,\n${config.branding.storeName}`
+				});
+			}
+		}
+
 		return json(
 			{
-				error: 'Conflict',
-				message: 'An account with this email address already exists. Please sign in instead.'
+				success: true,
+				message: GENERIC_REGISTER_MESSAGE
 			},
-			{ status: 409 }
+			{ status: 201 }
 		);
 	}
 
 	const now = new Date().toISOString();
-	const customerId = existing ? existing.id : `cus_${createUlid()}`;
+	const customerId = `cus_${createUlid()}`;
 	const passwordHash = await hashPasswordAsync(password);
 
-	if (existing) {
-		db.update(customers)
-			.set({
-				passwordHash: `CLAIM_PENDING:${passwordHash}`,
-				updatedAt: now
-			})
-			.where(eq(customers.id, existing.id))
-			.run();
-	} else {
-		db.insert(customers)
-			.values({
-				id: customerId,
-				email,
-				passwordHash,
-				name,
-				phone,
-				emailVerified: false,
-				status: 'ACTIVE',
-				invoiceRequested: false,
-				invoiceRequestedAt: null,
-				invoiceApproved: false,
-				abandonedLocksCount: 0,
-				lastAbandonedLockAt: null,
-				notes: null,
-				createdAt: now,
-				updatedAt: now
-			})
-			.run();
-	}
+	db.insert(customers)
+		.values({
+			id: customerId,
+			email,
+			passwordHash,
+			name,
+			phone,
+			emailVerified: false,
+			status: 'ACTIVE',
+			invoiceRequested: false,
+			invoiceRequestedAt: null,
+			invoiceApproved: false,
+			abandonedLocksCount: 0,
+			lastAbandonedLockAt: null,
+			notes: null,
+			createdAt: now,
+			updatedAt: now
+		})
+		.run();
 
-	if (!isLegacyClaim && body.address && body.address.line1?.trim() && body.address.city?.trim() && body.address.postcode?.trim()) {
+	if (body.address && body.address.line1?.trim() && body.address.city?.trim() && body.address.postcode?.trim()) {
 		db.insert(customerAddresses)
 			.values({
 				id: `adr_${createUlid()}`,
@@ -148,32 +156,19 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 
 	const code = issueEmailVerificationCode(customerId, email, 'VERIFY_EMAIL');
 	const config = getStorefrontConfigPayload(db);
-	const recipientGreetingName = existing ? existing.name : name;
 	await sendTransactionalEmail({
 		to: email,
 		subject: `${config.branding.storeName} — Verify your email address`,
-		text: `Hello ${recipientGreetingName},\n\nWelcome to ${config.branding.storeName}.\n\nYour 6-digit email verification code is: ${code}\n\nThis code is valid for 15 minutes.\n\nBest regards,\n${config.branding.storeName}`,
+		text: `Hello ${name},\n\nWelcome to ${config.branding.storeName}.\n\nYour 6-digit email verification code is: ${code}\n\nThis code is valid for 15 minutes.\n\nBest regards,\n${config.branding.storeName}`,
 		verificationCode: code
 	});
 
-	if (!isLegacyClaim) {
-		const session = createCustomerSession(customerId);
-		cookies.set(SESSION_COOKIE_NAME, session.token, {
-			path: '/',
-			httpOnly: true,
-			sameSite: 'lax',
-			secure: process.env.NODE_ENV === 'production',
-			expires: session.expiresAt
-		});
-	}
-
 	notifyBackofficeSync('CUSTOMER_UPDATED', customerId);
 
-	const createdRow = db.select().from(customers).where(eq(customers.id, customerId)).get()!;
 	return json(
 		{
 			success: true,
-			customer: toSafeCustomer(createdRow),
+			message: GENERIC_REGISTER_MESSAGE,
 			...(isDevEmailPreviewEnabled() ? { devVerificationCode: code } : {})
 		},
 		{ status: 201 }

@@ -52,22 +52,15 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 	const db = getDb();
 	const customerRow = db.select().from(customers).where(eq(customers.email, email)).get();
 
-	if (!customerRow) {
+	if (
+		!customerRow ||
+		customerRow.passwordHash === 'LEGACY_UNCLAIMED' ||
+		customerRow.passwordHash.startsWith('CLAIM_PENDING:')
+	) {
 		await performDummyPasswordCheckAsync(password);
 		return json(
 			{ error: 'Unauthorized', message: 'Invalid email address or password.' },
 			{ status: 401 }
-		);
-	}
-
-	if (customerRow.passwordHash === 'LEGACY_UNCLAIMED' || customerRow.passwordHash.startsWith('CLAIM_PENDING:')) {
-		return json(
-			{
-				error: 'LegacyAccountUnclaimed',
-				message:
-					'Welcome back! Your historical account and order archive have been migrated. Please click "Forgot password?" below or reset your password to activate your account.'
-			},
-			{ status: 403 }
 		);
 	}
 

@@ -344,20 +344,9 @@ export function verifyEmailCode(
 		.run();
 
 	if (purpose === 'VERIFY_EMAIL') {
-		const customerRow = db
-			.select()
-			.from(customers)
-			.where(eq(customers.id, record.customerId))
-			.get();
-
-		const nextHash = customerRow?.passwordHash?.startsWith('CLAIM_PENDING:')
-			? customerRow.passwordHash.slice('CLAIM_PENDING:'.length)
-			: customerRow?.passwordHash;
-
 		db.update(customers)
 			.set({
 				emailVerified: true,
-				...(nextHash ? { passwordHash: nextHash } : {}),
 				updatedAt: nowIso
 			})
 			.where(eq(customers.id, record.customerId))
