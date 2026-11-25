@@ -1,0 +1,138 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { handle as serverHandle } from './hooks.server';
+
+function makeEvent(urlStr: string, method: string, headers: Record<string, string> = {}) {
+	return {
+		request: new Request(urlStr, { method, headers }),
+		url: new URL(urlStr),
+		cookies: { get: () => undefined },
+		locals: {}
+	} as any;
+}
+
+const okResolve = async () => new Response('ok', { status: 200 });
+
+describe('hooks.server CSRF origin enforcement', () => {
+	const origOriginEnv = process.env.ORIGIN;
+	const origPublicUrl = process.env.PUBLIC_STOREFRONT_URL;
+
+	afterEach(() => {
+		if (origOriginEnv === undefined) delete process.env.ORIGIN;
+		else process.env.ORIGIN = origOriginEnv;
+		if (origPublicUrl === undefined) delete process.env.PUBLIC_STOREFRONT_URL;
+		else process.env.PUBLIC_STOREFRONT_URL = origPublicUrl;
+	});
+
+	it('rejects mutating requests when both Origin and Referer headers are absent', async () => {
+		for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+			const res = await serverHandle({
+				event: makeEvent('https://shop.example.com/api/checkout', method),
+				resolve: okResolve
+			});
+			expect(res.status).toBe(403);
+		}
+	});
+
+	it('rejects Origin: null and malformed Origin headers', async () => {
+		const resNull = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/checkout', 'POST', { Origin: 'null' }),
+			resolve: okResolve
+		});
+		expect(resNull.status).toBe(403);
+
+		const resBad = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/checkout', 'POST', { Origin: 'not-a-url' }),
+			resolve: okResolve
+		});
+		expect(resBad.status).toBe(403);
+	});
+
+	it('rejects cross-origin and scheme-mismatched Origin headers', async () => {
+		const resCross = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/checkout', 'POST', {
+				Origin: 'https://evil.attacker'
+			}),
+			resolve: okResolve
+		});
+		expect(resCross.status).toBe(403);
+
+		const resScheme = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/checkout', 'POST', {
+				Origin: 'http://shop.example.com'
+			}),
+			resolve: okResolve
+		});
+		expect(resScheme.status).toBe(403);
+	});
+
+	it('rejects Sec-Fetch-Site: cross-site even with matching Origin', async () => {
+		const res = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/checkout', 'POST', {
+				Origin: 'https://shop.example.com',
+				'Sec-Fetch-Site': 'cross-site'
+			}),
+			resolve: okResolve
+		});
+		expect(res.status).toBe(403);
+	});
+
+	it('allows same-origin Origin and same-origin Referer fallback', async () => {
+		const resOrigin = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/checkout', 'POST', {
+				Origin: 'https://shop.example.com',
+				'Sec-Fetch-Site': 'same-origin'
+			}),
+			resolve: okResolve
+		});
+		expect(resOrigin.status).toBe(200);
+
+		const resReferer = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/checkout', 'POST', {
+				Referer: 'https://shop.example.com/checkout'
+			}),
+			resolve: okResolve
+		});
+		expect(resReferer.status).toBe(200);
+
+		const resBadReferer = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/checkout', 'POST', {
+				Referer: 'https://evil.attacker/phish'
+			}),
+			resolve: okResolve
+		});
+		expect(resBadReferer.status).toBe(403);
+	});
+
+	it('enforces configured ORIGIN over spoofed request host', async () => {
+		process.env.ORIGIN = 'https://coins.example.co.uk';
+		const spoofedRes = await serverHandle({
+			event: makeEvent('https://evil.attacker/api/checkout', 'POST', {
+				Origin: 'https://evil.attacker'
+			}),
+			resolve: okResolve
+		});
+		expect(spoofedRes.status).toBe(403);
+
+		const validRes = await serverHandle({
+			event: makeEvent('https://internal-host/api/checkout', 'POST', {
+				Origin: 'https://coins.example.co.uk'
+			}),
+			resolve: okResolve
+		});
+		expect(validRes.status).toBe(200);
+	});
+
+	it('allows /api/v1/* mutating requests and GET requests without Origin', async () => {
+		const apiRes = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/v1/listings', 'POST'),
+			resolve: okResolve
+		});
+		expect(apiRes.status).toBe(200);
+
+		const getRes = await serverHandle({
+			event: makeEvent('https://shop.example.com/catalog', 'GET'),
+			resolve: okResolve
+		});
+		expect(getRes.status).toBe(200);
+	});
+});

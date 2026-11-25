@@ -9,6 +9,27 @@ import { notifyBackofficeSync } from '$lib/server/syncStream';
 
 let lastLockCleanupMs = 0;
 
+function getExpectedOrigin(event: RequestEvent): string {
+	const configured = process.env.ORIGIN?.trim() || process.env.PUBLIC_STOREFRONT_URL?.trim();
+	if (configured) {
+		try {
+			return new URL(configured).origin;
+		} catch {
+			// Fall back to event.url.origin if misconfigured
+		}
+	}
+	return event.url.origin;
+}
+
+function isSameOriginHeader(headerValue: string, expectedOrigin: string): boolean {
+	if (!headerValue || headerValue === 'null') return false;
+	try {
+		return new URL(headerValue).origin === expectedOrigin;
+	} catch {
+		return false;
+	}
+}
+
 export const handle = async ({
 	event,
 	resolve
@@ -22,20 +43,29 @@ export const handle = async ({
 		['POST', 'PUT', 'PATCH', 'DELETE'].includes(event.request.method.toUpperCase()) &&
 		!event.url.pathname.startsWith('/api/v1/')
 	) {
+		const expectedOrigin = getExpectedOrigin(event);
+		const secFetchSite = event.request.headers.get('sec-fetch-site')?.toLowerCase();
+		if (secFetchSite === 'cross-site') {
+			return new Response(
+				JSON.stringify({ error: 'Forbidden', message: 'Cross-origin request blocked.' }),
+				{ status: 403, headers: { 'Content-Type': 'application/json' } }
+			);
+		}
+
 		const origin = event.request.headers.get('origin');
-		if (origin) {
-			let originHost: string | null = null;
-			try {
-				originHost = new URL(origin).host;
-			} catch {
-				originHost = null;
-			}
-			if (!originHost || originHost !== event.url.host) {
-				return new Response(
-					JSON.stringify({ error: 'Forbidden', message: 'Cross-origin request blocked.' }),
-					{ status: 403, headers: { 'Content-Type': 'application/json' } }
-				);
-			}
+		const referer = event.request.headers.get('referer');
+
+		const validOrigin = origin
+			? isSameOriginHeader(origin, expectedOrigin)
+			: referer
+				? isSameOriginHeader(referer, expectedOrigin)
+				: false;
+
+		if (!validOrigin) {
+			return new Response(
+				JSON.stringify({ error: 'Forbidden', message: 'Cross-origin request blocked.' }),
+				{ status: 403, headers: { 'Content-Type': 'application/json' } }
+			);
 		}
 	}
 
