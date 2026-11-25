@@ -7,12 +7,33 @@ const AUTH_TAG_LENGTH = 16;
 const PREFIX_V1 = 'enc:v1:';
 const PREFIX_V2 = 'enc:v2:';
 const FALLBACK_DEV_SECRET = 'omnix-storefront-internal-encryption-key-v1';
+const MIN_PRODUCTION_SECRET_LENGTH = 32;
 const HKDF_SALT = 'omnix-storefront-kek-salt-v2';
 const HKDF_INFO = 'omnix-storefront-db-aes-256-gcm-v2';
 
-let warnedMissingSecretKey = false;
+function isProductionRuntime(): boolean {
+	return process.env.NODE_ENV === 'production' && !isTestEnvironment();
+}
+
+export function assertEncryptionSecretConfigured(): string {
+	const dedicated = process.env.STOREFRONT_SECRET_KEY?.trim();
+	if (isProductionRuntime()) {
+		if (!dedicated || dedicated.length < MIN_PRODUCTION_SECRET_LENGTH) {
+			throw new Error(
+				`[Security] STOREFRONT_SECRET_KEY must be set to a strong secret (at least ${MIN_PRODUCTION_SECRET_LENGTH} characters) in production.`
+			);
+		}
+		return dedicated;
+	}
+	return dedicated || process.env.OMNIX_API_KEY?.trim() || FALLBACK_DEV_SECRET;
+}
 
 function getCandidateSecrets(): string[] {
+	if (isProductionRuntime()) {
+		const primary = assertEncryptionSecretConfigured();
+		const raw = [primary, process.env.OMNIX_API_KEY?.trim()].filter((s): s is string => Boolean(s));
+		return [...new Set(raw)];
+	}
 	const raw = [
 		process.env.STOREFRONT_SECRET_KEY?.trim(),
 		process.env.OMNIX_API_KEY?.trim(),
@@ -22,19 +43,7 @@ function getCandidateSecrets(): string[] {
 }
 
 function getPrimarySecret(): string {
-	const dedicated = process.env.STOREFRONT_SECRET_KEY?.trim();
-	if (
-		!dedicated &&
-		!warnedMissingSecretKey &&
-		process.env.NODE_ENV === 'production' &&
-		!isTestEnvironment()
-	) {
-		warnedMissingSecretKey = true;
-		console.warn(
-			'[Security] STOREFRONT_SECRET_KEY is not set in production; falling back to OMNIX_API_KEY/default for DB encryption.'
-		);
-	}
-	return dedicated || process.env.OMNIX_API_KEY?.trim() || FALLBACK_DEV_SECRET;
+	return assertEncryptionSecretConfigured();
 }
 
 function deriveV2Key(secret: string): Buffer {

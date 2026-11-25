@@ -28,7 +28,7 @@ services:
       - XFF_DEPTH=1
       - PROTOCOL_HEADER=x-forwarded-proto
       - HOST_HEADER=x-forwarded-host
-      - STOREFRONT_SECRET_KEY=${STOREFRONT_SECRET_KEY:-}
+      - STOREFRONT_SECRET_KEY=${STOREFRONT_SECRET_KEY:?STOREFRONT_SECRET_KEY must be set to a strong 32+ char secret}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s

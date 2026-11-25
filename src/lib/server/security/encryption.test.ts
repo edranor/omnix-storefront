@@ -1,6 +1,11 @@
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
-import { encryptPayload, decryptPayload, isEncrypted } from './encryption';
+import {
+	encryptPayload,
+	decryptPayload,
+	isEncrypted,
+	assertEncryptionSecretConfigured
+} from './encryption';
 
 describe('AES-256-GCM Encryption Service', () => {
 	it('encrypts plaintext with enc:v2: HKDF prefix and decrypts back correctly', () => {
@@ -73,5 +78,75 @@ describe('AES-256-GCM Encryption Service', () => {
 		const encrypted = encryptPayload('hello-world')!;
 		const doubleEncrypted = encryptPayload(encrypted);
 		expect(doubleEncrypted).toBe(encrypted);
+	});
+
+	describe('production enforcement', () => {
+		function withProductionEnv(
+			overrides: { STOREFRONT_SECRET_KEY?: string; OMNIX_API_KEY?: string },
+			fn: () => void
+		) {
+			const origNodeEnv = process.env.NODE_ENV;
+			const origVitest = process.env.VITEST;
+			const origSecret = process.env.STOREFRONT_SECRET_KEY;
+			const origApiKey = process.env.OMNIX_API_KEY;
+			try {
+				process.env.NODE_ENV = 'production';
+				delete process.env.VITEST;
+				if (overrides.STOREFRONT_SECRET_KEY === undefined) delete process.env.STOREFRONT_SECRET_KEY;
+				else process.env.STOREFRONT_SECRET_KEY = overrides.STOREFRONT_SECRET_KEY;
+				if (overrides.OMNIX_API_KEY === undefined) delete process.env.OMNIX_API_KEY;
+				else process.env.OMNIX_API_KEY = overrides.OMNIX_API_KEY;
+				fn();
+			} finally {
+				if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+				else process.env.NODE_ENV = origNodeEnv;
+				if (origVitest === undefined) delete process.env.VITEST;
+				else process.env.VITEST = origVitest;
+				if (origSecret === undefined) delete process.env.STOREFRONT_SECRET_KEY;
+				else process.env.STOREFRONT_SECRET_KEY = origSecret;
+				if (origApiKey === undefined) delete process.env.OMNIX_API_KEY;
+				else process.env.OMNIX_API_KEY = origApiKey;
+			}
+		}
+
+		it('throws in production when STOREFRONT_SECRET_KEY is missing even if OMNIX_API_KEY is set', () => {
+			withProductionEnv({ OMNIX_API_KEY: 'a-very-long-api-key-that-is-over-32-chars' }, () => {
+				expect(() => assertEncryptionSecretConfigured()).toThrow(/STOREFRONT_SECRET_KEY/);
+				expect(() => encryptPayload('secret')).toThrow(/STOREFRONT_SECRET_KEY/);
+			});
+		});
+
+		it('throws in production when STOREFRONT_SECRET_KEY is shorter than 32 characters', () => {
+			withProductionEnv({ STOREFRONT_SECRET_KEY: 'too-short-secret' }, () => {
+				expect(() => assertEncryptionSecretConfigured()).toThrow(/32 characters/);
+				expect(() => encryptPayload('secret')).toThrow(/32 characters/);
+			});
+		});
+
+		it('does not accept the hardcoded dev fallback key for decryption in production', () => {
+			// Encrypt in test/dev mode with no keys set -> uses FALLBACK_DEV_SECRET
+			const origSecret = process.env.STOREFRONT_SECRET_KEY;
+			const origApiKey = process.env.OMNIX_API_KEY;
+			let devEncrypted: string;
+			try {
+				delete process.env.STOREFRONT_SECRET_KEY;
+				delete process.env.OMNIX_API_KEY;
+				devEncrypted = encryptPayload('dev-only-secret')!;
+			} finally {
+				if (origSecret === undefined) delete process.env.STOREFRONT_SECRET_KEY;
+				else process.env.STOREFRONT_SECRET_KEY = origSecret;
+				if (origApiKey === undefined) delete process.env.OMNIX_API_KEY;
+				else process.env.OMNIX_API_KEY = origApiKey;
+			}
+
+			withProductionEnv(
+				{ STOREFRONT_SECRET_KEY: 'prod_secret_key_that_is_at_least_32_characters_long' },
+				() => {
+					expect(decryptPayload(devEncrypted)).toBeNull();
+					const prodEncrypted = encryptPayload('prod-secret')!;
+					expect(decryptPayload(prodEncrypted)).toBe('prod-secret');
+				}
+			);
+		});
 	});
 });
