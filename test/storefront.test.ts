@@ -360,7 +360,7 @@ describe('Omnix Storefront Core Specifications', () => {
 
 	describe('Content-Addressed Image Store (SHA-256)', () => {
 		it('stores and retrieves binary images keyed by SHA-256 hash', () => {
-			const sampleBytes = new TextEncoder().encode('Test coin obverse image content bytes');
+			const sampleBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new TextEncoder().encode('Test coin obverse image')]);
 			const stored = ImageStore.storeImage(sampleBytes, 'image/jpeg');
 
 			expect(stored.sha256Hash).toMatch(/^[0-9a-f]{64}$/);
@@ -371,7 +371,7 @@ describe('Omnix Storefront Core Specifications', () => {
 
 			const retrieved = ImageStore.getImage(stored.sha256Hash);
 			expect(retrieved).not.toBeNull();
-			expect(new TextDecoder().decode(retrieved!.data)).toBe('Test coin obverse image content bytes');
+			expect(retrieved!.data).toEqual(sampleBytes);
 		});
 	});
 

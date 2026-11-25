@@ -60,9 +60,9 @@ describe('Storefront Health & Dealer Metrics (/api/v1/health)', () => {
 		const nowIso = now.toISOString();
 		const futureIso = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
 
-		// 1. Store one valid image
+		// 1. Store one valid image (JPEG magic bytes)
 		const storedImg = ImageStore.storeImage(
-			new TextEncoder().encode('coin image bytes'),
+			new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]),
 			'image/jpeg'
 		);
 

@@ -667,16 +667,28 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 		expect(sanitizeUrl('https://example.com/item')).toBe('https://example.com/item');
 	});
 
-	it('ImageStore enforces strict image MIME types and rejects SVG / HTML or invalid hashes', () => {
+	it('ImageStore enforces strict image MIME types, magic bytes, and rejects SVG / HTML or invalid hashes', () => {
 		const svgBytes = new TextEncoder().encode('<svg onload="alert(1)"></svg>');
 		expect(() => ImageStore.storeImage(svgBytes, 'image/svg+xml')).toThrow(/Unsupported or unsafe image MIME type/);
 		expect(() => ImageStore.storeImage(svgBytes, 'text/html')).toThrow(/Unsupported or unsafe image MIME type/);
+		// Spoofed MIME header with non-image bytes must be rejected by magic-byte check
+		expect(() => ImageStore.storeImage(svgBytes, 'image/jpeg')).toThrow(/magic bytes/);
+		expect(() => ImageStore.storeImage(new Uint8Array([]), 'image/png')).toThrow(/magic bytes/);
 
-		const validBytes = new TextEncoder().encode('valid image bytes');
-		const stored = ImageStore.storeImage(validBytes, 'IMAGE/JPEG; charset=utf-8');
+		const validJpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+		const stored = ImageStore.storeImage(validJpegBytes, 'IMAGE/JPEG; charset=utf-8');
 		expect(stored.sha256Hash).toMatch(/^[0-9a-f]{64}$/i);
 		expect(stored.mimeType).toBe('image/jpeg');
 		expect(ImageStore.getImage(stored.sha256Hash)?.mimeType).toBe('image/jpeg');
+
+		const validPngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+		expect(ImageStore.storeImage(validPngBytes, 'image/png').mimeType).toBe('image/png');
+
+		const validGifBytes = new TextEncoder().encode('GIF89a\x01\x00');
+		expect(ImageStore.storeImage(validGifBytes, 'image/gif').mimeType).toBe('image/gif');
+
+		const validWebpBytes = new TextEncoder().encode('RIFF\x00\x00\x00\x00WEBP');
+		expect(ImageStore.storeImage(validWebpBytes, 'image/webp').mimeType).toBe('image/webp');
 
 		expect(ImageStore.getImage('../etc/passwd')).toBeNull();
 		expect(ImageStore.getImage('not-a-hash')).toBeNull();
