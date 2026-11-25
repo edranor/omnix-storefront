@@ -84,4 +84,26 @@ describe('buildPayPalOrderPayload', () => {
 		expect(payload.payer).toBeUndefined();
 		expect(payload.application_context.shipping_preference).toBe('NO_SHIPPING');
 	});
+
+	it('normalizes UK country code to GB and handles numeric postcodes safely', () => {
+		const payload = buildPayPalOrderPayload({
+			orderId: 'ord_04TEST',
+			orderNumber: 'ORD-2026-0004',
+			amount: 25,
+			currency: 'GBP',
+			customerName: 'Jane Doe',
+			shippingAddress: {
+				line1: '1 High Street',
+				postcode: 90210 as unknown as string,
+				countryCode: 'uk'
+			}
+		}) as any;
+
+		expect(payload.application_context.shipping_preference).toBe('SET_PROVIDED_ADDRESS');
+		expect(payload.payer.address).toEqual({
+			address_line_1: '1 High Street',
+			postal_code: '90210',
+			country_code: 'GB'
+		});
+	});
 });

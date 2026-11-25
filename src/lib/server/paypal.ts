@@ -117,8 +117,14 @@ export interface CreateOrderParams {
 	shippingAddress?: PayPalShippingAddressInput | null;
 }
 
-function splitFullName(rawName: string | null | undefined): { given_name: string; surname?: string } | null {
-	const cleaned = (rawName || '').trim().replace(/\s+/g, ' ');
+function toCleanString(val: unknown): string {
+	if (typeof val === 'string') return val.trim();
+	if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+	return '';
+}
+
+function splitFullName(rawName: unknown): { given_name: string; surname?: string } | null {
+	const cleaned = toCleanString(rawName).replace(/\s+/g, ' ');
 	if (!cleaned) return null;
 	const parts = cleaned.split(' ');
 	const given_name = parts[0].slice(0, 140);
@@ -128,8 +134,9 @@ function splitFullName(rawName: string | null | undefined): { given_name: string
 
 function buildPayPalAddress(addr: PayPalShippingAddressInput | null | undefined): Record<string, string> | null {
 	if (!addr) return null;
-	const countryCode = (addr.countryCode || '').trim().toUpperCase();
-	const line1 = (addr.line1 || '').trim().slice(0, 300);
+	let countryCode = toCleanString(addr.countryCode).toUpperCase();
+	if (countryCode === 'UK') countryCode = 'GB';
+	const line1 = toCleanString(addr.line1).slice(0, 300);
 	if (!/^[A-Z]{2}$/.test(countryCode) || !line1) {
 		return null;
 	}
@@ -137,22 +144,24 @@ function buildPayPalAddress(addr: PayPalShippingAddressInput | null | undefined)
 		address_line_1: line1,
 		country_code: countryCode
 	};
-	const line2 = (addr.line2 || '').trim().slice(0, 300);
+	const line2 = toCleanString(addr.line2).slice(0, 300);
 	if (line2) result.address_line_2 = line2;
-	const city = (addr.city || '').trim().slice(0, 120);
+	const city = toCleanString(addr.city).slice(0, 120);
 	if (city) result.admin_area_2 = city;
-	const county = (addr.county || '').trim().slice(0, 300);
+	const county = toCleanString(addr.county).slice(0, 300);
 	if (county) result.admin_area_1 = county;
-	const postcode = (addr.postcode || '').trim().slice(0, 60);
+	const postcode = toCleanString(addr.postcode).slice(0, 60);
 	if (postcode) result.postal_code = postcode;
 	return result;
 }
 
 export function buildPayPalOrderPayload(params: CreateOrderParams): Record<string, unknown> {
 	const paypalAddress = buildPayPalAddress(params.shippingAddress);
-	const fullName = (params.shippingAddress?.recipientName || params.customerName || '').trim().slice(0, 300);
+	const fullName = (
+		toCleanString(params.shippingAddress?.recipientName) || toCleanString(params.customerName)
+	).slice(0, 300);
 	const splitName = splitFullName(fullName);
-	const email = (params.customerEmail || '').trim().slice(0, 254);
+	const email = toCleanString(params.customerEmail).slice(0, 254);
 
 	const purchaseUnit: Record<string, unknown> = {
 		reference_id: params.orderId,
