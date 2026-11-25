@@ -4,6 +4,7 @@ import {
 	checkAuthRateLimit,
 	createCustomerSession,
 	hashPasswordAsync,
+	MAX_PASSWORD_LENGTH,
 	revokeAllCustomerSessions,
 	SESSION_COOKIE_NAME,
 	toSafeCustomer,
@@ -40,9 +41,12 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 		);
 	}
 
-	if (newPassword.length < 8) {
+	if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > MAX_PASSWORD_LENGTH) {
 		return json(
-			{ error: 'Bad Request', message: 'New password must be at least 8 characters long.' },
+			{
+				error: 'Bad Request',
+				message: `New password must be between 8 and ${MAX_PASSWORD_LENGTH} characters long.`
+			},
 			{ status: 400 }
 		);
 	}

@@ -1270,4 +1270,56 @@ describe('Customer Auth, Security Hardening & Checkout Lifecycle', () => {
 			.get();
 		expect(custRow?.updatedAt).toBe(historicalCustUpdatedAt);
 	});
+
+	it('rejects oversized passwords (>128 chars) in scrypt helpers and auth endpoints to prevent DoS', async () => {
+		const hugePassword = 'A'.repeat(129);
+		const validHash = hashPassword('ValidPassword123!');
+
+		expect(() => hashPassword(hugePassword)).toThrow(/128 characters/);
+		expect(verifyPassword(hugePassword, validHash)).toBe(false);
+
+		const regRes = await registerPost({
+			request: new Request('http://localhost/api/auth/register', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					name: 'DoS Test',
+					email: 'dos@example.com',
+					password: hugePassword
+				})
+			}),
+			cookies: { set: () => {} },
+			getClientAddress: () => '10.0.0.99'
+		} as any);
+		expect(regRes.status).toBe(400);
+
+		const loginRes = await loginPost({
+			request: new Request('http://localhost/api/auth/login', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'dos@example.com',
+					password: hugePassword
+				})
+			}),
+			cookies: { set: () => {} },
+			getClientAddress: () => '10.0.0.99'
+		} as any);
+		expect(loginRes.status).toBe(401);
+
+		const resetRes = await resetPasswordPost({
+			request: new Request('http://localhost/api/auth/reset-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					email: 'dos@example.com',
+					code: '123456',
+					newPassword: hugePassword
+				})
+			}),
+			cookies: { set: () => {} },
+			getClientAddress: () => '10.0.0.99'
+		} as any);
+		expect(resetRes.status).toBe(400);
+	});
 });

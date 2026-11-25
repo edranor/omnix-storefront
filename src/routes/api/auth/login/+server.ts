@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import {
 	checkAuthRateLimit,
 	createCustomerSession,
+	MAX_PASSWORD_LENGTH,
 	performDummyPasswordCheckAsync,
 	resetAuthRateLimit,
 	SESSION_COOKIE_NAME,
@@ -29,10 +30,16 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 	const email = (body.email || '').trim().toLowerCase();
 	const password = body.password || '';
 
-	if (!email || !password) {
+	if (!email || typeof password !== 'string' || !password) {
 		return json(
 			{ error: 'Bad Request', message: 'Please enter both your email address and password.' },
 			{ status: 400 }
+		);
+	}
+	if (password.length > MAX_PASSWORD_LENGTH) {
+		return json(
+			{ error: 'Unauthorized', message: 'Invalid email address or password.' },
+			{ status: 401 }
 		);
 	}
 

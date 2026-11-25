@@ -4,6 +4,7 @@ import {
 	checkAuthRateLimit,
 	hashPasswordAsync,
 	issueEmailVerificationCode,
+	MAX_PASSWORD_LENGTH,
 	performDummyPasswordCheckAsync
 } from '$lib/server/auth/customerAuth';
 import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
@@ -67,9 +68,12 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 	if (!email || !EMAIL_REGEX.test(email)) {
 		return json({ error: 'Bad Request', message: 'Please enter a valid email address.' }, { status: 400 });
 	}
-	if (password.length < 8) {
+	if (typeof password !== 'string' || password.length < 8 || password.length > MAX_PASSWORD_LENGTH) {
 		return json(
-			{ error: 'Bad Request', message: 'Password must be at least 8 characters long.' },
+			{
+				error: 'Bad Request',
+				message: `Password must be between 8 and ${MAX_PASSWORD_LENGTH} characters long.`
+			},
 			{ status: 400 }
 		);
 	}

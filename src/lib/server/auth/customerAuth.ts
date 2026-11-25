@@ -17,6 +17,7 @@ export const SESSION_COOKIE_NAME = 'omnix_session';
 export const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 export const VERIFICATION_CODE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 export const MAX_CODE_ATTEMPTS = 5;
+export const MAX_PASSWORD_LENGTH = 128;
 
 const DUMMY_SALT = '0123456789abcdef0123456789abcdef';
 const DUMMY_HASH_BUF = scryptSync('dummy_password_for_constant_time', DUMMY_SALT, 64, {
@@ -69,12 +70,18 @@ function scryptAsync(password: string, salt: string): Promise<Buffer> {
 }
 
 export function hashPassword(password: string): string {
+	if (typeof password !== 'string' || password.length > MAX_PASSWORD_LENGTH) {
+		throw new Error(`Password must not exceed ${MAX_PASSWORD_LENGTH} characters.`);
+	}
 	const salt = randomBytes(16).toString('hex');
 	const derived = scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
 	return `scrypt:${salt}:${derived.toString('hex')}`;
 }
 
 export async function hashPasswordAsync(password: string): Promise<string> {
+	if (typeof password !== 'string' || password.length > MAX_PASSWORD_LENGTH) {
+		throw new Error(`Password must not exceed ${MAX_PASSWORD_LENGTH} characters.`);
+	}
 	const salt = randomBytes(16).toString('hex');
 	const derived = await scryptAsync(password, salt);
 	return `scrypt:${salt}:${derived.toString('hex')}`;
@@ -82,6 +89,9 @@ export async function hashPasswordAsync(password: string): Promise<string> {
 
 export function verifyPassword(password: string, storedHash: string): boolean {
 	try {
+		if (typeof password !== 'string' || password.length > MAX_PASSWORD_LENGTH) {
+			return false;
+		}
 		const parts = storedHash.split(':');
 		if (parts.length !== 3 || parts[0] !== 'scrypt') {
 			return false;
@@ -98,6 +108,9 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 
 export async function verifyPasswordAsync(password: string, storedHash: string): Promise<boolean> {
 	try {
+		if (typeof password !== 'string' || password.length > MAX_PASSWORD_LENGTH) {
+			return false;
+		}
 		const parts = storedHash.split(':');
 		if (parts.length !== 3 || parts[0] !== 'scrypt') {
 			return false;
@@ -114,7 +127,8 @@ export async function verifyPasswordAsync(password: string, storedHash: string):
 
 export function performDummyPasswordCheck(password: string): void {
 	try {
-		const derivedBuf = scryptSync(password, DUMMY_SALT, 64, { N: 16384, r: 8, p: 1 });
+		const bounded = typeof password === 'string' ? password.slice(0, MAX_PASSWORD_LENGTH) : '';
+		const derivedBuf = scryptSync(bounded, DUMMY_SALT, 64, { N: 16384, r: 8, p: 1 });
 		timingSafeEqual(DUMMY_HASH_BUF, derivedBuf);
 	} catch {
 		// Ignore
@@ -123,7 +137,8 @@ export function performDummyPasswordCheck(password: string): void {
 
 export async function performDummyPasswordCheckAsync(password: string): Promise<void> {
 	try {
-		const derivedBuf = await scryptAsync(password, DUMMY_SALT);
+		const bounded = typeof password === 'string' ? password.slice(0, MAX_PASSWORD_LENGTH) : '';
+		const derivedBuf = await scryptAsync(bounded, DUMMY_SALT);
 		timingSafeEqual(DUMMY_HASH_BUF, derivedBuf);
 	} catch {
 		// Ignore

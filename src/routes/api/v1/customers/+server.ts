@@ -3,6 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { verifyBearerToken } from '$lib/server/auth/apiAuth';
 import {
 	hashPasswordAsync,
+	MAX_PASSWORD_LENGTH,
 	releaseListingIfNoOtherActiveOrder,
 	revokeAllCustomerSessions,
 	toSafeCustomer
@@ -129,9 +130,16 @@ export const PATCH: RequestHandler = async ({ request, platform }) => {
 	}
 
 	if (body.newPassword !== undefined) {
-		if (typeof body.newPassword !== 'string' || body.newPassword.trim().length < 8) {
+		if (
+			typeof body.newPassword !== 'string' ||
+			body.newPassword.trim().length < 8 ||
+			body.newPassword.length > MAX_PASSWORD_LENGTH
+		) {
 			return json(
-				{ error: 'Bad Request', message: 'newPassword must be at least 8 characters.' },
+				{
+					error: 'Bad Request',
+					message: `newPassword must be between 8 and ${MAX_PASSWORD_LENGTH} characters.`
+				},
 				{ status: 400 }
 			);
 		}
