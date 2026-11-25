@@ -4,10 +4,34 @@ import { getDb } from '$lib/server/db';
 import { orders } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { isPayPalConfigured, createPayPalOrder } from '$lib/server/paypal';
+import { SlidingWindowRateLimiter } from '$lib/server/utils/rateLimiter';
 
-export const POST: RequestHandler = async ({ request, locals }) => {
+const paypalCreateRateLimiter = new SlidingWindowRateLimiter({
+	pruneThreshold: 1000,
+	maxEntries: 5000
+});
+
+export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
 	if (!locals.customer) {
 		return json({ error: 'Unauthorized', message: 'Authentication required.' }, { status: 401 });
+	}
+
+	let clientIp = 'unknown';
+	try {
+		clientIp = getClientAddress();
+	} catch {}
+
+	if (
+		!paypalCreateRateLimiter.check(`paypal_create_customer:${locals.customer.id}`, 10, 15 * 60 * 1000) ||
+		!paypalCreateRateLimiter.check(`paypal_create_ip:${clientIp}`, 20, 15 * 60 * 1000)
+	) {
+		return json(
+			{
+				error: 'Too Many Requests',
+				message: 'Too many payment initialization attempts. Please wait a few minutes before trying again.'
+			},
+			{ status: 429 }
+		);
 	}
 
 	let body: { orderId?: string } = {};

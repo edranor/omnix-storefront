@@ -14,15 +14,39 @@ import {
 	resolveAndValidateActiveListings
 } from '$lib/server/orders/orderService';
 import { notifyBackofficeSync } from '$lib/server/syncStream';
+import { SlidingWindowRateLimiter } from '$lib/server/utils/rateLimiter';
 import { createUlid } from '$lib/server/utils/ulid';
 
-export const POST: RequestHandler = async ({ request, locals }) => {
+const checkoutRateLimiter = new SlidingWindowRateLimiter({
+	pruneThreshold: 1000,
+	maxEntries: 5000
+});
+
+export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
 	expireStaleCheckoutLocks();
 
 	if (!locals.customer) {
 		return json(
 			{ error: 'Unauthorized', message: 'Please sign in to your account before checking out.' },
 			{ status: 401 }
+		);
+	}
+
+	let clientIp = 'unknown';
+	try {
+		clientIp = getClientAddress();
+	} catch {}
+
+	if (
+		!checkoutRateLimiter.check(`checkout_customer:${locals.customer.id}`, 10, 15 * 60 * 1000) ||
+		!checkoutRateLimiter.check(`checkout_ip:${clientIp}`, 20, 15 * 60 * 1000)
+	) {
+		return json(
+			{
+				error: 'Too Many Requests',
+				message: 'Too many checkout attempts. Please wait a few minutes before trying again.'
+			},
+			{ status: 429 }
 		);
 	}
 

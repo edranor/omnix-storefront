@@ -4,6 +4,37 @@ import { eq } from 'drizzle-orm';
 import { ensureDefaultStorefrontConfig, getDb } from '$lib/server/db';
 import { storefrontConfig } from '$lib/server/db/schema';
 import { decryptPayload, encryptPayload } from '$lib/server/security/encryption';
+import { SlidingWindowRateLimiter } from '$lib/server/utils/rateLimiter';
+
+const BEARER_FAIL_MAX_ATTEMPTS = 20;
+const BEARER_FAIL_WINDOW_MS = 15 * 60 * 1000;
+const failedBearerLimiter = new SlidingWindowRateLimiter({
+	pruneThreshold: 1000,
+	maxEntries: 5000
+});
+
+export function clearApiAuthRateLimits(): void {
+	failedBearerLimiter.clear();
+}
+
+function getBearerClientKey(request: Request, scope: string): string {
+	const xff = request.headers.get('x-forwarded-for');
+	const ip =
+		xff?.split(',')[0]?.trim() ||
+		request.headers.get('x-real-ip')?.trim() ||
+		'unknown';
+	return `${scope}:${ip}`;
+}
+
+function tooManyBearerFailuresResponse(): Response {
+	return json(
+		{
+			error: 'Too Many Requests',
+			message: 'Too many failed API authentication attempts. Please wait 15 minutes.'
+		},
+		{ status: 429, headers: { 'Cache-Control': 'no-store' } }
+	);
+}
 
 export const DEFAULT_DEV_API_KEY = 'omnix_sk_dev_default_token_256bit_0123456789abcdef';
 
@@ -143,8 +174,16 @@ export function verifyBearerToken(
 	request: Request,
 	platformEnv?: Record<string, unknown>
 ): { valid: boolean; errorResponse?: Response } {
+	const rateKey = getBearerClientKey(request, 'bearer');
+	if (!failedBearerLimiter.peek(rateKey, BEARER_FAIL_MAX_ATTEMPTS, BEARER_FAIL_WINDOW_MS)) {
+		return { valid: false, errorResponse: tooManyBearerFailuresResponse() };
+	}
+
 	const authHeader = request.headers.get('authorization') || request.headers.get('Authorization');
 	if (!authHeader || !authHeader.startsWith('Bearer ')) {
+		if (!failedBearerLimiter.check(rateKey, BEARER_FAIL_MAX_ATTEMPTS, BEARER_FAIL_WINDOW_MS)) {
+			return { valid: false, errorResponse: tooManyBearerFailuresResponse() };
+		}
 		return {
 			valid: false,
 			errorResponse: json(
@@ -169,7 +208,12 @@ export function verifyBearerToken(
 	}
 
 	if (safeCompareTokens(providedToken, expectedToken)) {
+		failedBearerLimiter.reset(rateKey);
 		return { valid: true };
+	}
+
+	if (!failedBearerLimiter.check(rateKey, BEARER_FAIL_MAX_ATTEMPTS, BEARER_FAIL_WINDOW_MS)) {
+		return { valid: false, errorResponse: tooManyBearerFailuresResponse() };
 	}
 
 	return {
@@ -185,8 +229,16 @@ export function verifyPulseBearerToken(
 	request: Request,
 	platformEnv?: Record<string, unknown>
 ): { valid: boolean; errorResponse?: Response } {
+	const rateKey = getBearerClientKey(request, 'pulse_bearer');
+	if (!failedBearerLimiter.peek(rateKey, BEARER_FAIL_MAX_ATTEMPTS, BEARER_FAIL_WINDOW_MS)) {
+		return { valid: false, errorResponse: tooManyBearerFailuresResponse() };
+	}
+
 	const authHeader = request.headers.get('authorization') || request.headers.get('Authorization');
 	if (!authHeader || !authHeader.startsWith('Bearer ')) {
+		if (!failedBearerLimiter.check(rateKey, BEARER_FAIL_MAX_ATTEMPTS, BEARER_FAIL_WINDOW_MS)) {
+			return { valid: false, errorResponse: tooManyBearerFailuresResponse() };
+		}
 		return {
 			valid: false,
 			errorResponse: json(
@@ -213,7 +265,12 @@ export function verifyPulseBearerToken(
 	}
 
 	if (safeCompareTokens(providedToken, expectedPulseToken)) {
+		failedBearerLimiter.reset(rateKey);
 		return { valid: true };
+	}
+
+	if (!failedBearerLimiter.check(rateKey, BEARER_FAIL_MAX_ATTEMPTS, BEARER_FAIL_WINDOW_MS)) {
+		return { valid: false, errorResponse: tooManyBearerFailuresResponse() };
 	}
 
 	return {

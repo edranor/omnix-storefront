@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SlidingWindowRateLimiter } from './rateLimiter';
+import { clearApiAuthRateLimits, getConfiguredApiKey, verifyBearerToken } from '../auth/apiAuth';
 
 describe('SlidingWindowRateLimiter', () => {
 	it('allows requests up to maxAttempts and blocks subsequent requests within window', () => {
@@ -73,5 +74,76 @@ describe('SlidingWindowRateLimiter', () => {
 
 		// Long bucket must NOT have been prematurely evicted
 		expect(limiter.check('long:key', 1, 60_000)).toBe(false);
+	});
+
+	it('enforces hard maxEntries memory cap via LRU eviction under unique-key flood', () => {
+		const limiter = new SlidingWindowRateLimiter({
+			bypassInTestEnv: false,
+			pruneThreshold: 100,
+			maxEntries: 5
+		});
+
+		for (let i = 0; i < 50; i++) {
+			expect(limiter.check(`flood:${i}`, 1, 60_000)).toBe(true);
+			expect(limiter.size).toBeLessThanOrEqual(5);
+		}
+		expect(limiter.size).toBe(5);
+		// Most recent keys are still tracked
+		expect(limiter.check('flood:49', 1, 60_000)).toBe(false);
+		expect(limiter.peek('flood:49', 1, 60_000)).toBe(false);
+		expect(limiter.peek('never:seen', 1, 60_000)).toBe(true);
+	});
+
+	it('rate-limits repeated failed Bearer token attempts with 429', () => {
+		const origVitest = process.env.VITEST;
+		const origNodeEnv = process.env.NODE_ENV;
+		clearApiAuthRateLimits();
+		try {
+			delete process.env.VITEST;
+			process.env.NODE_ENV = 'development';
+			const validKey = getConfiguredApiKey();
+
+			for (let i = 0; i < 20; i++) {
+				const res = verifyBearerToken(
+					new Request('http://localhost/api/v1/storefront', {
+						headers: {
+							Authorization: 'Bearer invalid_token',
+							'x-forwarded-for': '203.0.113.42'
+						}
+					})
+				);
+				expect(res.valid).toBe(false);
+				expect(res.errorResponse?.status).toBe(401);
+			}
+
+			// 21st attempt from same IP is blocked with 429 even with valid token
+			const blocked = verifyBearerToken(
+				new Request('http://localhost/api/v1/storefront', {
+					headers: {
+						Authorization: `Bearer ${validKey}`,
+						'x-forwarded-for': '203.0.113.42'
+					}
+				})
+			);
+			expect(blocked.valid).toBe(false);
+			expect(blocked.errorResponse?.status).toBe(429);
+
+			// Different IP with valid token still succeeds
+			const otherIp = verifyBearerToken(
+				new Request('http://localhost/api/v1/storefront', {
+					headers: {
+						Authorization: `Bearer ${validKey}`,
+						'x-forwarded-for': '203.0.113.99'
+					}
+				})
+			);
+			expect(otherIp.valid).toBe(true);
+		} finally {
+			clearApiAuthRateLimits();
+			if (origVitest === undefined) delete process.env.VITEST;
+			else process.env.VITEST = origVitest;
+			if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+			else process.env.NODE_ENV = origNodeEnv;
+		}
 	});
 });
