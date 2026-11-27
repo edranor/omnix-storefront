@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS storefront_config (
 	email_templates_json TEXT,
 	announcement_json TEXT,
 	storefront_api_key_encrypted TEXT,
+	storefront_api_key_rotated_at TEXT,
+	storefront_api_key_previous_encrypted TEXT,
+	storefront_api_key_grace_until TEXT,
 	pulse_api_key_encrypted TEXT,
 	backoffice_sync_json TEXT,
 	updated_at TEXT NOT NULL
@@ -215,6 +218,23 @@ const MIGRATIONS: SchemaMigration[] = [
 		name: 'baseline_schema',
 		up: () => {
 			// Baseline tables and indexes are created idempotently by INIT_SQL.
+		}
+	},
+	{
+		version: 2,
+		name: 'api_key_rotation_grace_window',
+		up: (sqlite) => {
+			const cols = sqlite.pragma('table_info(storefront_config)') as Array<{ name: string }>;
+			const existing = new Set(cols.map((c) => c.name));
+			if (!existing.has('storefront_api_key_rotated_at')) {
+				sqlite.exec('ALTER TABLE storefront_config ADD COLUMN storefront_api_key_rotated_at TEXT');
+			}
+			if (!existing.has('storefront_api_key_previous_encrypted')) {
+				sqlite.exec('ALTER TABLE storefront_config ADD COLUMN storefront_api_key_previous_encrypted TEXT');
+			}
+			if (!existing.has('storefront_api_key_grace_until')) {
+				sqlite.exec('ALTER TABLE storefront_config ADD COLUMN storefront_api_key_grace_until TEXT');
+			}
 		}
 	}
 ];

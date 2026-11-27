@@ -29,6 +29,9 @@ export const storefrontConfig = sqliteTable('storefront_config', {
 	emailTemplatesJson: text('email_templates_json'),
 	announcementJson: text('announcement_json'),
 	storefrontApiKeyEncrypted: text('storefront_api_key_encrypted'),
+	storefrontApiKeyRotatedAt: text('storefront_api_key_rotated_at'),
+	storefrontApiKeyPreviousEncrypted: text('storefront_api_key_previous_encrypted'),
+	storefrontApiKeyGraceUntil: text('storefront_api_key_grace_until'),
 	pulseApiKeyEncrypted: text('pulse_api_key_encrypted'),
 	backofficeSyncJson: text('backoffice_sync_json'),
 	updatedAt: text('updated_at').notNull()

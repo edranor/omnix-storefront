@@ -49,9 +49,15 @@ function tooManyBearerFailuresResponse(): Response {
 }
 
 export const DEFAULT_DEV_API_KEY = 'omnix_sk_dev_default_token_256bit_0123456789abcdef';
+export const MAX_ROTATION_GRACE_SECONDS = 3600;
 
 export type StorefrontApiKeySource = 'database' | 'env' | 'default_dev';
 export type PulseApiKeySource = 'database' | 'env' | 'none';
+
+export interface RotateStorefrontKeyOptions {
+	graceSeconds?: number;
+	platformEnv?: Record<string, unknown>;
+}
 
 let envFilesLoaded = false;
 
@@ -68,12 +74,23 @@ function loadLocalEnvFiles(): void {
 
 loadLocalEnvFiles();
 
-function readStoredKeysFromDb(): { storefrontApiKey?: string; pulseApiKey?: string } {
+interface StoredApiKeys {
+	storefrontApiKey?: string;
+	storefrontApiKeyRotatedAt?: string;
+	storefrontApiKeyPrevious?: string;
+	storefrontApiKeyGraceUntil?: string;
+	pulseApiKey?: string;
+}
+
+function readStoredKeysFromDb(): StoredApiKeys {
 	try {
 		const db = getDb();
 		const row = db
 			.select({
 				storefrontApiKeyEncrypted: storefrontConfig.storefrontApiKeyEncrypted,
+				storefrontApiKeyRotatedAt: storefrontConfig.storefrontApiKeyRotatedAt,
+				storefrontApiKeyPreviousEncrypted: storefrontConfig.storefrontApiKeyPreviousEncrypted,
+				storefrontApiKeyGraceUntil: storefrontConfig.storefrontApiKeyGraceUntil,
 				pulseApiKeyEncrypted: storefrontConfig.pulseApiKeyEncrypted
 			})
 			.from(storefrontConfig)
@@ -81,11 +98,27 @@ function readStoredKeysFromDb(): { storefrontApiKey?: string; pulseApiKey?: stri
 			.get();
 		if (!row) return {};
 		const storefrontApiKey = decryptPayload(row.storefrontApiKeyEncrypted)?.trim() || undefined;
+		const storefrontApiKeyPrevious =
+			decryptPayload(row.storefrontApiKeyPreviousEncrypted)?.trim() || undefined;
 		const pulseApiKey = decryptPayload(row.pulseApiKeyEncrypted)?.trim() || undefined;
-		return { storefrontApiKey, pulseApiKey };
+		return {
+			storefrontApiKey,
+			storefrontApiKeyRotatedAt: row.storefrontApiKeyRotatedAt?.trim() || undefined,
+			storefrontApiKeyPrevious,
+			storefrontApiKeyGraceUntil: row.storefrontApiKeyGraceUntil?.trim() || undefined,
+			pulseApiKey
+		};
 	} catch {
 		return {};
 	}
+}
+
+function isGraceWindowActive(dbKeys: StoredApiKeys, nowMs = Date.now()): boolean {
+	if (!dbKeys.storefrontApiKey || !dbKeys.storefrontApiKeyPrevious || !dbKeys.storefrontApiKeyGraceUntil) {
+		return false;
+	}
+	const graceMs = Date.parse(dbKeys.storefrontApiKeyGraceUntil);
+	return Number.isFinite(graceMs) && graceMs > nowMs;
 }
 
 export function getConfiguredApiKey(platformEnv?: Record<string, unknown>): string {
@@ -116,6 +149,8 @@ export function getConfiguredPulseApiKey(platformEnv?: Record<string, unknown>):
 export function getApiKeySources(platformEnv?: Record<string, unknown>): {
 	storefrontKeySource: StorefrontApiKeySource;
 	pulseKeySource: PulseApiKeySource;
+	storefrontKeyRotatedAt: string | null;
+	storefrontKeyGraceUntil: string | null;
 } {
 	loadLocalEnvFiles();
 	const dbKeys = readStoredKeysFromDb();
@@ -134,7 +169,12 @@ export function getApiKeySources(platformEnv?: Record<string, unknown>): {
 			? 'env'
 			: 'none';
 
-	return { storefrontKeySource, pulseKeySource };
+	return {
+		storefrontKeySource,
+		pulseKeySource,
+		storefrontKeyRotatedAt: dbKeys.storefrontApiKey ? (dbKeys.storefrontApiKeyRotatedAt ?? null) : null,
+		storefrontKeyGraceUntil: isGraceWindowActive(dbKeys) ? (dbKeys.storefrontApiKeyGraceUntil ?? null) : null
+	};
 }
 
 export function generateStorefrontApiKey(): string {
@@ -163,9 +203,51 @@ function persistEncryptedApiKey(
 	return nextKey;
 }
 
-export function rotateStorefrontApiKey(customKey?: string): string {
+export function rotateStorefrontApiKey(
+	customKey?: string,
+	options?: RotateStorefrontKeyOptions
+): string {
+	const db = getDb();
+	ensureDefaultStorefrontConfig(db);
+
 	const nextKey = customKey?.trim() || generateStorefrontApiKey();
-	return persistEncryptedApiKey('storefrontApiKeyEncrypted', nextKey);
+	const now = new Date();
+	const nowIso = now.toISOString();
+
+	const rawGrace = options?.graceSeconds ?? 0;
+	const graceSeconds =
+		Number.isFinite(rawGrace) && rawGrace > 0
+			? Math.min(Math.floor(rawGrace), MAX_ROTATION_GRACE_SECONDS)
+			: 0;
+
+	let previousEncrypted: string | null = null;
+	let graceUntilIso: string | null = null;
+
+	if (graceSeconds > 0) {
+		const previousKey = getConfiguredApiKey(options?.platformEnv);
+		const isProd = process.env.NODE_ENV === 'production';
+		if (
+			previousKey &&
+			previousKey !== nextKey &&
+			!(isProd && previousKey === DEFAULT_DEV_API_KEY)
+		) {
+			previousEncrypted = encryptPayload(previousKey);
+			graceUntilIso = new Date(now.getTime() + graceSeconds * 1000).toISOString();
+		}
+	}
+
+	db.update(storefrontConfig)
+		.set({
+			storefrontApiKeyEncrypted: encryptPayload(nextKey),
+			storefrontApiKeyRotatedAt: nowIso,
+			storefrontApiKeyPreviousEncrypted: previousEncrypted,
+			storefrontApiKeyGraceUntil: graceUntilIso,
+			updatedAt: nowIso
+		})
+		.where(eq(storefrontConfig.id, 1))
+		.run();
+
+	return nextKey;
 }
 
 export function rotatePulseApiKey(customKey?: string): string {
@@ -207,7 +289,14 @@ export function verifyBearerToken(
 	}
 
 	const providedToken = authHeader.slice('Bearer '.length).trim();
-	const expectedToken = getConfiguredApiKey(platformEnv);
+	loadLocalEnvFiles();
+	const dbKeys = readStoredKeysFromDb();
+	const expectedToken = (
+		dbKeys.storefrontApiKey ||
+		(platformEnv?.OMNIX_API_KEY as string | undefined) ||
+		process.env.OMNIX_API_KEY ||
+		DEFAULT_DEV_API_KEY
+	).trim();
 
 	const isProd = process.env.NODE_ENV === 'production';
 	if (isProd && (!expectedToken || expectedToken === DEFAULT_DEV_API_KEY)) {
@@ -221,6 +310,15 @@ export function verifyBearerToken(
 	}
 
 	if (safeCompareTokens(providedToken, expectedToken)) {
+		failedBearerLimiter.reset(rateKey);
+		return { valid: true };
+	}
+
+	if (
+		isGraceWindowActive(dbKeys) &&
+		dbKeys.storefrontApiKeyPrevious &&
+		safeCompareTokens(providedToken, dbKeys.storefrontApiKeyPrevious)
+	) {
 		failedBearerLimiter.reset(rateKey);
 		return { valid: true };
 	}

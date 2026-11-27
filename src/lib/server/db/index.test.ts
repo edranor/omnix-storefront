@@ -31,7 +31,7 @@ describe('Database Schema, Migrations, and Storefront Defaults', () => {
 
 		const version = sqlite.pragma('user_version', { simple: true }) as number;
 		expect(version).toBe(LATEST_SCHEMA_VERSION);
-		expect(version).toBe(1);
+		expect(version).toBe(2);
 
 		const sfCols = getTableColumns(sqlite, 'storefront_config');
 		expect(sfCols).toEqual(
@@ -46,6 +46,9 @@ describe('Database Schema, Migrations, and Storefront Defaults', () => {
 				'email_templates_json',
 				'announcement_json',
 				'storefront_api_key_encrypted',
+				'storefront_api_key_rotated_at',
+				'storefront_api_key_previous_encrypted',
+				'storefront_api_key_grace_until',
 				'pulse_api_key_encrypted',
 				'backoffice_sync_json'
 			])

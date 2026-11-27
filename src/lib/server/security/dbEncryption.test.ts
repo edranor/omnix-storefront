@@ -4,8 +4,13 @@ import * as schema from '$lib/server/db/schema';
 import { isEncrypted, encryptPayload } from '$lib/server/security/encryption';
 import { eq } from 'drizzle-orm';
 import { PUT as storefrontPut } from '../../../routes/api/v1/storefront/+server';
-import { POST as authKeysPost } from '../../../routes/api/v1/auth/keys/+server';
-import { getConfiguredApiKey, getConfiguredPulseApiKey } from '$lib/server/auth/apiAuth';
+import { GET as authKeysGet, POST as authKeysPost } from '../../../routes/api/v1/auth/keys/+server';
+import {
+	clearApiAuthRateLimits,
+	getConfiguredApiKey,
+	getConfiguredPulseApiKey,
+	verifyBearerToken
+} from '$lib/server/auth/apiAuth';
 
 describe('Database Configuration Encryption at Rest', () => {
 	beforeEach(() => {
@@ -209,5 +214,161 @@ describe('Database Configuration Encryption at Rest', () => {
 		const payloadAfterRotation = getStorefrontConfigPayload(db);
 		expect(payloadAfterRotation.smtpConfig?.pass).toBe('smtp-secret-before-rotation');
 		expect(payloadAfterRotation.paymentMethods?.stripeSecretKey).toBe('sk_test_before_rotation');
+	});
+
+	it('supports auto-rotation grace windows with encrypted previous key and expiration', async () => {
+		clearApiAuthRateLimits();
+		const db = getDb();
+		const env = { OMNIX_API_KEY: 'bootstrap-admin-key-0123456789abcdef' };
+
+		// 1. Reject invalid graceSeconds
+		const badRes = await authKeysPost({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${env.OMNIX_API_KEY}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({ target: 'storefront', graceSeconds: 99999 })
+			}),
+			platform: { env }
+		} as any);
+		expect(badRes.status).toBe(400);
+
+		// 2. Rotate with a 300s grace window
+		const rotateRes = await authKeysPost({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${env.OMNIX_API_KEY}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({ target: 'storefront', graceSeconds: 300 })
+			}),
+			platform: { env }
+		} as any);
+		expect(rotateRes.status).toBe(200);
+		const rotateJson = await rotateRes.json();
+		expect(rotateJson.rotated).toBe('storefront');
+		expect(rotateJson.rotatedAt).toBeTruthy();
+		expect(rotateJson.graceUntil).toBeTruthy();
+		expect(Date.parse(rotateJson.graceUntil)).toBeGreaterThan(Date.now());
+
+		// Previous key is stored encrypted at rest
+		const rawRow = db
+			.select({
+				previousEncrypted: schema.storefrontConfig.storefrontApiKeyPreviousEncrypted,
+				graceUntil: schema.storefrontConfig.storefrontApiKeyGraceUntil
+			})
+			.from(schema.storefrontConfig)
+			.where(eq(schema.storefrontConfig.id, 1))
+			.get()!;
+		expect(isEncrypted(rawRow.previousEncrypted)).toBe(true);
+		expect(rawRow.previousEncrypted).not.toContain(env.OMNIX_API_KEY);
+
+		// Both new key and previous key are accepted during grace window
+		expect(
+			verifyBearerToken(
+				new Request('https://omnix.local/api/v1/auth/keys', {
+					headers: { Authorization: `Bearer ${rotateJson.storefrontApiKey}` }
+				}),
+				env
+			).valid
+		).toBe(true);
+		expect(
+			verifyBearerToken(
+				new Request('https://omnix.local/api/v1/auth/keys', {
+					headers: { Authorization: `Bearer ${env.OMNIX_API_KEY}` }
+				}),
+				env
+			).valid
+		).toBe(true);
+
+		// GET /api/v1/auth/keys exposes rotatedAt and active graceUntil
+		const statusRes = await authKeysGet({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				headers: { Authorization: `Bearer ${rotateJson.storefrontApiKey}` }
+			}),
+			url: new URL('https://omnix.local/api/v1/auth/keys'),
+			platform: { env }
+		} as any);
+		expect(statusRes.status).toBe(200);
+		const statusJson = await statusRes.json();
+		expect(statusJson.storefrontKeyRotatedAt).toBe(rotateJson.rotatedAt);
+		expect(statusJson.storefrontKeyGraceUntil).toBe(rotateJson.graceUntil);
+
+		// 3. Once graceUntil expires, previous key is rejected while new key remains valid
+		db.update(schema.storefrontConfig)
+			.set({ storefrontApiKeyGraceUntil: new Date(Date.now() - 1000).toISOString() })
+			.where(eq(schema.storefrontConfig.id, 1))
+			.run();
+
+		expect(
+			verifyBearerToken(
+				new Request('https://omnix.local/api/v1/auth/keys', {
+					headers: { Authorization: `Bearer ${env.OMNIX_API_KEY}` }
+				}),
+				env
+			).valid
+		).toBe(false);
+		expect(
+			verifyBearerToken(
+				new Request('https://omnix.local/api/v1/auth/keys', {
+					headers: { Authorization: `Bearer ${rotateJson.storefrontApiKey}` }
+				}),
+				env
+			).valid
+		).toBe(true);
+
+		// 4. Rotating with graceSeconds: null (as emitted by Kotlin explicitNulls) clears previous key immediately
+		const immediateRotateRes = await authKeysPost({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${rotateJson.storefrontApiKey}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({ target: 'storefront', newKey: null, graceSeconds: null })
+			}),
+			platform: { env }
+		} as any);
+		expect(immediateRotateRes.status).toBe(200);
+		const immediateJson = await immediateRotateRes.json();
+		expect(immediateJson.graceUntil).toBeNull();
+		expect(
+			verifyBearerToken(
+				new Request('https://omnix.local/api/v1/auth/keys', {
+					headers: { Authorization: `Bearer ${rotateJson.storefrontApiKey}` }
+				}),
+				env
+			).valid
+		).toBe(false);
+
+		// 5. Pulse rotation accepts graceSeconds: null, rejects non-null graceSeconds
+		const pulseNullGraceRes = await authKeysPost({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${immediateJson.storefrontApiKey}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({ target: 'pulse', newKey: null, graceSeconds: null })
+			}),
+			platform: { env }
+		} as any);
+		expect(pulseNullGraceRes.status).toBe(200);
+
+		const pulseWithGraceRes = await authKeysPost({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${immediateJson.storefrontApiKey}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({ target: 'pulse', graceSeconds: 60 })
+			}),
+			platform: { env }
+		} as any);
+		expect(pulseWithGraceRes.status).toBe(400);
 	});
 });

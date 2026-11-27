@@ -2,6 +2,7 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import {
 	getApiKeySources,
 	getConfiguredPulseApiKey,
+	MAX_ROTATION_GRACE_SECONDS,
 	rotatePulseApiKey,
 	rotateStorefrontApiKey,
 	verifyBearerToken
@@ -26,7 +27,9 @@ export const GET: RequestHandler = async ({ request, platform, url }) => {
 		{
 			pulseApiKey: pulseApiKey ?? null,
 			pulseKeySource: sources.pulseKeySource,
-			storefrontKeySource: sources.storefrontKeySource
+			storefrontKeySource: sources.storefrontKeySource,
+			storefrontKeyRotatedAt: sources.storefrontKeyRotatedAt,
+			storefrontKeyGraceUntil: sources.storefrontKeyGraceUntil
 		},
 		{ headers: NO_STORE_HEADERS }
 	);
@@ -37,27 +40,51 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	const auth = verifyBearerToken(request, platformEnv);
 	if (!auth.valid) return auth.errorResponse!;
 
-	let body: { target?: string; newKey?: string };
+	let body: { target?: string; newKey?: string | null; graceSeconds?: number | null };
 	try {
 		body = await request.json();
 	} catch {
 		return json({ error: 'Bad Request', message: 'Invalid JSON body' }, { status: 400 });
 	}
 
-	if (body.newKey !== undefined && (typeof body.newKey !== 'string' || body.newKey.trim().length < 32)) {
+	const requestedNewKey = body.newKey ?? undefined;
+	if (requestedNewKey !== undefined && (typeof requestedNewKey !== 'string' || requestedNewKey.trim().length < 32)) {
 		return json(
 			{ error: 'Bad Request', message: 'newKey must be at least 32 characters' },
 			{ status: 400 }
 		);
 	}
 
+	const requestedGraceSeconds = body.graceSeconds ?? undefined;
+	if (
+		requestedGraceSeconds !== undefined &&
+		(typeof requestedGraceSeconds !== 'number' ||
+			!Number.isFinite(requestedGraceSeconds) ||
+			requestedGraceSeconds < 0 ||
+			requestedGraceSeconds > MAX_ROTATION_GRACE_SECONDS)
+	) {
+		return json(
+			{
+				error: 'Bad Request',
+				message: `graceSeconds must be a number between 0 and ${MAX_ROTATION_GRACE_SECONDS}`
+			},
+			{ status: 400 }
+		);
+	}
+
 	if (body.target === 'storefront') {
-		const storefrontApiKey = rotateStorefrontApiKey(body.newKey);
+		const storefrontApiKey = rotateStorefrontApiKey(requestedNewKey, {
+			graceSeconds: requestedGraceSeconds,
+			platformEnv
+		});
+		const sources = getApiKeySources(platformEnv);
 		return json(
 			{
 				rotated: 'storefront',
 				storefrontApiKey,
 				storefrontKeySource: 'database',
+				rotatedAt: sources.storefrontKeyRotatedAt,
+				graceUntil: sources.storefrontKeyGraceUntil,
 				timestamp: new Date().toISOString()
 			},
 			{ headers: NO_STORE_HEADERS }
@@ -65,7 +92,16 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	}
 
 	if (body.target === 'pulse') {
-		const pulseApiKey = rotatePulseApiKey(body.newKey);
+		if (requestedGraceSeconds !== undefined) {
+			return json(
+				{
+					error: 'Bad Request',
+					message: 'graceSeconds is only supported for target "storefront"'
+				},
+				{ status: 400 }
+			);
+		}
+		const pulseApiKey = rotatePulseApiKey(requestedNewKey);
 		return json(
 			{
 				rotated: 'pulse',
