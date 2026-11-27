@@ -212,6 +212,20 @@ interface SchemaMigration {
 	up: (sqlite: Database.Database) => void;
 }
 
+function ensureApiKeyRotationColumns(sqlite: Database.Database): void {
+	const cols = sqlite.pragma('table_info(storefront_config)') as Array<{ name: string }>;
+	const existing = new Set(cols.map((c) => c.name));
+	if (!existing.has('storefront_api_key_rotated_at')) {
+		sqlite.exec('ALTER TABLE storefront_config ADD COLUMN storefront_api_key_rotated_at TEXT');
+	}
+	if (!existing.has('storefront_api_key_previous_encrypted')) {
+		sqlite.exec('ALTER TABLE storefront_config ADD COLUMN storefront_api_key_previous_encrypted TEXT');
+	}
+	if (!existing.has('storefront_api_key_grace_until')) {
+		sqlite.exec('ALTER TABLE storefront_config ADD COLUMN storefront_api_key_grace_until TEXT');
+	}
+}
+
 const MIGRATIONS: SchemaMigration[] = [
 	{
 		version: 1,
@@ -224,17 +238,17 @@ const MIGRATIONS: SchemaMigration[] = [
 		version: 2,
 		name: 'api_key_rotation_grace_window',
 		up: (sqlite) => {
-			const cols = sqlite.pragma('table_info(storefront_config)') as Array<{ name: string }>;
-			const existing = new Set(cols.map((c) => c.name));
-			if (!existing.has('storefront_api_key_rotated_at')) {
-				sqlite.exec('ALTER TABLE storefront_config ADD COLUMN storefront_api_key_rotated_at TEXT');
-			}
-			if (!existing.has('storefront_api_key_previous_encrypted')) {
-				sqlite.exec('ALTER TABLE storefront_config ADD COLUMN storefront_api_key_previous_encrypted TEXT');
-			}
-			if (!existing.has('storefront_api_key_grace_until')) {
-				sqlite.exec('ALTER TABLE storefront_config ADD COLUMN storefront_api_key_grace_until TEXT');
-			}
+			ensureApiKeyRotationColumns(sqlite);
+		}
+	},
+	{
+		version: 4,
+		name: 'api_key_rotation_grace_window_post_squash',
+		up: (sqlite) => {
+			// Pre-squash databases (commit 37b8fd2) already had PRAGMA user_version = 3,
+			// which caused migration v2 to be skipped. Re-apply idempotently at v4 so
+			// both pre-squash and post-squash databases converge cleanly.
+			ensureApiKeyRotationColumns(sqlite);
 		}
 	}
 ];

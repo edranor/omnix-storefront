@@ -31,7 +31,7 @@ describe('Database Schema, Migrations, and Storefront Defaults', () => {
 
 		const version = sqlite.pragma('user_version', { simple: true }) as number;
 		expect(version).toBe(LATEST_SCHEMA_VERSION);
-		expect(version).toBe(2);
+		expect(version).toBe(4);
 
 		const sfCols = getTableColumns(sqlite, 'storefront_config');
 		expect(sfCols).toEqual(
@@ -90,6 +90,57 @@ describe('Database Schema, Migrations, and Storefront Defaults', () => {
 		initializeDatabaseSchema(sqlite);
 		expect(sqlite.pragma('user_version', { simple: true })).toBe(LATEST_SCHEMA_VERSION);
 		expect(getTableColumns(sqlite, 'storefront_config')).toContain('announcement_json');
+
+		sqlite.close();
+	});
+
+	it('migrates pre-squash user_version=3 databases missing API key rotation columns', () => {
+		const sqlite = new Database(':memory:');
+		sqlite.exec(`
+			CREATE TABLE storefront_config (
+				id INTEGER PRIMARY KEY,
+				store_name TEXT NOT NULL,
+				tagline TEXT NOT NULL,
+				public_url TEXT,
+				logo_image_hash TEXT,
+				hero_banner_image_hash TEXT,
+				theme_preset TEXT NOT NULL DEFAULT 'OMNIX_CLASSIC',
+				accent_color_hex TEXT NOT NULL DEFAULT '#1976D2',
+				contact_headline TEXT NOT NULL,
+				contact_markdown TEXT NOT NULL,
+				public_email TEXT NOT NULL,
+				location_summary TEXT NOT NULL,
+				enable_general_inquiry_form INTEGER NOT NULL DEFAULT 1,
+				terms_headline TEXT NOT NULL,
+				terms_markdown TEXT NOT NULL,
+				shipping_returns_markdown TEXT NOT NULL,
+				require_terms_ack INTEGER NOT NULL DEFAULT 1,
+				about_headline TEXT,
+				about_markdown TEXT,
+				price_bands_json TEXT,
+				shipping_rates_json TEXT,
+				payment_methods_json TEXT,
+				smtp_config_json TEXT,
+				email_templates_json TEXT,
+				announcement_json TEXT,
+				storefront_api_key_encrypted TEXT,
+				pulse_api_key_encrypted TEXT,
+				backoffice_sync_json TEXT,
+				updated_at TEXT NOT NULL
+			);
+		`);
+		sqlite.pragma('user_version = 3');
+
+		initializeDatabaseSchema(sqlite);
+
+		expect(sqlite.pragma('user_version', { simple: true })).toBe(LATEST_SCHEMA_VERSION);
+		expect(getTableColumns(sqlite, 'storefront_config')).toEqual(
+			expect.arrayContaining([
+				'storefront_api_key_rotated_at',
+				'storefront_api_key_previous_encrypted',
+				'storefront_api_key_grace_until'
+			])
+		);
 
 		sqlite.close();
 	});
