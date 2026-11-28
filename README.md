@@ -136,6 +136,38 @@
 
 ---
 
+## Emergency API Key Recovery (Clearing DB-Stored Keys)
+
+Once an API key is rotated via Omnix BackOffice (`POST /api/v1/auth/keys`), the AES-256-GCM encrypted key stored in `storefront_config` takes precedence over `OMNIX_API_KEY` (and `PULSE_API_KEY`) in `.env`.
+
+If you lose access to the rotated Storefront admin key (for example, after restoring an older BackOffice backup or resetting your local workstation), clear the stored key columns in SQLite so Storefront falls back to the bootstrap `OMNIX_API_KEY` from `.env`:
+
+### Option 1: Using `sqlite3` on the Host
+```bash
+sqlite3 ./data/omnix-storefront.db "UPDATE storefront_config SET storefront_api_key_encrypted = NULL, storefront_api_key_rotated_at = NULL, storefront_api_key_previous_encrypted = NULL, storefront_api_key_grace_until = NULL WHERE id = 1;"
+```
+
+### Option 2: Inside the Docker Container (no host `sqlite3` required)
+The production image does not bundle the `sqlite3` CLI, so run the update with Node and `better-sqlite3`:
+
+```bash
+docker exec omnix-storefront node -e "const Database = require('better-sqlite3'); const db = new Database(process.env.DATABASE_URL || '/app/data/omnix-storefront.db'); db.prepare('UPDATE storefront_config SET storefront_api_key_encrypted = NULL, storefront_api_key_rotated_at = NULL, storefront_api_key_previous_encrypted = NULL, storefront_api_key_grace_until = NULL WHERE id = 1').run(); db.close();"
+```
+
+### Clearing the Omnix Pulse Key *(Optional)*
+To also clear the DB-stored read-only Pulse key (`omnix_pk_...`) and revert to `PULSE_API_KEY` in `.env` (or let BackOffice provision a fresh one):
+
+```bash
+sqlite3 ./data/omnix-storefront.db "UPDATE storefront_config SET pulse_api_key_encrypted = NULL WHERE id = 1;"
+```
+
+### After Clearing
+1. **Immediate fallback:** Storefront reads the key from SQLite on each request, so the `.env` `OMNIX_API_KEY` works immediately without a restart. If repeated failed attempts triggered the 15-minute `429 Too Many Requests` rate limit, restart the container (`docker compose restart storefront`) to clear it.
+2. **Reconnect & re-rotate:** Paste the `.env` `OMNIX_API_KEY` into Omnix BackOffice (**Settings → Connectivity → Storefront & Pulse**), click **Save Connectivity**, and rotate the key again to store a fresh encrypted key in SQLite.
+3. **Keep `STOREFRONT_SECRET_KEY` unchanged:** Do not change `STOREFRONT_SECRET_KEY` during recovery, as it also encrypts stored SMTP, PayPal, and Stripe configuration.
+
+---
+
 ## Development, Type Checking & Testing
 
 ```bash
