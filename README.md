@@ -154,6 +154,15 @@ The production image does not bundle the `sqlite3` CLI, so run the update with N
 docker exec omnix-storefront node -e "const Database = require('better-sqlite3'); const db = new Database(process.env.DATABASE_URL || '/app/data/omnix-storefront.db'); db.prepare('UPDATE storefront_config SET storefront_api_key_encrypted = NULL, storefront_api_key_rotated_at = NULL, storefront_api_key_previous_encrypted = NULL, storefront_api_key_grace_until = NULL WHERE id = 1').run(); db.close();"
 ```
 
+### Option 3: Remote Helper Script (Linux)
+From a Linux workstation with SSH access to the host, use `scripts/clear-api-keys.sh` (requires an explicit `--storefront`, `--pulse`, or `--all` flag):
+
+```bash
+./scripts/clear-api-keys.sh --storefront deploy@shop.example.com
+./scripts/clear-api-keys.sh --all omnix-prod
+./scripts/clear-api-keys.sh --pulse --no-restart --dry-run deploy@shop.example.com
+```
+
 ### Clearing the Omnix Pulse Key *(Optional)*
 To also clear the DB-stored read-only Pulse key (`omnix_pk_...`) and revert to `PULSE_API_KEY` in `.env` (or let BackOffice provision a fresh one):
 
