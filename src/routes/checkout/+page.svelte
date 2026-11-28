@@ -346,7 +346,7 @@
 	{:else if pendingOnlineOrder}
 		<div class="mx-auto max-w-lg rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
 			<h1 class="text-lg font-bold text-store-header-text">
-				Complete {pendingOnlineOrder.paymentMethod} Payment
+				Complete Payment
 			</h1>
 			<p class="mt-1 text-xs text-stone-500">
 				Order <strong class="font-mono text-stone-800">{pendingOnlineOrder.orderNumber}</strong> • Items locked for 20 minutes during payment
@@ -354,7 +354,7 @@
 
 			<div class="mt-5 rounded-xl border border-store-chip-border bg-store-chip-bg/60 p-4 text-sm text-store-header-text">
 				<div class="flex items-center justify-between font-bold">
-					<span>Total Due ({pendingOnlineOrder.paymentMethod})</span>
+					<span>Total Due</span>
 					<span class="font-mono text-base">{formatCurrency(pendingOnlineOrder.totalAmount, pendingOnlineOrder.currency)}</span>
 				</div>
 			</div>

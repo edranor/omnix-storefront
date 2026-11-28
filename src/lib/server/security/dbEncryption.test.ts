@@ -9,12 +9,14 @@ import {
 	clearApiAuthRateLimits,
 	getConfiguredApiKey,
 	getConfiguredPulseApiKey,
+	KEY_ROTATION_MAX_ATTEMPTS,
 	verifyBearerToken
 } from '$lib/server/auth/apiAuth';
 
 describe('Database Configuration Encryption at Rest', () => {
 	beforeEach(() => {
 		resetDbForTesting();
+		clearApiAuthRateLimits();
 	});
 
 	it('encrypts SMTP and Payment configurations with AES-256-GCM via PUT and decrypts on GET', async () => {
@@ -320,6 +322,18 @@ describe('Database Configuration Encryption at Rest', () => {
 			).valid
 		).toBe(true);
 
+		// Expired grace key & timestamp are lazily purged from SQLite
+		const purgedRow = db
+			.select({
+				previousEncrypted: schema.storefrontConfig.storefrontApiKeyPreviousEncrypted,
+				graceUntil: schema.storefrontConfig.storefrontApiKeyGraceUntil
+			})
+			.from(schema.storefrontConfig)
+			.where(eq(schema.storefrontConfig.id, 1))
+			.get()!;
+		expect(purgedRow.previousEncrypted).toBeNull();
+		expect(purgedRow.graceUntil).toBeNull();
+
 		// 4. Rotating with graceSeconds: null (as emitted by Kotlin explicitNulls) clears previous key immediately
 		const immediateRotateRes = await authKeysPost({
 			request: new Request('https://omnix.local/api/v1/auth/keys', {
@@ -370,5 +384,128 @@ describe('Database Configuration Encryption at Rest', () => {
 			platform: { env }
 		} as any);
 		expect(pulseWithGraceRes.status).toBe(400);
+	});
+
+	it('rejects grace-period keys on /api/v1/auth/keys GET and POST while allowing normal API calls', async () => {
+		const env = { OMNIX_API_KEY: 'bootstrap-admin-key-0123456789abcdef' };
+
+		// Rotate with a 300s grace window
+		const rotateRes = await authKeysPost({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${env.OMNIX_API_KEY}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({ target: 'storefront', graceSeconds: 300 })
+			}),
+			platform: { env },
+			getClientAddress: () => '10.0.0.10'
+		} as any);
+		expect(rotateRes.status).toBe(200);
+		const { storefrontApiKey: newKey } = await rotateRes.json();
+
+		// Old key is still valid for normal API endpoints during grace window
+		expect(
+			verifyBearerToken(
+				new Request('https://omnix.local/api/v1/storefront', {
+					headers: { Authorization: `Bearer ${env.OMNIX_API_KEY}` }
+				}),
+				env,
+				'10.0.0.10'
+			).valid
+		).toBe(true);
+
+		// Old key is REJECTED on POST /api/v1/auth/keys (cannot hijack rotation)
+		const graceRotateRes = await authKeysPost({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${env.OMNIX_API_KEY}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({ target: 'storefront' })
+			}),
+			platform: { env },
+			getClientAddress: () => '10.0.0.10'
+		} as any);
+		expect(graceRotateRes.status).toBe(401);
+
+		// Old key is REJECTED on GET /api/v1/auth/keys
+		const graceGetRes = await authKeysGet({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				headers: { Authorization: `Bearer ${env.OMNIX_API_KEY}` }
+			}),
+			url: new URL('https://omnix.local/api/v1/auth/keys'),
+			platform: { env },
+			getClientAddress: () => '10.0.0.10'
+		} as any);
+		expect(graceGetRes.status).toBe(401);
+
+		// Active key remains untouched and accepted on GET /api/v1/auth/keys
+		expect(getConfiguredApiKey(env)).toBe(newKey);
+		const activeGetRes = await authKeysGet({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				headers: { Authorization: `Bearer ${newKey}` }
+			}),
+			url: new URL('https://omnix.local/api/v1/auth/keys'),
+			platform: { env },
+			getClientAddress: () => '10.0.0.10'
+		} as any);
+		expect(activeGetRes.status).toBe(200);
+	});
+
+	it('rate-limits excessive API key rotations per client address', async () => {
+		const env = { OMNIX_API_KEY: 'bootstrap-admin-key-0123456789abcdef' };
+		let currentKey = env.OMNIX_API_KEY;
+
+		for (let i = 0; i < KEY_ROTATION_MAX_ATTEMPTS; i++) {
+			const res = await authKeysPost({
+				request: new Request('https://omnix.local/api/v1/auth/keys', {
+					method: 'POST',
+					headers: {
+						Authorization: `Bearer ${currentKey}`,
+						'Content-Type': 'application/json'
+					},
+					body: JSON.stringify({ target: 'storefront' })
+				}),
+				platform: { env },
+				getClientAddress: () => '10.0.0.50'
+			} as any);
+			expect(res.status).toBe(200);
+			const body = await res.json();
+			currentKey = body.storefrontApiKey;
+		}
+
+		// Next rotation from the same client IP is rate-limited (429)
+		const blockedRes = await authKeysPost({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${currentKey}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({ target: 'storefront' })
+			}),
+			platform: { env },
+			getClientAddress: () => '10.0.0.50'
+		} as any);
+		expect(blockedRes.status).toBe(429);
+		expect(getConfiguredApiKey(env)).toBe(currentKey);
+
+		// A different client IP is tracked independently
+		const otherIpRes = await authKeysPost({
+			request: new Request('https://omnix.local/api/v1/auth/keys', {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${currentKey}`,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({ target: 'storefront' })
+			}),
+			platform: { env },
+			getClientAddress: () => '10.0.0.51'
+		} as any);
+		expect(otherIpRes.status).toBe(200);
 	});
 });

@@ -104,7 +104,7 @@
 		{:else if selectedPaymentMethod === 'INVOICE'}
 			Place Invoice Order ({formatCurrency(orderTotal, checkoutCurrency)})
 		{:else}
-			Proceed to {selectedPaymentMethod === 'PAYPAL' ? 'PayPal' : 'Stripe'} Payment ({formatCurrency(orderTotal, checkoutCurrency)})
+			Proceed to Payment ({formatCurrency(orderTotal, checkoutCurrency)})
 		{/if}
 	</button>
 </div>
