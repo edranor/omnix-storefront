@@ -1,5 +1,6 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import {
+	checkKeyRotationRateLimit,
 	getApiKeySources,
 	getConfiguredPulseApiKey,
 	MAX_ROTATION_GRACE_SECONDS,
@@ -12,14 +13,25 @@ const NO_STORE_HEADERS = {
 	'Cache-Control': 'no-store, no-cache, must-revalidate'
 };
 
-export const GET: RequestHandler = async ({ request, platform, url }) => {
+function resolveClientIp(getClientAddress?: () => string): string | undefined {
+	if (typeof getClientAddress !== 'function') return undefined;
+	try {
+		return getClientAddress();
+	} catch {
+		return undefined;
+	}
+}
+
+export const GET: RequestHandler = async ({ request, platform, url, getClientAddress }) => {
 	const platformEnv = platform?.env as Record<string, unknown> | undefined;
-	const auth = verifyBearerToken(request, platformEnv);
+	const clientIp = resolveClientIp(getClientAddress);
+	const auth = verifyBearerToken(request, platformEnv, clientIp, { allowGraceKey: false });
 	if (!auth.valid) return auth.errorResponse!;
 
 	let pulseApiKey = getConfiguredPulseApiKey(platformEnv);
 	if (!pulseApiKey && url.searchParams.get('ensurePulseKey') === 'true') {
 		pulseApiKey = rotatePulseApiKey();
+		console.info(`[Security][Audit] API key provisioned: target=pulse client=${clientIp ?? 'unknown'}`);
 	}
 
 	const sources = getApiKeySources(platformEnv);
@@ -35,9 +47,10 @@ export const GET: RequestHandler = async ({ request, platform, url }) => {
 	);
 };
 
-export const POST: RequestHandler = async ({ request, platform }) => {
+export const POST: RequestHandler = async ({ request, platform, getClientAddress }) => {
 	const platformEnv = platform?.env as Record<string, unknown> | undefined;
-	const auth = verifyBearerToken(request, platformEnv);
+	const clientIp = resolveClientIp(getClientAddress);
+	const auth = verifyBearerToken(request, platformEnv, clientIp, { allowGraceKey: false });
 	if (!auth.valid) return auth.errorResponse!;
 
 	let body: { target?: string; newKey?: string | null; graceSeconds?: number | null };
@@ -73,11 +86,18 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 	}
 
 	if (body.target === 'storefront') {
+		const rateLimitResponse = checkKeyRotationRateLimit(request, clientIp);
+		if (rateLimitResponse) return rateLimitResponse;
+
 		const storefrontApiKey = rotateStorefrontApiKey(requestedNewKey, {
 			graceSeconds: requestedGraceSeconds,
 			platformEnv
 		});
 		const sources = getApiKeySources(platformEnv);
+		const nowIso = new Date().toISOString();
+		console.info(
+			`[Security][Audit] API key rotated: target=storefront client=${clientIp ?? 'unknown'} graceSeconds=${requestedGraceSeconds ?? 0} rotatedAt=${sources.storefrontKeyRotatedAt ?? nowIso}`
+		);
 		return json(
 			{
 				rotated: 'storefront',
@@ -85,7 +105,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 				storefrontKeySource: 'database',
 				rotatedAt: sources.storefrontKeyRotatedAt,
 				graceUntil: sources.storefrontKeyGraceUntil,
-				timestamp: new Date().toISOString()
+				timestamp: nowIso
 			},
 			{ headers: NO_STORE_HEADERS }
 		);
@@ -101,13 +121,20 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 				{ status: 400 }
 			);
 		}
+		const rateLimitResponse = checkKeyRotationRateLimit(request, clientIp);
+		if (rateLimitResponse) return rateLimitResponse;
+
 		const pulseApiKey = rotatePulseApiKey(requestedNewKey);
+		const nowIso = new Date().toISOString();
+		console.info(
+			`[Security][Audit] API key rotated: target=pulse client=${clientIp ?? 'unknown'} rotatedAt=${nowIso}`
+		);
 		return json(
 			{
 				rotated: 'pulse',
 				pulseApiKey,
 				pulseKeySource: 'database',
-				timestamp: new Date().toISOString()
+				timestamp: nowIso
 			},
 			{ headers: NO_STORE_HEADERS }
 		);

@@ -13,8 +13,31 @@ const failedBearerLimiter = new SlidingWindowRateLimiter({
 	maxEntries: 5000
 });
 
+export const KEY_ROTATION_MAX_ATTEMPTS = 5;
+const KEY_ROTATION_WINDOW_MS = 15 * 60 * 1000;
+const keyRotationLimiter = new SlidingWindowRateLimiter({
+	pruneThreshold: 200,
+	maxEntries: 1000,
+	bypassInTestEnv: false
+});
+
 export function clearApiAuthRateLimits(): void {
 	failedBearerLimiter.clear();
+	keyRotationLimiter.clear();
+}
+
+export function checkKeyRotationRateLimit(request: Request, clientIp?: string): Response | null {
+	const rateKey = getBearerClientKey(request, 'key_rotation', clientIp);
+	if (!keyRotationLimiter.check(rateKey, KEY_ROTATION_MAX_ATTEMPTS, KEY_ROTATION_WINDOW_MS)) {
+		return json(
+			{
+				error: 'Too Many Requests',
+				message: 'Too many API key rotation requests. Please wait 15 minutes.'
+			},
+			{ status: 429, headers: { 'Cache-Control': 'no-store' } }
+		);
+	}
+	return null;
 }
 
 function getBearerClientKey(request: Request, scope: string, clientIp?: string): string {
@@ -59,6 +82,10 @@ export interface RotateStorefrontKeyOptions {
 	platformEnv?: Record<string, unknown>;
 }
 
+export interface VerifyBearerTokenOptions {
+	allowGraceKey?: boolean;
+}
+
 let envFilesLoaded = false;
 
 function loadLocalEnvFiles(): void {
@@ -98,14 +125,40 @@ function readStoredKeysFromDb(): StoredApiKeys {
 			.get();
 		if (!row) return {};
 		const storefrontApiKey = decryptPayload(row.storefrontApiKeyEncrypted)?.trim() || undefined;
+		const pulseApiKey = decryptPayload(row.pulseApiKeyEncrypted)?.trim() || undefined;
+		const graceUntil = row.storefrontApiKeyGraceUntil?.trim() || undefined;
+		const hasStoredPrevious = Boolean(row.storefrontApiKeyPreviousEncrypted || graceUntil);
+		const graceMs = graceUntil ? Date.parse(graceUntil) : Number.NaN;
+		const graceActive = Boolean(graceUntil && Number.isFinite(graceMs) && graceMs > Date.now());
+
+		if (hasStoredPrevious && !graceActive) {
+			try {
+				db.update(storefrontConfig)
+					.set({
+						storefrontApiKeyPreviousEncrypted: null,
+						storefrontApiKeyGraceUntil: null
+					})
+					.where(eq(storefrontConfig.id, 1))
+					.run();
+			} catch {
+				// Non-fatal: expired key is still ignored below
+			}
+			return {
+				storefrontApiKey,
+				storefrontApiKeyRotatedAt: row.storefrontApiKeyRotatedAt?.trim() || undefined,
+				storefrontApiKeyPrevious: undefined,
+				storefrontApiKeyGraceUntil: undefined,
+				pulseApiKey
+			};
+		}
+
 		const storefrontApiKeyPrevious =
 			decryptPayload(row.storefrontApiKeyPreviousEncrypted)?.trim() || undefined;
-		const pulseApiKey = decryptPayload(row.pulseApiKeyEncrypted)?.trim() || undefined;
 		return {
 			storefrontApiKey,
 			storefrontApiKeyRotatedAt: row.storefrontApiKeyRotatedAt?.trim() || undefined,
 			storefrontApiKeyPrevious,
-			storefrontApiKeyGraceUntil: row.storefrontApiKeyGraceUntil?.trim() || undefined,
+			storefrontApiKeyGraceUntil: graceUntil,
 			pulseApiKey
 		};
 	} catch {
@@ -267,7 +320,8 @@ function safeCompareTokens(provided: string, expected: string): boolean {
 export function verifyBearerToken(
 	request: Request,
 	platformEnv?: Record<string, unknown>,
-	clientIp?: string
+	clientIp?: string,
+	options?: VerifyBearerTokenOptions
 ): { valid: boolean; errorResponse?: Response } {
 	const rateKey = getBearerClientKey(request, 'bearer', clientIp);
 	if (!failedBearerLimiter.peek(rateKey, BEARER_FAIL_MAX_ATTEMPTS, BEARER_FAIL_WINDOW_MS)) {
@@ -314,7 +368,9 @@ export function verifyBearerToken(
 		return { valid: true };
 	}
 
+	const allowGraceKey = options?.allowGraceKey ?? true;
 	if (
+		allowGraceKey &&
 		isGraceWindowActive(dbKeys) &&
 		dbKeys.storefrontApiKeyPrevious &&
 		safeCompareTokens(providedToken, dbKeys.storefrontApiKeyPrevious)
