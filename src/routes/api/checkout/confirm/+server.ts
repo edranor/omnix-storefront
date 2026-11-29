@@ -1,19 +1,13 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import { verifyBearerToken } from '$lib/server/auth/apiAuth';
-import { getDb, getStorefrontConfigPayload } from '$lib/server/db';
-import {
-	customers,
-	listings,
-	orderItems,
-	orders,
-	syncEvents
-} from '$lib/server/db/schema';
-import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
-import { clearCheckoutPresence } from '$lib/server/metrics';
-import { notifyBackofficeSync } from '$lib/server/syncStream';
+import { getDb } from '$lib/server/db';
+import { listings, orderItems, orders } from '$lib/server/db/schema';
+import { finalizePaidOrder, OrderConflictError } from '$lib/server/orders/orderService';
 import { createUlid } from '$lib/server/utils/ulid';
-import { formatNumismaticTitle } from '$lib/utils/numismatics';
 import { capturePayPalOrder } from '$lib/server/paypal';
 
 export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
@@ -190,181 +184,26 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		}
 	}
 
-	const nowIso = new Date().toISOString();
 	const paymentRef =
 		verifiedPaymentRef ||
 		body.paymentReference?.trim() ||
 		`${orderRow.paymentMethod.toLowerCase()}_${createUlid().slice(0, 12)}`;
 
-	const existingPaymentOrder = db
-		.select()
-		.from(orders)
-		.where(eq(orders.paymentReference, paymentRef))
-		.get();
-	if (existingPaymentOrder && existingPaymentOrder.id !== orderRow.id) {
-		return json(
-			{ error: 'Conflict', message: 'Duplicate payment reference.' },
-			{ status: 409 }
-		);
-	}
-
-	let parsedAddress: Record<string, any> = {};
 	try {
-		parsedAddress = JSON.parse(orderRow.shippingAddressJson);
-	} catch {}
-	const formattedAddress = [
-		parsedAddress.recipientName,
-		parsedAddress.line1,
-		parsedAddress.line2,
-		parsedAddress.city,
-		parsedAddress.county,
-		parsedAddress.postcode,
-		parsedAddress.countryName
-	]
-		.filter(Boolean)
-		.join(', ');
-
-	const eventId = `evt_${createUlid()}`;
-
-	try {
-		db.transaction((tx) => {
-			for (const item of items) {
-				const currentListing = tx
-					.select({ status: listings.status })
-					.from(listings)
-					.where(eq(listings.inventoryItemId, item.inventoryItemId))
-					.get();
-				if (currentListing && currentListing.status === 'SOLD') {
-					throw new Error(`ITEM_ALREADY_SOLD:${item.title}`);
-				}
-			}
-
-			const updated = tx
-				.update(orders)
-				.set({
-					status: 'PAID',
-					paymentReference: paymentRef,
-					paidAt: nowIso,
-					expiresAt: null,
-					updatedAt: nowIso
-				})
-				.where(and(eq(orders.id, orderRow.id), eq(orders.status, orderRow.status)))
-				.run();
-			if (updated.changes === 0) {
-				throw new Error('ORDER_STATE_CHANGED');
-			}
-
-		// Reset customer abandoned lock counter on successful payment if customer exists
-		if (orderRow.customerId) {
-			tx.update(customers)
-				.set({
-					abandonedLocksCount: 0,
-					updatedAt: nowIso
-				})
-				.where(eq(customers.id, orderRow.customerId))
-				.run();
-		}
-
-		for (const item of items) {
-			tx.update(listings)
-				.set({ status: 'SOLD', updatedAt: nowIso })
-				.where(eq(listings.inventoryItemId, item.inventoryItemId))
-				.run();
-		}
-
-		tx.insert(syncEvents)
-			.values({
-				eventId,
-				timestamp: nowIso,
-				type: 'INQUIRY_RECEIVED',
-				inventoryItemId: items[0]?.inventoryItemId ?? null,
-				channel: 'showcase',
-				externalListingId: items[0]?.listingId ?? null,
-				payloadJson: JSON.stringify({
-					inquiryDetails: {
-						orderId: orderRow.id,
-						orderNumber: orderRow.orderNumber,
-						customerId: orderRow.customerId,
-						senderName: orderRow.customerName,
-						senderEmail: orderRow.customerEmail,
-						message: `Paid Online Order ${orderRow.orderNumber} via ${orderRow.paymentMethod} (Ref: ${paymentRef}). Shipping: ${orderRow.shippingLabel} (£${orderRow.shippingAmount.toFixed(2)}). Total Paid: £${orderRow.totalAmount.toFixed(2)}.`,
-						termsAccepted: true,
-						inquiryType: 'PURCHASE',
-						orderStatus: 'PAID',
-						paymentReference: paymentRef,
-						shippingZone: orderRow.shippingOptionId,
-						agreedPrice: orderRow.subtotalAmount,
-						postageAmount: orderRow.shippingAmount,
-						taxAmount: orderRow.taxAmount ?? 0,
-						taxLabel: orderRow.taxLabel ?? 'Exempt',
-						paymentMethod: orderRow.paymentMethod,
-						postalAddress: formattedAddress,
-						holdDurationDays: 7,
-						bundleItems: items.map((i) => ({
-							inventoryItemId: i.inventoryItemId,
-							title: formatNumismaticTitle(i.title) || i.title,
-							askingPrice: i.price
-						}))
-					}
-				})
-			})
-			.run();
+		const updatedOrder = await finalizePaidOrder(db, {
+			orderRow,
+			items,
+			paymentRef,
+			logConflictAsPayPal: Boolean(body.paypalOrderId)
 		});
-	} catch (err: any) {
-		if (err instanceof Error && err.message.startsWith('ITEM_ALREADY_SOLD:')) {
-			const soldTitle = err.message.slice('ITEM_ALREADY_SOLD:'.length);
-			if (body.paypalOrderId) {
-				console.error(
-					`[Payment Conflict] PayPal capture ${paymentRef} succeeded for order ${orderRow.id} but item "${soldTitle}" was already SOLD; manual refund required.`
-				);
-			}
-			return json(
-				{ error: 'Conflict', message: `Item "${soldTitle}" has already been sold.` },
-				{ status: 409 }
-			);
-		}
-		if (err instanceof Error && err.message === 'ORDER_STATE_CHANGED') {
-			return json(
-				{ error: 'Conflict', message: 'Order status changed concurrently; please refresh.' },
-				{ status: 409 }
-			);
-		}
-		if (String(err?.message || '').includes('UNIQUE constraint failed')) {
-			return json(
-				{ error: 'Conflict', message: 'Duplicate payment reference.' },
-				{ status: 409 }
-			);
+		return json({
+			success: true,
+			order: updatedOrder
+		});
+	} catch (err) {
+		if (err instanceof OrderConflictError) {
+			return json({ error: 'Conflict', message: err.message }, { status: 409 });
 		}
 		throw err;
 	}
-
-	const config = getStorefrontConfigPayload(db);
-	const placeholders = {
-		storeName: config.branding.storeName,
-		orderNumber: orderRow.orderNumber,
-		customerName: orderRow.customerName,
-		paymentMethod: orderRow.paymentMethod,
-		taxAmount: (orderRow.taxAmount ?? 0).toFixed(2),
-		taxLabel: orderRow.taxLabel ?? 'Exempt',
-		totalAmount: orderRow.totalAmount.toFixed(2),
-		shippingAddress: formattedAddress
-	};
-	const subTpl = config.emailTemplates?.paymentSubject || `${config.branding.storeName} — Payment Confirmed for Order ${orderRow.orderNumber}`;
-	const bodyTpl = config.emailTemplates?.paymentBody || `Hello ${orderRow.customerName},\n\nWe have received your ${orderRow.paymentMethod} payment of £${orderRow.totalAmount.toFixed(2)} for Order ${orderRow.orderNumber}.\n\nYour items are now being prepared for dispatch to:\n${formattedAddress}\n\nBest regards,\n${config.branding.storeName}`;
-	await sendTransactionalEmail({
-		to: orderRow.customerEmail,
-		subject: interpolateEmailTemplate(subTpl, placeholders),
-		text: interpolateEmailTemplate(bodyTpl, placeholders)
-	});
-
-	if (orderRow.customerId) {
-		clearCheckoutPresence(orderRow.customerId);
-	}
-	notifyBackofficeSync('ORDER_UPDATED', orderRow.id);
-
-	const updatedOrder = db.select().from(orders).where(eq(orders.id, orderRow.id)).get()!;
-	return json({
-		success: true,
-		order: updatedOrder
-	});
 };

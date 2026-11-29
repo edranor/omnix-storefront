@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { eq } from 'drizzle-orm';

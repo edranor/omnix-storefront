@@ -1,3 +1,5 @@
+<!-- Copyright (C) 2026 Robert Scott -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
 	import { bundleStore } from '$lib/stores/bundleStore';
 	import { formatNumismaticTitle } from '$lib/utils/numismatics';

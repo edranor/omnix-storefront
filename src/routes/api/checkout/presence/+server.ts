@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { clearCheckoutPresence, recordCheckoutPresence } from '$lib/server/metrics';
 import { notifyBackofficeSync } from '$lib/server/syncStream';

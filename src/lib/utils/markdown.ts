@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 function escapeHtml(text: string): string {
 	return text
 		.replace(/&/g, '&amp;')

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import {
 	DEFAULT_SHIPPING_RATES,
 	DEFAULT_SHIPPING_RATE_OPTIONS,

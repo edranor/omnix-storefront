@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import type { PageServerLoad } from './$types';
 import type { CategoryFacet, CountryFacet, PriceFacet } from '$lib/components/CatalogSidebar.svelte';
 import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';

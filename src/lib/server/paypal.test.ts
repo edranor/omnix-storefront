@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { describe, expect, it } from 'vitest';
 import { buildPayPalOrderPayload } from './paypal';
 
@@ -8,10 +11,10 @@ describe('buildPayPalOrderPayload', () => {
 			orderNumber: 'ORD-2026-0001',
 			amount: 42.5,
 			currency: 'gbp',
-			customerName: 'Robert Scott',
-			customerEmail: 'bob@rwscott.co.uk',
+			customerName: 'Arthur Collector',
+			customerEmail: 'collector@example.com',
 			shippingAddress: {
-				recipientName: 'Robert W Scott',
+				recipientName: 'Arthur J Collector',
 				line1: '10 Downing Street',
 				line2: 'Westminster',
 				city: 'London',
@@ -27,8 +30,8 @@ describe('buildPayPalOrderPayload', () => {
 			shipping_preference: 'SET_PROVIDED_ADDRESS'
 		});
 		expect(payload.payer).toEqual({
-			email_address: 'bob@rwscott.co.uk',
-			name: { given_name: 'Robert', surname: 'W Scott' },
+			email_address: 'collector@example.com',
+			name: { given_name: 'Arthur', surname: 'J Collector' },
 			address: {
 				address_line_1: '10 Downing Street',
 				address_line_2: 'Westminster',
@@ -39,7 +42,7 @@ describe('buildPayPalOrderPayload', () => {
 			}
 		});
 		expect(payload.purchase_units[0].shipping).toEqual({
-			name: { full_name: 'Robert W Scott' },
+			name: { full_name: 'Arthur J Collector' },
 			address: {
 				address_line_1: '10 Downing Street',
 				address_line_2: 'Westminster',

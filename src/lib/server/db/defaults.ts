@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import type { PriceBandConfig } from '../../utils/priceBands';
 import type { AnnouncementStyle } from '../../utils/announcement';
 import { DEFAULT_SHIPPING_RATES, type ShippingRateConfig } from '../plugins/types';
@@ -9,6 +12,7 @@ export interface PaymentMethodConfig {
 	paypalEnvironment?: 'sandbox' | 'production';
 	paypalClientId?: string;
 	paypalClientSecret?: string;
+	paypalWebhookId?: string;
 	stripePublishableKey?: string;
 	stripeSecretKey?: string;
 	// Invoicing & Bank Remittance

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SHIPPING_RATE_OPTIONS } from '$lib/server/plugins/types';
 import { filterShippingOptionsForCountry } from './shippingZones';

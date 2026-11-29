@@ -1,3 +1,5 @@
+<!-- Copyright (C) 2026 Robert Scott -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
@@ -48,6 +50,8 @@
 		subtotalAmount: number;
 		shippingLabel: string;
 		shippingAmount: number;
+		taxAmount?: number;
+		taxLabel?: string | null;
 		totalAmount: number;
 		currency: string;
 		trackingNumber: string | null;
@@ -88,6 +92,13 @@
 	let loading = $state(true);
 	let statusMsg = $state('');
 	let errorMsg = $state('');
+
+	// Change password form
+	let showPasswordForm = $state(false);
+	let currentPassword = $state('');
+	let newPassword = $state('');
+	let confirmPassword = $state('');
+	let changingPassword = $state(false);
 
 	// New / edit address form
 	let showAddressForm = $state(false);
@@ -222,6 +233,46 @@
 			customerOverride = result.customer;
 			statusMsg =
 				'Your request for Pay by Invoice (Bank Transfer / Cheque / Postal Order) has been sent to the seller for approval.';
+		}
+	}
+
+	async function handleChangePassword(e: SubmitEvent) {
+		e.preventDefault();
+		errorMsg = '';
+		statusMsg = '';
+		if (newPassword.length < 8) {
+			errorMsg = 'New password must be at least 8 characters.';
+			return;
+		}
+		if (newPassword !== confirmPassword) {
+			errorMsg = 'New passwords do not match.';
+			return;
+		}
+		changingPassword = true;
+		try {
+			const res = await fetch('/api/account', {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					action: 'CHANGE_PASSWORD',
+					currentPassword,
+					newPassword
+				})
+			});
+			const result = await res.json();
+			if (!res.ok) {
+				errorMsg = result.message || 'Could not update password.';
+			} else {
+				currentPassword = '';
+				newPassword = '';
+				confirmPassword = '';
+				showPasswordForm = false;
+				statusMsg = 'Your password has been updated. Other active sessions have been signed out.';
+			}
+		} catch {
+			errorMsg = 'Network error while updating password.';
+		} finally {
+			changingPassword = false;
 		}
 	}
 
@@ -458,6 +509,82 @@
 					{/if}
 				</div>
 			</div>
+
+			<!-- Account Security / Change Password -->
+			<div class="rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
+				<div class="flex items-center justify-between">
+					<h2 class="text-sm font-bold tracking-wide text-store-header-text uppercase">
+						Account Security
+					</h2>
+					<button
+						type="button"
+						onclick={() => {
+							showPasswordForm = !showPasswordForm;
+							errorMsg = '';
+						}}
+						class="rounded-lg border border-stone-300 bg-white px-3 py-1 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 cursor-pointer"
+					>
+						{showPasswordForm ? 'Cancel' : 'Change Password'}
+					</button>
+				</div>
+
+				{#if showPasswordForm}
+					<form onsubmit={handleChangePassword} class="mt-4 space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4">
+						<div>
+							<label for="acct-cur-pw" class="block text-xs font-medium text-stone-700">
+								Current Password
+							</label>
+							<input
+								id="acct-cur-pw"
+								type="password"
+								required
+								autocomplete="current-password"
+								bind:value={currentPassword}
+								class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs"
+							/>
+						</div>
+						<div>
+							<label for="acct-new-pw" class="block text-xs font-medium text-stone-700">
+								New Password (min. 8 characters)
+							</label>
+							<input
+								id="acct-new-pw"
+								type="password"
+								required
+								minlength="8"
+								autocomplete="new-password"
+								bind:value={newPassword}
+								class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs"
+							/>
+						</div>
+						<div>
+							<label for="acct-cfm-pw" class="block text-xs font-medium text-stone-700">
+								Confirm New Password
+							</label>
+							<input
+								id="acct-cfm-pw"
+								type="password"
+								required
+								minlength="8"
+								autocomplete="new-password"
+								bind:value={confirmPassword}
+								class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs"
+							/>
+						</div>
+						<button
+							type="submit"
+							disabled={changingPassword}
+							class="w-full rounded-lg bg-store-accent px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-store-accent-dark disabled:opacity-50 cursor-pointer"
+						>
+							{changingPassword ? 'Updating Password...' : 'Update Password'}
+						</button>
+					</form>
+				{:else}
+					<p class="mt-2 text-xs text-stone-500">
+						Update your password at any time. Changing your password automatically signs out other devices.
+					</p>
+				{/if}
+			</div>
 		</div>
 
 		<!-- Right Column: Order History -->
@@ -550,6 +677,10 @@
 												<span>Payment: <strong>{ord.paymentMethod}</strong></span>
 												<span class="mx-1.5">•</span>
 												<span>Shipping: {ord.shippingLabel} ({formatCurrency(ord.shippingAmount, ord.currency)})</span>
+												{#if (ord.taxAmount ?? 0) > 0}
+													<span class="mx-1.5">•</span>
+													<span>{ord.taxLabel || 'Tax'}: {formatCurrency(ord.taxAmount ?? 0, ord.currency)}</span>
+												{/if}
 												{#if ord.trackingNumber}
 													<div class="mt-1 font-medium text-blue-800">
 														Tracking Reference: <span class="font-mono">{ord.trackingNumber}</span>

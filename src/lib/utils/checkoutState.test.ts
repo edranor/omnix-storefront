@@ -1,12 +1,17 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { describe, expect, it } from 'vitest';
 import {
 	buildPayPalSdkUrl,
+	computeCheckoutTax,
 	computeCheckoutTotals,
 	formatInvoiceApprovalPendingMessage,
 	formatInvoiceApprovalRequiredMessage,
 	formatOnlinePaymentMethodsLabel,
 	formatProductCheckoutSummary,
-	resolveDefaultPaymentMethod
+	resolveDefaultPaymentMethod,
+	type CheckoutTaxConfig
 } from './checkoutState';
 
 describe('checkoutState helpers', () => {
@@ -17,6 +22,8 @@ describe('checkoutState helpers', () => {
 			5.0
 		);
 		expect(totals.subtotal).toBe(3.5);
+		expect(totals.taxAmount).toBe(0);
+		expect(totals.taxLabel).toBe('Exempt');
 		expect(totals.orderTotal).toBe(4.75);
 		expect(totals.meetsMinimum).toBe(false);
 		expect(totals.amountNeededToMeetMinimum).toBe(1.5);
@@ -24,6 +31,68 @@ describe('checkoutState helpers', () => {
 		const met = computeCheckoutTotals([{ askingPrice: 5.0 }], 1.25, 5.0);
 		expect(met.meetsMinimum).toBe(true);
 		expect(met.amountNeededToMeetMinimum).toBe(0);
+	});
+
+	it('computes fixed-rate tax matching server plugin rules (domestic, export, taxShipping, all-countries)', () => {
+		const ukVatConfig: CheckoutTaxConfig = {
+			pluginId: 'tax:fixed-rate',
+			label: 'VAT (20%)',
+			ratePercent: 20,
+			applyToCountries: ['GB'],
+			taxShipping: false
+		};
+
+		// Domestic GB order, taxShipping: false -> 20% of 100.00 = 20.00
+		const domestic = computeCheckoutTotals([{ askingPrice: 100 }], 5.0, 0, {
+			countryCode: 'GB',
+			taxConfig: ukVatConfig
+		});
+		expect(domestic.taxAmount).toBe(20);
+		expect(domestic.taxLabel).toBe('VAT (20%)');
+		expect(domestic.orderTotal).toBe(125);
+
+		// Export US order -> zero-rated
+		const exportOrder = computeCheckoutTotals([{ askingPrice: 100 }], 6.0, 0, {
+			countryCode: 'US',
+			taxConfig: ukVatConfig
+		});
+		expect(exportOrder.taxAmount).toBe(0);
+		expect(exportOrder.taxLabel).toBe('Export / Zero-Rated');
+		expect(exportOrder.orderTotal).toBe(106);
+
+		// Domestic GB order with taxShipping: true -> 20% of (100 + 5) = 21.00
+		const withShippingTax = computeCheckoutTotals([{ askingPrice: 100 }], 5.0, 0, {
+			countryCode: 'gb',
+			taxConfig: { ...ukVatConfig, taxShipping: true }
+		});
+		expect(withShippingTax.taxAmount).toBe(21);
+		expect(withShippingTax.orderTotal).toBe(126);
+
+		// Empty applyToCountries -> applies to all destinations
+		const globalTax = computeCheckoutTax(50, 10, 'DE', {
+			pluginId: 'tax:fixed-rate',
+			label: 'Sales Tax (10%)',
+			ratePercent: 10,
+			applyToCountries: [],
+			taxShipping: false
+		});
+		expect(globalTax).toEqual({
+			taxAmount: 5,
+			taxLabel: 'Sales Tax (10%)',
+			isTaxExempt: false
+		});
+
+		// Noop plugin -> always zero
+		const noopTax = computeCheckoutTax(100, 5, 'GB', {
+			pluginId: 'tax:noop',
+			label: 'Exempt',
+			ratePercent: 0
+		});
+		expect(noopTax).toEqual({
+			taxAmount: 0,
+			taxLabel: 'Exempt',
+			isTaxExempt: true
+		});
 	});
 
 	it('falls back to an enabled payment method when current selection is disabled', () => {

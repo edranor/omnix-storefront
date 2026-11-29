@@ -1,11 +1,17 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { and, eq, or } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { releaseListingIfNoOtherActiveOrder } from '$lib/server/auth/customerAuth';
-import type { StorefrontConfigPayload } from '$lib/server/db';
+import { getStorefrontConfigPayload, type StorefrontConfigPayload } from '$lib/server/db';
 import * as schema from '$lib/server/db/schema';
-import { listings, orderItems, orders, syncEvents } from '$lib/server/db/schema';
+import { customers, listings, orderItems, orders, syncEvents } from '$lib/server/db/schema';
+import { interpolateEmailTemplate, sendTransactionalEmail } from '$lib/server/email';
 import { generateOrderNumber } from '$lib/server/invoicing';
+import { clearCheckoutPresence } from '$lib/server/metrics';
 import { pluginRegistry } from '$lib/server/plugins/PluginRegistry';
+import { notifyBackofficeSync } from '$lib/server/syncStream';
 import { createUlid } from '$lib/server/utils/ulid';
 import { formatNumismaticTitle } from '$lib/utils/numismatics';
 
@@ -425,4 +431,205 @@ export async function createOrderAtomically(
 	});
 
 	return { orderNumber };
+}
+
+export interface FinalizePaidOrderParams {
+	orderRow: typeof orders.$inferSelect;
+	items?: Array<typeof orderItems.$inferSelect>;
+	paymentRef: string;
+	logConflictAsPayPal?: boolean;
+}
+
+/**
+ * Atomically transitions an order to PAID, marks all order listings SOLD,
+ * resets the customer's abandoned lock counter, emits a BackOffice sync event,
+ * sends the payment confirmation email, and clears checkout presence.
+ *
+ * Throws OrderConflictError on already-sold items, concurrent state changes,
+ * or duplicate payment references.
+ */
+export async function finalizePaidOrder(
+	db: BetterSQLite3Database<typeof schema>,
+	params: FinalizePaidOrderParams
+): Promise<typeof orders.$inferSelect> {
+	const { orderRow, paymentRef, logConflictAsPayPal = false } = params;
+	const items =
+		params.items ??
+		db.select().from(orderItems).where(eq(orderItems.orderId, orderRow.id)).all();
+
+	const existingPaymentOrder = db
+		.select()
+		.from(orders)
+		.where(eq(orders.paymentReference, paymentRef))
+		.get();
+	if (existingPaymentOrder && existingPaymentOrder.id !== orderRow.id) {
+		throw new OrderConflictError('Duplicate payment reference.');
+	}
+
+	let parsedAddress: Record<string, any> = {};
+	try {
+		parsedAddress = JSON.parse(orderRow.shippingAddressJson);
+	} catch {}
+	const formattedAddress = [
+		parsedAddress.recipientName,
+		parsedAddress.line1,
+		parsedAddress.line2,
+		parsedAddress.city,
+		parsedAddress.county,
+		parsedAddress.postcode,
+		parsedAddress.countryName
+	]
+		.filter(Boolean)
+		.join(', ');
+
+	const nowIso = new Date().toISOString();
+	const eventId = `evt_${createUlid()}`;
+
+	try {
+		db.transaction((tx) => {
+			for (const item of items) {
+				const currentListing = tx
+					.select({ status: listings.status })
+					.from(listings)
+					.where(eq(listings.inventoryItemId, item.inventoryItemId))
+					.get();
+				if (currentListing && currentListing.status === 'SOLD') {
+					throw new Error(`ITEM_ALREADY_SOLD:${item.title}`);
+				}
+				if (
+					orderRow.status === 'CANCELLED' &&
+					currentListing &&
+					currentListing.status !== 'ACTIVE'
+				) {
+					throw new Error(`ITEM_NO_LONGER_AVAILABLE:${item.title}`);
+				}
+			}
+
+			const updated = tx
+				.update(orders)
+				.set({
+					status: 'PAID',
+					paymentReference: paymentRef,
+					paidAt: nowIso,
+					expiresAt: null,
+					updatedAt: nowIso
+				})
+				.where(and(eq(orders.id, orderRow.id), eq(orders.status, orderRow.status)))
+				.run();
+			if (updated.changes === 0) {
+				throw new Error('ORDER_STATE_CHANGED');
+			}
+
+			if (orderRow.customerId) {
+				tx.update(customers)
+					.set({
+						abandonedLocksCount: 0,
+						updatedAt: nowIso
+					})
+					.where(eq(customers.id, orderRow.customerId))
+					.run();
+			}
+
+			for (const item of items) {
+				tx.update(listings)
+					.set({ status: 'SOLD', updatedAt: nowIso })
+					.where(eq(listings.inventoryItemId, item.inventoryItemId))
+					.run();
+			}
+
+			tx.insert(syncEvents)
+				.values({
+					eventId,
+					timestamp: nowIso,
+					type: 'INQUIRY_RECEIVED',
+					inventoryItemId: items[0]?.inventoryItemId ?? null,
+					channel: 'showcase',
+					externalListingId: items[0]?.listingId ?? null,
+					payloadJson: JSON.stringify({
+						inquiryDetails: {
+							orderId: orderRow.id,
+							orderNumber: orderRow.orderNumber,
+							customerId: orderRow.customerId,
+							senderName: orderRow.customerName,
+							senderEmail: orderRow.customerEmail,
+							message: `Paid Online Order ${orderRow.orderNumber} via ${orderRow.paymentMethod} (Ref: ${paymentRef}). Shipping: ${orderRow.shippingLabel} (£${orderRow.shippingAmount.toFixed(2)}). Total Paid: £${orderRow.totalAmount.toFixed(2)}.`,
+							termsAccepted: true,
+							inquiryType: 'PURCHASE',
+							orderStatus: 'PAID',
+							paymentReference: paymentRef,
+							shippingZone: orderRow.shippingOptionId,
+							agreedPrice: orderRow.subtotalAmount,
+							postageAmount: orderRow.shippingAmount,
+							taxAmount: orderRow.taxAmount ?? 0,
+							taxLabel: orderRow.taxLabel ?? 'Exempt',
+							paymentMethod: orderRow.paymentMethod,
+							postalAddress: formattedAddress,
+							holdDurationDays: 7,
+							bundleItems: items.map((i) => ({
+								inventoryItemId: i.inventoryItemId,
+								title: formatNumismaticTitle(i.title) || i.title,
+								askingPrice: i.price
+							}))
+						}
+					})
+				})
+				.run();
+		});
+	} catch (err: any) {
+		if (err instanceof Error && err.message.startsWith('ITEM_ALREADY_SOLD:')) {
+			const soldTitle = err.message.slice('ITEM_ALREADY_SOLD:'.length);
+			if (logConflictAsPayPal) {
+				console.error(
+					`[Payment Conflict] PayPal capture ${paymentRef} succeeded for order ${orderRow.id} but item "${soldTitle}" was already SOLD; manual refund required.`
+				);
+			}
+			throw new OrderConflictError(`Item "${soldTitle}" has already been sold.`);
+		}
+		if (err instanceof Error && err.message.startsWith('ITEM_NO_LONGER_AVAILABLE:')) {
+			const unavailableTitle = err.message.slice('ITEM_NO_LONGER_AVAILABLE:'.length);
+			if (logConflictAsPayPal) {
+				console.error(
+					`[Payment Conflict] PayPal capture ${paymentRef} succeeded for cancelled order ${orderRow.id} but item "${unavailableTitle}" is no longer ACTIVE (reserved or ended); manual refund required.`
+				);
+			}
+			throw new OrderConflictError(`Item "${unavailableTitle}" is no longer available.`);
+		}
+		if (err instanceof Error && err.message === 'ORDER_STATE_CHANGED') {
+			throw new OrderConflictError('Order status changed concurrently; please refresh.');
+		}
+		if (String(err?.message || '').includes('UNIQUE constraint failed')) {
+			throw new OrderConflictError('Duplicate payment reference.');
+		}
+		throw err;
+	}
+
+	const config = getStorefrontConfigPayload(db);
+	const placeholders = {
+		storeName: config.branding.storeName,
+		orderNumber: orderRow.orderNumber,
+		customerName: orderRow.customerName,
+		paymentMethod: orderRow.paymentMethod,
+		taxAmount: (orderRow.taxAmount ?? 0).toFixed(2),
+		taxLabel: orderRow.taxLabel ?? 'Exempt',
+		totalAmount: orderRow.totalAmount.toFixed(2),
+		shippingAddress: formattedAddress
+	};
+	const subTpl =
+		config.emailTemplates?.paymentSubject ||
+		`${config.branding.storeName} — Payment Confirmed for Order ${orderRow.orderNumber}`;
+	const bodyTpl =
+		config.emailTemplates?.paymentBody ||
+		`Hello ${orderRow.customerName},\n\nWe have received your ${orderRow.paymentMethod} payment of £${orderRow.totalAmount.toFixed(2)} for Order ${orderRow.orderNumber}.\n\nYour items are now being prepared for dispatch to:\n${formattedAddress}\n\nBest regards,\n${config.branding.storeName}`;
+	await sendTransactionalEmail({
+		to: orderRow.customerEmail,
+		subject: interpolateEmailTemplate(subTpl, placeholders),
+		text: interpolateEmailTemplate(bodyTpl, placeholders)
+	});
+
+	if (orderRow.customerId) {
+		clearCheckoutPresence(orderRow.customerId);
+	}
+	notifyBackofficeSync('ORDER_UPDATED', orderRow.id);
+
+	return db.select().from(orders).where(eq(orders.id, orderRow.id)).get()!;
 }

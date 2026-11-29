@@ -1,3 +1,5 @@
+<!-- Copyright (C) 2026 Robert Scott -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
 	import type { ListingItemDetails } from '$lib/server/adapters/StoreAdapter';
 	import { sanitizeUrl } from '$lib/utils/markdown';

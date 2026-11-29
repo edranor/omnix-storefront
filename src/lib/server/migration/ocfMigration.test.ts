@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getDb, resetDbForTesting } from '$lib/server/db';
 import { customers, listings, orders } from '$lib/server/db/schema';

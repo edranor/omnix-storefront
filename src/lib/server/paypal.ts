@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // ============================================================================
 // PayPal REST API Client (Orders v2 - Standard Checkout)
 // Supports Sandbox and Production (configured via Database or .env)
@@ -12,10 +15,12 @@ function resolvePayPalConfig(): {
 	baseUrl: string;
 	clientId: string;
 	clientSecret: string;
+	webhookId: string;
 } {
 	let env = (process.env.PAYPAL_ENVIRONMENT || '').trim().toLowerCase();
 	let clientId = (process.env.PAYPAL_CLIENT_ID || '').trim();
 	let clientSecret = (process.env.PAYPAL_CLIENT_SECRET || '').trim();
+	let webhookId = (process.env.PAYPAL_WEBHOOK_ID || '').trim();
 
 	// Check DB-backed paymentMethods config if not set in .env
 	try {
@@ -26,6 +31,9 @@ function resolvePayPalConfig(): {
 			}
 			if (!clientSecret && payload.paymentMethods.paypalClientSecret?.trim()) {
 				clientSecret = payload.paymentMethods.paypalClientSecret.trim();
+			}
+			if (!webhookId && payload.paymentMethods.paypalWebhookId?.trim()) {
+				webhookId = payload.paymentMethods.paypalWebhookId.trim();
 			}
 			if (!env && payload.paymentMethods.paypalEnvironment?.trim()) {
 				env = payload.paymentMethods.paypalEnvironment.trim().toLowerCase();
@@ -38,7 +46,8 @@ function resolvePayPalConfig(): {
 		environment: isProd ? 'production' : 'sandbox',
 		baseUrl: isProd ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com',
 		clientId,
-		clientSecret
+		clientSecret,
+		webhookId
 	};
 }
 
@@ -53,6 +62,15 @@ export function getPayPalClientId(): string {
 
 export function getPayPalEnvironment(): 'sandbox' | 'production' {
 	return resolvePayPalConfig().environment;
+}
+
+export function getPayPalWebhookId(): string {
+	return resolvePayPalConfig().webhookId;
+}
+
+export function isPayPalWebhookConfigured(): boolean {
+	const cfg = resolvePayPalConfig();
+	return Boolean(cfg.clientId && cfg.clientSecret && cfg.webhookId);
 }
 
 /**
@@ -279,4 +297,77 @@ export async function capturePayPalOrder(paypalOrderId: string): Promise<Capture
 		capturedCurrency: captureObj?.amount?.currency_code ?? purchaseUnit?.amount?.currency_code,
 		captureStatus: captureObj?.status
 	};
+}
+
+export interface VerifyPayPalWebhookParams {
+	headers: Headers | Record<string, string | null | undefined>;
+	webhookEvent: Record<string, unknown>;
+	webhookId?: string;
+}
+
+function readHeader(
+	headers: Headers | Record<string, string | null | undefined>,
+	name: string
+): string {
+	if (headers instanceof Headers) {
+		return (headers.get(name) || '').trim();
+	}
+	const target = name.toLowerCase();
+	for (const [k, v] of Object.entries(headers)) {
+		if (k.toLowerCase() === target && typeof v === 'string') {
+			return v.trim();
+		}
+	}
+	return '';
+}
+
+/**
+ * Verify a PayPal webhook delivery signature using PayPal's
+ * `/v1/notifications/verify-webhook-signature` API.
+ */
+export async function verifyPayPalWebhookSignature(
+	params: VerifyPayPalWebhookParams
+): Promise<boolean> {
+	const cfg = resolvePayPalConfig();
+	const webhookId = (params.webhookId ?? cfg.webhookId).trim();
+	if (!webhookId) {
+		return false;
+	}
+
+	const authAlgo = readHeader(params.headers, 'paypal-auth-algo');
+	const certUrl = readHeader(params.headers, 'paypal-cert-url');
+	const transmissionId = readHeader(params.headers, 'paypal-transmission-id');
+	const transmissionSig = readHeader(params.headers, 'paypal-transmission-sig');
+	const transmissionTime = readHeader(params.headers, 'paypal-transmission-time');
+
+	if (!authAlgo || !certUrl || !transmissionId || !transmissionSig || !transmissionTime) {
+		return false;
+	}
+
+	const token = await getAccessToken();
+	const res = await fetch(`${cfg.baseUrl}/v1/notifications/verify-webhook-signature`, {
+		method: 'POST',
+		headers: {
+			Authorization: `Bearer ${token}`,
+			'Content-Type': 'application/json'
+		},
+		body: JSON.stringify({
+			auth_algo: authAlgo,
+			cert_url: certUrl,
+			transmission_id: transmissionId,
+			transmission_sig: transmissionSig,
+			transmission_time: transmissionTime,
+			webhook_id: webhookId,
+			webhook_event: params.webhookEvent
+		}),
+		signal: AbortSignal.timeout(15_000)
+	});
+
+	if (!res.ok) {
+		const errorText = await res.text();
+		throw new Error(`PayPal webhook signature verification failed: [${res.status}] ${errorText}`);
+	}
+
+	const data = (await res.json()) as { verification_status?: string };
+	return data.verification_status === 'SUCCESS';
 }

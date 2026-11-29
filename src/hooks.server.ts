@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import type { RequestEvent } from '@sveltejs/kit';
 import {
 	expireStaleCheckoutLocks,
@@ -91,29 +94,32 @@ export const handle = async ({
 		['POST', 'PUT', 'PATCH', 'DELETE'].includes(event.request.method.toUpperCase()) &&
 		!event.url.pathname.startsWith('/api/v1/')
 	) {
-		const expectedOrigin = getExpectedOrigin(event);
-		const secFetchSite = event.request.headers.get('sec-fetch-site')?.toLowerCase();
-		if (secFetchSite === 'cross-site') {
-			return new Response(
-				JSON.stringify({ error: 'Forbidden', message: 'Cross-origin request blocked.' }),
-				{ status: 403, headers: { 'Content-Type': 'application/json' } }
-			);
-		}
+		const isWebhookRoute = event.url.pathname.startsWith('/api/webhooks/');
+		if (!isWebhookRoute) {
+			const expectedOrigin = getExpectedOrigin(event);
+			const secFetchSite = event.request.headers.get('sec-fetch-site')?.toLowerCase();
+			if (secFetchSite === 'cross-site') {
+				return new Response(
+					JSON.stringify({ error: 'Forbidden', message: 'Cross-origin request blocked.' }),
+					{ status: 403, headers: { 'Content-Type': 'application/json' } }
+				);
+			}
 
-		const origin = event.request.headers.get('origin');
-		const referer = event.request.headers.get('referer');
+			const origin = event.request.headers.get('origin');
+			const referer = event.request.headers.get('referer');
 
-		const validOrigin = origin
-			? isSameOriginHeader(origin, expectedOrigin)
-			: referer
-				? isSameOriginHeader(referer, expectedOrigin)
-				: false;
+			const validOrigin = origin
+				? isSameOriginHeader(origin, expectedOrigin)
+				: referer
+					? isSameOriginHeader(referer, expectedOrigin)
+					: false;
 
-		if (!validOrigin) {
-			return new Response(
-				JSON.stringify({ error: 'Forbidden', message: 'Cross-origin request blocked.' }),
-				{ status: 403, headers: { 'Content-Type': 'application/json' } }
-			);
+			if (!validOrigin) {
+				return new Response(
+					JSON.stringify({ error: 'Forbidden', message: 'Cross-origin request blocked.' }),
+					{ status: 403, headers: { 'Content-Type': 'application/json' } }
+				);
+			}
 		}
 
 		const bodyCheck = await readBoundedBody(event.request, MAX_PUBLIC_BODY_BYTES);

@@ -25,7 +25,7 @@
   - Supported payment & ordering flows:
     - **Direct Inquiry / Reservation Hold (`InquiryModal`):** Ask item questions (`QUESTION`) or place direct holds (`PURCHASE`, max 3 active holds per buyer) with optional Terms & Conditions acknowledgement, honeypot protection, and rate limiting.
     - **PayPal Orders v2** (`/api/checkout/paypal/create` + `/api/checkout/confirm` server-side capture verification).
-    - **Stripe Card Checkout** and approved **Pay by Invoice** (7-day `AWAITING_PAYMENT` window + automatic printable HTML Commercial Invoice at `/account/orders/[orderNumber]/invoice` and email delivery).
+    - Approved **Pay by Invoice** (7-day `AWAITING_PAYMENT` window + automatic printable HTML Commercial Invoice at `/account/orders/[orderNumber]/invoice` and email delivery).
 - **Pluggable Adapters, Shipping & Tax Plugins:**
   - Channel adapters (`AdapterRegistry`): `showcase` (`direct` alias) and `colnect` (`cln_<externalId>` catalog-anchored listings; disable via `COLNECT_ADAPTER_DISABLED=true`).
   - Calculation plugins (`PluginRegistry` / `plugin_config`): `shipping:flat-rate`, `tax:noop`, and `tax:fixed-rate`.
@@ -75,11 +75,12 @@
 | :--- | :--- |
 | `/` | 2-column faceted catalog, Country & Territory Index, New Arrivals, gallery/list views |
 | `/item/[id]` | Item detail page (resolves by `slug`, `id`, or `inventoryItemId`) with `CoinViewer` & JSON-LD |
-| `/about`, `/terms`, `/contact` | Markdown CMS pages (`/terms` includes live configured shipping rates) |
+| `/about`, `/terms`, `/privacy`, `/contact` | Markdown CMS pages (`/terms` includes live configured shipping rates) and storefront Privacy Policy |
+| `/robots.txt`, `/sitemap.xml` | Dynamic crawler rules and XML sitemap for public pages and active listings |
 | `/basket` | Collector shopping basket with minimum order/bundle check |
-| `/checkout` | Address selection, Shipping/Tax calculation, 20-minute lock checkout, PayPal/Stripe/Invoice |
+| `/checkout` | Address selection, Shipping/Tax calculation, 20-minute lock checkout, PayPal/Invoice |
 | `/login` | Collector sign-in, registration, 6-digit email verification, password reset |
-| `/account` | Collector order history, saved addresses, and Pay-by-Invoice approval request |
+| `/account` | Collector order history, saved addresses, password change, and Pay-by-Invoice approval request |
 | `/account/orders/[orderNumber]/invoice` | Printable HTML Commercial Invoice (`INV-...`) with BACS/IBAN remittance details |
 
 ### BackOffice & Mobile Telemetry API (`/api/v1/*`)
@@ -103,6 +104,7 @@
 | `GET`, `POST` | `/api/v1/sync/updates`, `/api/v1/sync/ack` | Monotonic ULID event feed (`since=evt_...`) and acknowledgement |
 | `GET` | `/api/v1/sync/stream` | Real-time Server-Sent Events (`event: sync`) with 20s `PING` keepalive |
 | `POST` | `/api/v1/sync/heartbeat` | Receive BackOffice parity metrics and master DB backup age telemetry |
+| `PUT`, `GET` | `/api/v1/backup/vault`, `/api/v1/backup/vault/status`, `/api/v1/backup/vault/latest` | Encrypted BackOffice backup vault upload (up to 64 MB), status check, and latest snapshot download |
 | `POST` | `/api/v1/migration/ocf` | Import `omnix_common_v1` / `omnix_catalog_v1` items, images, CMS pages, customers, addresses, and orders |
 
 ### Collector & Public Web API (`/api/*`)
@@ -112,6 +114,7 @@
 | `POST`, `DELETE` | `/api/auth/{register,login,logout,verify-email,resend-code,forgot-password,reset-password,presence}` | Collector authentication, email verification codes, password resets, and active session presence |
 | `GET`, `PATCH`, `POST`, `DELETE` | `/api/account`, `/api/account/addresses` | Profile edits, invoice approval requests, and saved postal address management |
 | `POST` | `/api/checkout`, `/api/checkout/paypal/create`, `/api/checkout/confirm`, `/api/checkout/presence` | Acquire 20-minute `CHECKOUT_LOCK`, create/verify PayPal Orders v2, finalize `PAID` or `AWAITING_PAYMENT` (`INVOICE`) orders |
+| `POST` | `/api/webhooks/paypal` | Signature-verified PayPal webhook safety net (`CHECKOUT.ORDER.APPROVED` and `PAYMENT.CAPTURE.COMPLETED`) for reconciling abandoned-tab captures |
 
 ---
 
@@ -130,7 +133,7 @@
 | `STOREFRONT_SECRET_KEY` | Master secret for AES-256-GCM DB column encryption (defaults to `OMNIX_API_KEY` if unset) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Fallback SMTP relay configuration (when not configured via BackOffice CMS) |
 | `SMTP_WEBHOOK_URL`, `SMTP_WEBHOOK_SECRET` | Optional HTTP email relay webhook and HMAC-SHA256 secret (`X-Omnix-Signature`) |
-| `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_ENVIRONMENT` | Fallback PayPal Orders v2 credentials (`sandbox` or `production`) |
+| `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `PAYPAL_ENVIRONMENT` | Fallback PayPal Orders v2 & webhook verification credentials (`sandbox` or `production`) |
 | `ALLOW_UNVERIFIED_PRODUCTION_PAYMENTS` | Dev/staging escape hatch (`true`); keep unset/`false` in production |
 | `COLNECT_API_KEY`, `COLNECT_ADAPTER_DISABLED` | Optional Colnect adapter credentials / disable switch |
 
@@ -196,3 +199,11 @@ npm run db:push
 npm run build
 npm run dev
 ```
+
+---
+
+## License
+
+Copyright (C) 2026 Robert Scott.
+
+This project is licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [LICENSE](LICENSE) for details.

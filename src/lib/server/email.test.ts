@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { resolveSmtpConfig } from './email';
 
@@ -23,25 +26,25 @@ describe('email service configuration', () => {
 	});
 
 	it('resolves SMTP config and auto-corrects port 993 to 465', () => {
-		process.env.SMTP_HOST = 'smtp.fastmail.com';
+		process.env.SMTP_HOST = 'smtp.example.com';
 		process.env.SMTP_PORT = '993';
-		process.env.SMTP_USER = 'bob@rwscott.co.uk';
+		process.env.SMTP_USER = 'collector@example.com';
 		process.env.SMTP_PASS = 'secret123';
-		process.env.SMTP_FROM = 'CoinsOnaBudget Omnix Storefront';
+		process.env.SMTP_FROM = 'Omnix Storefront';
 
 		const config = resolveSmtpConfig();
 		expect(config).not.toBeNull();
-		expect(config?.host).toBe('smtp.fastmail.com');
+		expect(config?.host).toBe('smtp.example.com');
 		expect(config?.port).toBe(465);
 		expect(config?.secure).toBe(true);
-		expect(config?.auth).toEqual({ user: 'bob@rwscott.co.uk', pass: 'secret123' });
-		expect(config?.from).toBe('"CoinsOnaBudget Omnix Storefront" <bob@rwscott.co.uk>');
+		expect(config?.auth).toEqual({ user: 'collector@example.com', pass: 'secret123' });
+		expect(config?.from).toBe('"Omnix Storefront" <collector@example.com>');
 	});
 
 	it('preserves existing email address in SMTP_FROM', () => {
-		process.env.SMTP_HOST = 'smtp.fastmail.com';
+		process.env.SMTP_HOST = 'smtp.example.com';
 		process.env.SMTP_PORT = '587';
-		process.env.SMTP_USER = 'bob@rwscott.co.uk';
+		process.env.SMTP_USER = 'collector@example.com';
 		process.env.SMTP_PASS = 'secret123';
 		process.env.SMTP_FROM = 'Store <info@example.com>';
 

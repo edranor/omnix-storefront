@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 /**
  * Resolves ISO 3166-1 alpha-2 country codes, flag image URLs, and emoji flags
  * for both modern countries and historical numismatic / philatelic territories.

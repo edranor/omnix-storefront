@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { describe, it, expect, afterEach } from 'vitest';
 import { handle as serverHandle } from './hooks.server';
 
@@ -237,5 +240,24 @@ describe('hooks.server CSRF origin enforcement', () => {
 			if (origPublicUrl === undefined) delete process.env.PUBLIC_STOREFRONT_URL;
 			else process.env.PUBLIC_STOREFRONT_URL = origPublicUrl;
 		}
+	});
+
+	it('exempts /api/webhooks/* from browser Origin CSRF checks while still capping body size', async () => {
+		const allowed = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/webhooks/paypal', 'POST', {
+				'Content-Type': 'application/json'
+			}),
+			resolve: okResolve
+		});
+		expect(allowed.status).toBe(200);
+
+		const oversized = await serverHandle({
+			event: makeEvent('https://shop.example.com/api/webhooks/paypal', 'POST', {
+				'Content-Type': 'application/json',
+				'Content-Length': String(300 * 1024)
+			}),
+			resolve: okResolve
+		});
+		expect(oversized.status).toBe(413);
 	});
 });

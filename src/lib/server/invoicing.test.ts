@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { describe, it, expect } from 'vitest';
 import {
 	buildCommercialInvoiceData,
@@ -12,8 +15,8 @@ describe('Commercial Invoicing Engine', () => {
 		id: 'ord_test_123',
 		orderNumber: 'ORD-2026-0279',
 		customerId: 'cust_456',
-		customerEmail: 'bob@rwscott.co.uk',
-		customerName: 'Robert Scott',
+		customerEmail: 'collector@example.com',
+		customerName: 'Arthur Collector',
 		status: 'AWAITING_PAYMENT',
 		paymentMethod: 'INVOICE',
 		paymentReference: null,

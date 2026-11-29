@@ -1,3 +1,5 @@
+<!-- Copyright (C) 2026 Robert Scott -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
 	import type { BundleSelectionItem } from '$lib/stores/bundleStore';
 	import type { CheckoutPaymentMethod } from '$lib/utils/checkoutState';
@@ -9,6 +11,8 @@
 		basketSubtotal,
 		shippingLabel,
 		shippingAmount,
+		taxAmount = 0,
+		taxLabel = 'Exempt',
 		orderTotal,
 		meetsMinimum,
 		amountNeededToMeetMinimum,
@@ -23,6 +27,8 @@
 		basketSubtotal: number;
 		shippingLabel: string;
 		shippingAmount: number;
+		taxAmount?: number;
+		taxLabel?: string;
 		orderTotal: number;
 		meetsMinimum: boolean;
 		amountNeededToMeetMinimum: number;
@@ -76,6 +82,12 @@
 			<span>{shippingLabel}</span>
 			<span class="font-mono font-semibold">{formatCurrency(shippingAmount, checkoutCurrency)}</span>
 		</div>
+		{#if taxAmount > 0}
+			<div class="flex justify-between text-stone-600">
+				<span>{taxLabel}</span>
+				<span class="font-mono font-semibold">{formatCurrency(taxAmount, checkoutCurrency)}</span>
+			</div>
+		{/if}
 		<div class="flex justify-between border-t border-stone-200 pt-2.5 text-sm font-bold text-store-header-text">
 			<span>Total Payable</span>
 			<span class="font-mono text-base">{formatCurrency(orderTotal, checkoutCurrency)}</span>

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { eq, isNull } from 'drizzle-orm';
@@ -249,6 +252,7 @@ export function getStorefrontConfigPayload(
 					paypalEnvironment: parsed.paypalEnvironment,
 					paypalClientId: parsed.paypalClientId,
 					paypalClientSecret: parsed.paypalClientSecret,
+					paypalWebhookId: parsed.paypalWebhookId,
 					stripePublishableKey: parsed.stripePublishableKey,
 					stripeSecretKey: parsed.stripeSecretKey,
 					invoicePrefix: parsed.invoicePrefix ?? DEFAULT_PAYMENT_METHODS.invoicePrefix,

@@ -1,3 +1,5 @@
+<!-- Copyright (C) 2026 Robert Scott -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
@@ -21,6 +23,7 @@
 	const shippingRates = $derived(data.storefront.shippingRates);
 	const termsConfig = $derived(data.storefront.termsPage);
 	const paypalConfig = $derived(data.paypal || { available: false, clientId: null, environment: 'sandbox' });
+	const taxConfig = $derived(data.tax ?? null);
 	const paymentMethodsConfig = $derived(
 		data.storefront.paymentMethods || {
 			enableStripe: false,
@@ -121,8 +124,15 @@
 	);
 	const shippingAmount = $derived(Number(selectedShippingOption?.amount ?? 1.25));
 	const minimumBundleValue = $derived(Number(shippingRates?.minimumBundleValue ?? 0));
-	const totals = $derived(computeCheckoutTotals($bundleStore, shippingAmount, minimumBundleValue));
+	const totals = $derived(
+		computeCheckoutTotals($bundleStore, shippingAmount, minimumBundleValue, {
+			countryCode: activeCountryCode,
+			taxConfig
+		})
+	);
 	const basketSubtotal = $derived(totals.subtotal);
+	const taxAmount = $derived(totals.taxAmount);
+	const taxLabel = $derived(totals.taxLabel);
 	const orderTotal = $derived(totals.orderTotal);
 	const meetsMinimum = $derived(totals.meetsMinimum);
 	const amountNeededToMeetMinimum = $derived(totals.amountNeededToMeetMinimum);
@@ -647,6 +657,8 @@
 					{basketSubtotal}
 					shippingLabel={selectedShippingOption?.label || 'Postage'}
 					{shippingAmount}
+					{taxAmount}
+					{taxLabel}
 					{orderTotal}
 					{meetsMinimum}
 					{amountNeededToMeetMinimum}

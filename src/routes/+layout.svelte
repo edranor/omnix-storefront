@@ -1,3 +1,5 @@
+<!-- Copyright (C) 2026 Robert Scott -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
 	import '../app.css';
 	import { onMount } from 'svelte';
@@ -311,6 +313,7 @@
 					<a href="/" class="underline hover:text-stone-800">Catalog</a> •
 					<a href="/about" class="underline hover:text-stone-800">About</a> •
 					<a href="/terms" class="underline hover:text-stone-800">Terms &amp; Conditions</a> •
+					<a href="/privacy" class="underline hover:text-stone-800">Privacy Policy</a> •
 					<a href="/contact" class="underline hover:text-stone-800">Contact</a>
 				</div>
 			</div>

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Robert Scott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, inArray, isNull, lte } from 'drizzle-orm';
 import { verifyBearerToken } from '$lib/server/auth/apiAuth';
